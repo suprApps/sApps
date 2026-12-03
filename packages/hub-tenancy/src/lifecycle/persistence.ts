@@ -1,0 +1,62 @@
+// Hub lifecycle persistence — TASK-TEN-010
+// Reads the stored status, applies the pure state machine, writes the result.
+// The UPDATE is conditional on the status that was read, so two racing
+// transitions cannot both succeed.
+
+import { and, eq } from "drizzle-orm";
+import { HubStatusSchema, type HubStatus } from "@sapps/shared-schemas";
+import type { HubDb } from "../db/client.js";
+import { hubs } from "../db/schema.js";
+import { transition, InvalidLifecycleTransition } from "./stateMachine.js";
+
+export class HubNotFound extends Error {
+  constructor(public readonly hubId: string) {
+    super(`HubNotFound: ${hubId}`);
+    this.name = "HubNotFound";
+  }
+}
+
+/** Concurrent writer changed the status between read and write. */
+export class LifecycleConflict extends Error {
+  constructor(public readonly hubId: string) {
+    super(`LifecycleConflict: hub ${hubId} changed status during transition`);
+    this.name = "LifecycleConflict";
+  }
+}
+
+export function getHubStatus(db: HubDb, hubId: string): HubStatus {
+  const row = db.select({ status: hubs.status }).from(hubs).where(eq(hubs.hubId, hubId)).get();
+  if (!row) throw new HubNotFound(hubId);
+  return HubStatusSchema.parse(row.status);
+}
+
+/**
+ * Persist a lifecycle transition.
+ * Throws HubNotFound, InvalidLifecycleTransition, or LifecycleConflict.
+ * On any throw, the stored row is unchanged.
+ */
+export function transitionHubStatus(
+  db: HubDb,
+  hubId: string,
+  to: HubStatus,
+  now: Date = new Date()
+): HubStatus {
+  return db.transaction((tx) => {
+    const row = tx.select().from(hubs).where(eq(hubs.hubId, hubId)).get();
+    if (!row) throw new HubNotFound(hubId);
+
+    const from = HubStatusSchema.parse(row.status);
+    const next = transition({ status: from, updatedAt: row.updatedAt }, from, to, now);
+
+    const result = tx
+      .update(hubs)
+      .set({ status: next.status, updatedAt: next.updatedAt })
+      .where(and(eq(hubs.hubId, hubId), eq(hubs.status, from)))
+      .run();
+    if (result.changes !== 1) throw new LifecycleConflict(hubId);
+
+    return next.status;
+  });
+}
+
+export { InvalidLifecycleTransition };
