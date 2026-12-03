@@ -4,7 +4,7 @@
  * reservations, records and order status commit together or not at all.
  */
 
-import { and, asc, eq, inArray, ne, sum } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, or, sum } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { B2BTransaction } from "@sapps/shared-schemas";
 import type { ErpDb } from "../db/client.js";
@@ -25,6 +25,11 @@ import {
   AnySalesOrderSchema, CustomerInvoiceSchema,
   type AnySalesOrder, type CustomerInvoice, type DispatchRecord, type InvoiceAmendment,
 } from "./schemas.js";
+
+import {
+  OrderNotVisible, RequesterSchema, summariseSalesOrderForCustomer, viewSalesOrderAsCustomer,
+  type OrderRequester, type PublicOrderSummary, type PublicSalesOrderView,
+} from "./publicView.js";
 
 type Conn = ErpDb | Tx;
 
@@ -349,4 +354,39 @@ export function amendInvoice(
     }).run();
     return { invoice: updated, amendment };
   });
+}
+
+// ── Customer-facing reads ────────────────────────────────────────────────────
+
+/**
+ * A customer's view of one of their own orders. Throws OrderNotVisible when the order does not
+ * exist, belongs to someone else, or is still a draft: all three look the same.
+ * `requester` must come from the customer's authenticated session.
+ */
+export function getOrderForCustomer(db: Conn, orderId: string, requester: OrderRequester): PublicSalesOrderView {
+  let order: AnySalesOrder;
+  try {
+    order = loadSalesOrder(db, orderId);
+  } catch (error) {
+    if (error instanceof OrderNotFound) throw new OrderNotVisible();
+    throw error;
+  }
+  return viewSalesOrderAsCustomer(order, requester);
+}
+
+/** A customer's own orders, newest first, without drafts. `limit` is 1 to 200 (default 50). */
+export function listOrdersForCustomer(db: Conn, requester: OrderRequester, limit = 50): PublicOrderSummary[] {
+  const who = RequesterSchema.parse(requester);
+  const take = Math.min(Math.max(Math.trunc(limit) || 50, 1), 200);
+
+  const owns = [
+    ...(who.customerRef !== undefined ? [eq(salesOrders.customerRef, who.customerRef)] : []),
+    ...(who.did !== undefined ? [eq(salesOrders.customerDid, who.did)] : []),
+  ];
+  const rows = db.select({ id: salesOrders.id }).from(salesOrders)
+    .where(and(ne(salesOrders.status, "draft"), or(...owns)))
+    .orderBy(desc(salesOrders.createdAt), desc(salesOrders.id))
+    .limit(take).all();
+
+  return rows.map((r) => summariseSalesOrderForCustomer(loadSalesOrder(db, r.id), requester));
 }
