@@ -19,8 +19,9 @@ import Database from "better-sqlite3";
 import type { Vertical } from "@sapps/shared-schemas";
 import {
   SqliteReplayGuard, createEventBus, createKey, drainNow, initOutboundQueue, keystoreExists, loadKey,
-  receiveEnvelope, startDrainLoop, startSendSubscriber,
-  type DispatchContext, type EventBus, type KeystoreHandle, type TransportFn,
+  receiveEnvelope, startDrainLoop, startSendSubscriber, createNode, startNode, stopNode, initPeerCache,
+  createLibp2pTransport, registerB2BHandler,
+  type DispatchContext, type EventBus, type HubNode, type KeystoreHandle, type P2PCoreConfig, type TransportFn,
 } from "@sapps/p2p-core";
 import { createErpDb, runMigrations, type ErpDb } from "@sapps/erp-domain/db";
 import { createHubDb, runMigrations as runMigrationsTenancy, type HubDb } from "@sapps/hub-tenancy/db";
@@ -63,8 +64,13 @@ export type HubConfig = {
    * peer can stay offline with messages queued for you.
    */
   replayWindowMs?: number;
-  /** Delivers a signed envelope to another Hub. The real libp2p transport plugs in here. */
-  transport: TransportFn;
+  /**
+   * Give the Hub a libp2p node. The node uses the Hub key as its identity, listens for B2B messages,
+   * and sends over libp2p streams. Give this or `transport`, not both.
+   */
+  network?: P2PCoreConfig;
+  /** Delivers a signed envelope to another Hub, for a Hub with no libp2p node (tests, custom transports). */
+  transport?: TransportFn;
   newId?: () => string;
 };
 
@@ -86,10 +92,14 @@ export type Hub = {
   readonly custody: LocalDeps;
   /** Call from the transport layer for every inbound wire string. Throws if the message is rejected. */
   receive(envelopeJson: string): void;
+  /** The libp2p node, or null when the Hub was started with a custom `transport`. */
+  readonly node: HubNode | null;
+  /** How the node found the network at startup: `online`, `island` (nobody reachable), or null with no node. */
+  readonly networkMode: "online" | "island" | null;
   /** Send everything waiting in the outbound queue now (call on startup once the transport is up). */
   drainNow(): ReturnType<typeof drainNow>;
-  /** Stop listening and close the databases. */
-  stop(): void;
+  /** Stop the node, stop listening, and close the databases. Safe to call twice. */
+  stop(): Promise<void>;
 };
 
 const SAFE_HUB_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -97,6 +107,9 @@ const SAFE_HUB_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 export async function startHub(config: HubConfig): Promise<Hub> {
   if (!SAFE_HUB_ID.test(config.hubId) || config.hubId.includes("..")) {
     throw new InvalidHubConfig("hubId may contain only letters, digits, '.', '-' and '_' (max 64)");
+  }
+  if ((config.network === undefined) === (config.transport === undefined)) {
+    throw new InvalidHubConfig("give exactly one of `network` (libp2p) or `transport`");
   }
 
   // 1. Keystore first. Wrong passphrase => loadKey throws, and nothing has been created yet.
@@ -110,9 +123,12 @@ export async function startHub(config: HubConfig): Promise<Hub> {
 
   // 2. Databases. Anything opened here is closed again if a later startup step fails.
   const closers: Array<() => void> = [];
+  const network: { node?: HubNode; stopHandler?: () => Promise<void> } = {};
   try {
-    return await startWithKey(config, key, did, newId, closers);
+    return await startWithKey(config, key, did, newId, closers, network);
   } catch (error) {
+    // The node first: it may still be handing messages to the databases.
+    await stopNetwork(network);
     for (const close of closers.reverse()) {
       try { close(); } catch { /* keep closing the rest */ }
     }
@@ -120,12 +136,18 @@ export async function startHub(config: HubConfig): Promise<Hub> {
   }
 }
 
+async function stopNetwork(network: { node?: HubNode; stopHandler?: () => Promise<void> }): Promise<void> {
+  try { await network.stopHandler?.(); } catch { /* the node is stopping anyway */ }
+  try { if (network.node) await stopNode(network.node); } catch { /* nothing more to do */ }
+}
+
 async function startWithKey(
   config: HubConfig,
   key: KeystoreHandle,
   did: string,
   newId: () => string,
-  closers: Array<() => void>
+  closers: Array<() => void>,
+  network: { node?: HubNode; stopHandler?: () => Promise<void> }
 ): Promise<Hub> {
   mkdirSync(config.dataDir, { recursive: true });
   const erpDb = createErpDb(join(config.dataDir, "erp.db"));
@@ -145,11 +167,21 @@ async function startWithKey(
 
   // 3. P2P pipeline. The keystore handle signs; a message received twice is rejected, across restarts.
   const bus = createEventBus();
+  // With a network config, the Hub's libp2p node carries the traffic. It is built here and started
+  // only after the ERP is ready for inbound messages (step 5).
+  let networkMode: "online" | "island" | null = null;
+  if (config.network) {
+    initPeerCache(queue);
+    network.node = await createNode(config.network, { identity: key });
+  }
+  const transport: TransportFn = network.node && config.network
+    ? createLibp2pTransport(network.node, config.network, bus)
+    : config.transport!;
   const ctx: DispatchContext = {
     signer: key,
     db: queue,
     bus,
-    transport: config.transport,
+    transport,
     // Stored in queue.db, so a replay is still rejected after a restart.
     replayGuard: new SqliteReplayGuard(queue, config.replayWindowMs !== undefined ? { maxAgeMs: config.replayWindowMs } : {}),
   };
@@ -167,6 +199,18 @@ async function startWithKey(
     { onError: (error) => bus.emit("BusError", { event: "B2BMessageReceived", error }) }
   );
 
+  // 5. Network. Listen for B2B messages, then start the node: it dials its bootstrap peers (or the peer
+  // cache) and reports `online` or `island`. Island is normal: the Hub works, messages queue, and the
+  // drain loop sends them when a peer comes back.
+  if (network.node && config.network) {
+    const replayGuard = ctx.replayGuard!;
+    network.stopHandler = await registerB2BHandler(network.node, { bus, hubDid: did, replayGuard });
+    bus.once("NodeReady", (e) => { networkMode = e.mode; });
+    await startNode(network.node, bus, { peerCache: queue });
+    // Whatever queued while the node was down: try it now if a peer was reached.
+    if (networkMode === "online") void drainNow(ctx).catch((error) => bus.emit("BusError", { event: "startup-drain", error }));
+  }
+
   let stopped = false;
   return {
     did,
@@ -180,14 +224,22 @@ async function startWithKey(
     receive: (envelopeJson) => {
       receiveEnvelope(envelopeJson, { bus, hubDid: did, replayGuard: ctx.replayGuard });
     },
+    node: network.node ?? null,
+    networkMode,
     drainNow: () => drainNow(ctx),
     stop: () => {
-      if (stopped) return;
+      if (stopped) return Promise.resolve();
       stopped = true;
       stopRouter();
       stopDrain();
       stopSend();
-      for (const close of closers.reverse()) close();
+      const closeDatabases = () => { for (const close of closers.reverse()) close(); };
+      if (!network.node) {
+        closeDatabases(); // no node: close at once, as before
+        return Promise.resolve();
+      }
+      // The node stops first so nothing arrives while the databases close.
+      return stopNetwork(network).finally(closeDatabases);
     },
   };
 }

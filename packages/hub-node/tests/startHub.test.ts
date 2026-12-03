@@ -17,8 +17,8 @@ const PASS = "correct horse battery staple";
 const cleanup: string[] = [];
 const hubs: Hub[] = [];
 
-afterEach(() => {
-  while (hubs.length) hubs.pop()!.stop();
+afterEach(async () => {
+  while (hubs.length) await hubs.pop()!.stop();
   while (cleanup.length) rmSync(cleanup.pop()!, { recursive: true, force: true });
 });
 
