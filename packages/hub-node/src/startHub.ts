@@ -16,16 +16,16 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import Database from "better-sqlite3";
-import { PublicHubMetadataSchema, type ErpModule, type Vertical } from "@sapps/shared-schemas";
+import { PublicHubMetadataSchema, VERTICAL_MODULES, type ErpModule, type Vertical } from "@sapps/shared-schemas";
 import {
   SqliteReplayGuard, createEventBus, createKey, drainNow, initOutboundQueue, keystoreExists, loadKey,
   receiveEnvelope, startDrainLoop, startSendSubscriber, createNode, startNode, stopNode, initPeerCache,
   createLibp2pTransport, registerB2BHandler, startPresence,
-  type DispatchContext, type Presence, type EventBus, type HubNode, type KeystoreHandle, type P2PCoreConfig, type TransportFn,
+  type DispatchContext, type HubProfile, type Presence, type EventBus, type HubNode, type KeystoreHandle, type P2PCoreConfig, type TransportFn,
 } from "@sapps/p2p-core";
 import { createErpDb, runMigrations, type ErpDb } from "@sapps/erp-domain/db";
 import { createHubDb, runMigrations as runMigrationsTenancy, type HubDb } from "@sapps/hub-tenancy/db";
-import { failStalePendingPurchases } from "@sapps/hub-tenancy";
+import { failStalePendingPurchases, getHubPublicProfile } from "@sapps/hub-tenancy";
 import {
   createP2PHandler, createSupplyChainHandler, startB2BRouter,
   type B2BCommandBus, type LocalDeps,
@@ -70,18 +70,19 @@ export type HubConfig = {
    */
   network?: P2PCoreConfig;
   /**
-   * What this Hub says about itself in public, and whether to say it. With this (and `network`), the Hub
-   * publishes a signed record on the DHT once it has a peer, after every reconnect and every
-   * `intervalMs`, and remembers the Hubs it is connected to in its peer cache. Without it the Hub
-   * is not announced and stays findable only by those who already know its address.
-   * Everything here is public. Never put anything private in it.
+   * Announce this Hub on the DHT. Needs `network`. What is announced is read from the Hub's record in
+   * hub.db (see hub-tenancy), asked again for every announcement:
+   *   - name, vertical and status come from the record; capabilities from the vertical's rule pack;
+   *   - `active` and `suspended` Hubs are announced with that status;
+   *   - `draft` Hubs (and a record that does not exist yet) are not announced;
+   *   - when a Hub that was announced becomes `terminated`, one last record with status `suspended` goes out.
+   * A change of status shows on the next announcement (every `intervalMs`), or at once if you call
+   * `hub.presence.run()` after the change. A record whose DID or vertical does not match this Hub is never announced.
+   * Everything announced is public.
    */
   announce?: {
-    /** Stable UUID shown to other Hubs. Not the keystore name. */
+    /** The Hub's id in the tenancy record (hubs.hub_id). */
     hubId: string;
-    name: string;
-    capabilities: ErpModule[];
-    status?: "active" | "suspended";
     /** Addresses to publish instead of the node's own (for example a public DNS name). */
     publicEndpoints?: string[];
     /** Default 10 minutes. */
@@ -133,7 +134,7 @@ export async function startHub(config: HubConfig): Promise<Hub> {
   }
   if (config.announce) {
     if (!config.network) throw new InvalidHubConfig("`announce` needs `network`");
-    const ok = PublicHubMetadataSchema.pick({ hubId: true, name: true, capabilities: true }).safeParse(config.announce);
+    const ok = PublicHubMetadataSchema.pick({ hubId: true }).safeParse(config.announce);
     if (!ok.success) throw new InvalidHubConfig(`announce: ${ok.error.issues[0]?.path.join(".") || "(root)"} is not valid`);
     if (config.announce.intervalMs !== undefined && !(config.announce.intervalMs >= 100)) throw new InvalidHubConfig("announce.intervalMs must be at least 100");
   }
@@ -238,14 +239,25 @@ async function startWithKey(
     await startNode(network.node, bus, { peerCache: queue });
     // Whatever queued while the node was down: try it now if a peer was reached.
     if (config.announce) {
+      const announce = config.announce;
+      const profileOf = (): HubProfile | null => {
+        const record = getHubPublicProfile(tenancyDb, announce.hubId);
+        if (!record) return null; // not provisioned yet
+        if (record.did !== did || record.vertical !== config.vertical) {
+          bus.emit("BusError", { event: "announce", error: new Error("hub record does not match this Hub's DID or vertical: not announced") });
+          return null;
+        }
+        if (record.status !== "active" && record.status !== "suspended") return null; // draft or terminated
+        return {
+          hubId: record.hubId, vertical: record.vertical, name: record.name, status: record.status,
+          capabilities: (Object.keys(VERTICAL_MODULES[record.vertical]) as ErpModule[]).filter((m) => VERTICAL_MODULES[record.vertical][m]),
+          ...(announce.publicEndpoints ? { publicEndpoints: announce.publicEndpoints } : {}),
+        };
+      };
       network.presence = startPresence({
         node: network.node, bus, signer: key, config: config.network, peerCache: queue,
-        intervalMs: config.announce.intervalMs ?? 600_000,
-        profile: {
-          hubId: config.announce.hubId, vertical: config.vertical, name: config.announce.name,
-          capabilities: config.announce.capabilities, status: config.announce.status ?? "active",
-          ...(config.announce.publicEndpoints ? { publicEndpoints: config.announce.publicEndpoints } : {}),
-        },
+        intervalMs: announce.intervalMs ?? 600_000,
+        profile: profileOf,
       });
       if (networkMode === "online") void network.presence.run();
     }

@@ -38,7 +38,13 @@ export type PresenceOptions = {
   node: HubNode;
   bus: EventBus;
   signer: Signer;
-  profile: HubProfile;
+  /**
+   * What to say about the Hub. A function is asked again for every announcement, so a change (a
+   * suspension) shows up on the next one. Returning null means "do not announce": if the Hub was
+   * announced before, one last record with status `suspended` goes out so peers stop trusting the old one.
+   * A function that throws is reported on the bus and that round is skipped.
+   */
+  profile: HubProfile | (() => HubProfile | null);
   config: P2PCoreConfig;
   /** Where verified peer records are remembered. Without it nothing is cached. */
   peerCache?: Database.Database;
@@ -67,27 +73,48 @@ export function startPresence(options: PresenceOptions): Presence {
 
   const report = (error: unknown) => bus.emit("BusError", { event: "presence", error });
 
-  const endpoints = (): string[] =>
-    profile.publicEndpoints ?? node.getMultiaddrs().map((a) => a.toString());
+  let lastProfile: HubProfile | null = null;
+  let retired = false;
 
   async function announceNow(): Promise<{ reached: boolean }> {
     if (stopped || (node.status as string) !== "started") return { reached: false };
+
+    let current: HubProfile | null;
+    try {
+      current = typeof profile === "function" ? profile() : profile;
+    } catch (error) {
+      report(error);
+      return { reached: false };
+    }
+    let say: HubProfile;
+    if (current) {
+      lastProfile = current;
+      retired = false;
+      say = current;
+    } else if (lastProfile && !retired) {
+      say = { ...lastProfile, status: "suspended" }; // the Hub is no longer to be announced: withdraw it once
+    } else {
+      return { reached: false };
+    }
+
     // Each record is newer than the last, so the DHT's "newest wins" rule always picks this one.
     last = Math.max(now(), last + 1);
     const record = signHubPeerRecord(
       {
-        hubId: profile.hubId,
+        hubId: say.hubId,
         did,
-        vertical: profile.vertical,
-        name: profile.name,
-        publicEndpoints: endpoints(),
-        capabilities: profile.capabilities,
-        status: profile.status,
+        vertical: say.vertical,
+        name: say.name,
+        publicEndpoints: say.publicEndpoints ?? node.getMultiaddrs().map((a) => a.toString()),
+        capabilities: say.capabilities,
+        status: say.status,
         publishedAt: new Date(last).toISOString(),
       },
       signer
     );
-    return announcePeer(node, record, { timeoutMs: config.dhtQueryTimeoutMs });
+    const result = await announcePeer(node, record, { timeoutMs: config.dhtQueryTimeoutMs });
+    if (!current && result.reached) retired = true;
+    return result;
   }
 
   async function refreshNow(): Promise<number> {

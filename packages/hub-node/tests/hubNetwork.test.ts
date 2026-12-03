@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createPO, savePurchaseOrder, dispatchPurchaseOrder } from "@sapps/erp-domain";
+import { createHub, transitionHubStatus } from "@sapps/hub-tenancy";
 import { inboundPurchaseOrders, purchaseOrders } from "@sapps/erp-domain/db";
 import { peerIdFromDid, findPeer, type P2PCoreConfig } from "@sapps/p2p-core";
 import { startHub, InvalidHubConfig, type Hub, type HubConfig } from "../src/index.js";
@@ -190,36 +191,122 @@ describe("shutdown", () => {
   });
 });
 
-describe("announcing on the DHT and remembering peers", () => {
-  const profile = (over: Partial<NonNullable<HubConfig["announce"]>> = {}) => ({
-    hubId: randomUUID(), name: "Steel Works", capabilities: ["P2P", "BOM"] as Array<"P2P" | "BOM">, intervalMs: 200, ...over,
-  });
+describe("announcing on the DHT: what is said comes from the tenancy record", () => {
+  type Announce = NonNullable<HubConfig["announce"]>;
   const lookup = (from: Hub, did: string) => findPeer(from.node!, did, { timeoutMs: 1_500 });
 
-  it("`announce` needs a network and a valid public profile, and a bad config creates nothing", async () => {
+  /** A maker whose tenancy id is known up front, so `announce.hubId` can be set before provisioning. */
+  async function maker(over: Partial<Announce> = {}, vertical: Hub["vertical"] = "Manufacturer") {
+    const hubId = randomUUID();
+    const hub = await boot(dirs(), { hubId: "maker", vertical, announce: { hubId, intervalMs: 200, ...over } });
+    return { hub, hubId };
+  }
+  const withId = (hub: Hub, hubId: string, name: string, status: "draft" | "active" | "suspended" | "terminated", did = hub.did, vertical: Hub["vertical"] = hub.vertical) => {
+    const record = createHub(hub.tenancyDb, { name, vertical }, { issueDid: () => ({ did }) });
+    // The record is created with a generated id; point it at the id the Hub was configured with.
+    hub.tenancyDb.$client.prepare("UPDATE hubs SET hub_id = ? WHERE hub_id = ?").run(hubId, record.hubId);
+    const path = { draft: [], active: ["active"], suspended: ["active", "suspended"], terminated: ["active", "terminated"] }[status] as Array<"active" | "suspended" | "terminated">;
+    for (const next of path) transitionHubStatus(hub.tenancyDb, hubId, next);
+  };
+  it("`announce` needs a network, a valid hub id and a sensible interval, and a bad config creates nothing", async () => {
     const d = dirs();
     const base = { hubId: "hub-a", vertical: "Farm" as const, ...d, passphrase: PASS, createKeyIfMissing: true };
-    await expect(startHub({ ...base, transport: async () => {}, announce: profile() })).rejects.toThrow(/needs `network`/);
-    await expect(startHub({ ...base, network: network(), announce: profile({ hubId: "not-a-uuid" }) })).rejects.toThrow(InvalidHubConfig);
-    await expect(startHub({ ...base, network: network(), announce: profile({ name: "" }) })).rejects.toThrow(InvalidHubConfig);
-    await expect(startHub({ ...base, network: network(), announce: profile({ capabilities: ["Magic"] as never }) })).rejects.toThrow(InvalidHubConfig);
-    await expect(startHub({ ...base, network: network(), announce: profile({ intervalMs: 5 }) })).rejects.toThrow(/intervalMs/);
+    await expect(startHub({ ...base, transport: async () => {}, announce: { hubId: randomUUID() } })).rejects.toThrow(/needs `network`/);
+    await expect(startHub({ ...base, network: network(), announce: { hubId: "not-a-uuid" } })).rejects.toThrow(InvalidHubConfig);
+    await expect(startHub({ ...base, network: network(), announce: { hubId: randomUUID(), intervalMs: 5 } })).rejects.toThrow(/intervalMs/);
     expect(existsSync(d.dataDir)).toBe(false);
     expect(existsSync(d.keystoreDir)).toBe(false);
   });
 
-  it("another Hub finds this one through the DHT, with its public profile and no more", async () => {
-    const info = profile({ name: "Steel Works", capabilities: ["P2P", "BOM", "O2C" as never] });
-    const maker = await boot(dirs(), { hubId: "maker", vertical: "Manufacturer", announce: info });
-    const farm = await boot(dirs(), { hubId: "farm", net: { bootstrapPeers: [addrOf(maker)] } });
+  it("no record yet, or a draft record: nothing is announced and nothing goes wrong", async () => {
+    const m = await maker();
+    const farm = await boot(dirs(), { hubId: "farm", net: { bootstrapPeers: [addrOf(m.hub)] } });
+    const errors: unknown[] = [];
+    m.hub.bus.on("BusError", (e) => errors.push(e.error));
+    await sleep(800);
+    expect(await lookup(farm, m.hub.did)).toBeNull(); // not provisioned
+
+    withId(m.hub, m.hubId, "Steel Works", "draft");
+    await sleep(800);
+    expect(await lookup(farm, m.hub.did)).toBeNull(); // draft: no routing, no announcement
+    expect(errors).toEqual([]);
+  });
+
+  it("once the Hub is active, other Hubs find name, vertical and capabilities from the record and the vertical's rule pack", async () => {
+    const m = await maker();
+    const farm = await boot(dirs(), { hubId: "farm", net: { bootstrapPeers: [addrOf(m.hub)] } });
+    withId(m.hub, m.hubId, "Steel Works", "active");
 
     let rec = null as Awaited<ReturnType<typeof lookup>>;
-    await until(async () => (rec = await lookup(farm, maker.did)) !== null, 12_000);
-    expect(rec).toMatchObject({ hubId: info.hubId, did: maker.did, vertical: "Manufacturer", name: "Steel Works", status: "active", capabilities: ["P2P", "BOM", "O2C"] });
+    await until(async () => (rec = await lookup(farm, m.hub.did)) !== null, 12_000);
+    expect(rec).toMatchObject({ hubId: m.hubId, did: m.hub.did, vertical: "Manufacturer", name: "Steel Works", status: "active" });
+    expect([...rec!.capabilities].sort()).toEqual(["BOM", "O2C", "P2I", "P2P", "SupplyChain"]);
     expect(Object.keys(rec!).sort()).toEqual(["capabilities", "did", "hubId", "name", "publicEndpoints", "publishedAt", "signature", "signedBy", "status", "vertical"]);
   });
 
-  it("a Hub that is not configured to announce is not published", async () => {
+  it("capabilities follow the vertical: a reseller has no plan-to-inventory and no BOM", async () => {
+    const m = await maker({}, "Reseller");
+    const farm = await boot(dirs(), { hubId: "farm", net: { bootstrapPeers: [addrOf(m.hub)] } });
+    withId(m.hub, m.hubId, "Corner Shop", "active");
+    let rec = null as Awaited<ReturnType<typeof lookup>>;
+    await until(async () => (rec = await lookup(farm, m.hub.did)) !== null, 12_000);
+    expect([...rec!.capabilities].sort()).toEqual(["O2C", "P2P", "SupplyChain"]);
+  });
+
+  it("suspending the Hub changes the announced status, as soon as presence runs", async () => {
+    const m = await maker({ intervalMs: 60_000 }); // slow timer: only an explicit run() announces
+    const farm = await boot(dirs(), { hubId: "farm", net: { bootstrapPeers: [addrOf(m.hub)] } });
+    withId(m.hub, m.hubId, "Steel Works", "active");
+    await until(async () => { await m.hub.presence!.run(); return (await lookup(farm, m.hub.did))?.status === "active"; }, 12_000);
+
+    transitionHubStatus(m.hub.tenancyDb, m.hubId, "suspended");
+    await until(async () => { await m.hub.presence!.run(); return (await lookup(farm, m.hub.did))?.status === "suspended"; }, 12_000);
+
+    transitionHubStatus(m.hub.tenancyDb, m.hubId, "active"); // resolved
+    await until(async () => { await m.hub.presence!.run(); return (await lookup(farm, m.hub.did))?.status === "active"; }, 12_000);
+  });
+
+  it("a terminated Hub is withdrawn: one last record says suspended, and nothing newer follows", async () => {
+    const m = await maker({ intervalMs: 60_000 });
+    const farm = await boot(dirs(), { hubId: "farm", net: { bootstrapPeers: [addrOf(m.hub)] } });
+    withId(m.hub, m.hubId, "Steel Works", "active");
+    await until(async () => { await m.hub.presence!.run(); return (await lookup(farm, m.hub.did))?.status === "active"; }, 12_000);
+
+    transitionHubStatus(m.hub.tenancyDb, m.hubId, "terminated");
+    await until(async () => { await m.hub.presence!.run(); return (await lookup(farm, m.hub.did))?.status === "suspended"; }, 12_000);
+    const at = (await lookup(farm, m.hub.did))!.publishedAt;
+    await m.hub.presence!.run();
+    await m.hub.presence!.run();
+    expect((await lookup(farm, m.hub.did))!.publishedAt).toBe(at); // withdrawn once, not repeatedly
+  });
+
+  it("a record that belongs to another DID is never announced, and the Hub says why", async () => {
+    const m = await maker();
+    const farm = await boot(dirs(), { hubId: "farm", net: { bootstrapPeers: [addrOf(m.hub)] } });
+    const errors: Error[] = [];
+    m.hub.bus.on("BusError", (e) => errors.push(e.error as Error));
+    withId(m.hub, m.hubId, "Impostor", "active", "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK");
+    await sleep(900);
+    expect(await lookup(farm, m.hub.did)).toBeNull();
+    expect(errors.some((e) => /does not match/.test(e.message))).toBe(true);
+  });
+
+  it("a record whose vertical differs from the Hub's configured vertical is never announced", async () => {
+    const m = await maker({}, "Manufacturer");
+    const farm = await boot(dirs(), { hubId: "farm", net: { bootstrapPeers: [addrOf(m.hub)] } });
+    withId(m.hub, m.hubId, "Wrong Vertical", "active", m.hub.did, "Farm");
+    await sleep(900);
+    expect(await lookup(farm, m.hub.did)).toBeNull();
+  });
+
+  it("the configured public address replaces the node's own", async () => {
+    const m = await maker({ publicEndpoints: ["/dns4/maker.example.test/tcp/443/wss"] });
+    const farm = await boot(dirs(), { hubId: "farm", net: { bootstrapPeers: [addrOf(m.hub)] } });
+    withId(m.hub, m.hubId, "Steel Works", "active");
+    await until(async () => (await lookup(farm, m.hub.did))?.publicEndpoints[0] === "/dns4/maker.example.test/tcp/443/wss", 12_000);
+  });
+
+  it("a Hub with no `announce` is not published", async () => {
     const quiet = await boot(dirs(), { hubId: "quiet" });
     const farm = await boot(dirs(), { hubId: "farm", net: { bootstrapPeers: [addrOf(quiet)] } });
     expect(quiet.presence).toBeNull();
@@ -227,22 +314,13 @@ describe("announcing on the DHT and remembering peers", () => {
     expect(await lookup(farm, quiet.did)).toBeNull();
   });
 
-  it("a suspended Hub says so, and the configured public address replaces the node's own", async () => {
-    const maker = await boot(dirs(), {
-      hubId: "maker", vertical: "Manufacturer",
-      announce: profile({ status: "suspended", publicEndpoints: ["/dns4/maker.example.test/tcp/443/wss"] }),
-    });
-    const farm = await boot(dirs(), { hubId: "farm", net: { bootstrapPeers: [addrOf(maker)] } });
-    await until(async () => (await lookup(farm, maker.did))?.status === "suspended", 12_000);
-    expect((await lookup(farm, maker.did))!.publicEndpoints).toEqual(["/dns4/maker.example.test/tcp/443/wss"]);
-  });
-
   it("a Hub remembers the Hubs it meets: restarted with a dead bootstrap peer, it comes back online from its cache", async () => {
-    const maker = await boot(dirs(), { hubId: "maker", vertical: "Manufacturer", announce: profile() });
+    const m = await maker();
+    withId(m.hub, m.hubId, "Steel Works", "active");
     const farmDirs = dirs();
-    const farm = await boot(farmDirs, { hubId: "farm", net: { bootstrapPeers: [addrOf(maker)] }, announce: profile({ name: "Green Farm", capabilities: ["P2P"] }) });
+    // The farm is configured to announce (it has no tenancy record, so it publishes nothing), which also runs its peer cache refresh.
+    const farm = await boot(farmDirs, { hubId: "farm", net: { bootstrapPeers: [addrOf(m.hub)] }, announce: { hubId: randomUUID(), intervalMs: 200 } });
     expect(farm.networkMode).toBe("online");
-
     await until(async () => (await farm.presence!.refreshNow()) >= 1, 12_000); // learned the maker's record
     await farm.stop();
     hubs.splice(hubs.indexOf(farm), 1);
@@ -251,17 +329,18 @@ describe("announcing on the DHT and remembering peers", () => {
     const again = await boot(farmDirs, { hubId: "farm", createKeyIfMissing: false, net: { bootstrapPeers: [dead] } });
     expect(again.did).toBe(farm.did);
     expect(again.networkMode).toBe("online"); // reached through the cache, not the bootstrap list
-    expect(again.node!.getConnections(maker.node!.peerId).length).toBeGreaterThan(0);
+    expect(again.node!.getConnections(m.hub.node!.peerId).length).toBeGreaterThan(0);
   });
 
   it("stop() stops announcing", async () => {
-    const maker = await boot(dirs(), { hubId: "maker", vertical: "Manufacturer", announce: profile() });
-    const farm = await boot(dirs(), { hubId: "farm", net: { bootstrapPeers: [addrOf(maker)] } });
-    await until(async () => (await lookup(farm, maker.did)) !== null, 12_000);
-    const at = (await lookup(farm, maker.did))!.publishedAt;
-    await maker.stop();
-    hubs.splice(hubs.indexOf(maker), 1);
+    const m = await maker();
+    const farm = await boot(dirs(), { hubId: "farm", net: { bootstrapPeers: [addrOf(m.hub)] } });
+    withId(m.hub, m.hubId, "Steel Works", "active");
+    await until(async () => (await lookup(farm, m.hub.did)) !== null, 12_000);
+    const at = (await lookup(farm, m.hub.did))!.publishedAt;
+    await m.hub.stop();
+    hubs.splice(hubs.indexOf(m.hub), 1);
     await sleep(800);
-    expect((await lookup(farm, maker.did))?.publishedAt ?? at).toBe(at);
+    expect((await lookup(farm, m.hub.did))?.publishedAt ?? at).toBe(at);
   });
 });

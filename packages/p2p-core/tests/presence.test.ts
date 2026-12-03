@@ -256,3 +256,44 @@ describe("the transport remembers what it finds", () => {
     expect(seen.mock.calls[0]![0]).toMatchObject({ did: b.did, hubId: b.profile.hubId });
   });
 });
+
+describe("a profile that is asked for again each time", () => {
+  it("null means do not announce; a throwing profile is reported and skipped; a change shows on the next announcement", async () => {
+    const a = await makeHub();
+    const b = await makeHub();
+    await link(a, b);
+    let next: HubProfile | null = null;
+    let boom = false;
+    const presence = startPresence({
+      node: a.node, bus: a.bus, signer: a.signer, config: a.cfg, intervalMs: 60_000,
+      profile: () => {
+        if (boom) throw new Error("tenancy database unavailable");
+        return next;
+      },
+    });
+    presences.push(presence);
+
+    expect(await presence.announceNow()).toEqual({ reached: false }); // null: nothing published
+    expect(await lookup(b, a.did)).toBeNull();
+
+    boom = true;
+    expect(await presence.announceNow()).toEqual({ reached: false }); // reported, not thrown
+    expect(a.errors.map((e) => (e as Error).message)).toContain("tenancy database unavailable");
+    boom = false;
+
+    next = { ...a.profile, status: "active" };
+    await until(async () => (await presence.announceNow()).reached);
+    await until(async () => (await lookup(b, a.did))?.status === "active");
+
+    next = { ...a.profile, status: "suspended" };
+    await until(async () => (await presence.announceNow()).reached);
+    await until(async () => (await lookup(b, a.did))?.status === "suspended");
+
+    next = null; // withdrawn: one last "suspended" record, then silence
+    await until(async () => (await presence.announceNow()).reached);
+    const at = (await lookup(b, a.did))!.publishedAt;
+    expect(await presence.announceNow()).toEqual({ reached: false });
+    expect((await lookup(b, a.did))!.publishedAt).toBe(at);
+    expect((await lookup(b, a.did))!.status).toBe("suspended");
+  });
+});

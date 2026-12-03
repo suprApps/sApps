@@ -4,7 +4,7 @@
 // transitions cannot both succeed.
 
 import { and, eq } from "drizzle-orm";
-import { HubStatusSchema, type HubStatus } from "@sapps/shared-schemas";
+import { HubStatusSchema, VerticalSchema, type HubStatus, type Vertical } from "@sapps/shared-schemas";
 import type { HubDb } from "../db/client.js";
 import { hubs } from "../db/schema.js";
 import { transition, InvalidLifecycleTransition } from "./stateMachine.js";
@@ -28,6 +28,17 @@ export function getHubStatus(db: HubDb, hubId: string): HubStatus {
   const row = db.select({ status: hubs.status }).from(hubs).where(eq(hubs.hubId, hubId)).get();
   if (!row) throw new HubNotFound(hubId);
   return HubStatusSchema.parse(row.status);
+}
+
+/** The public side of a Hub record: what other Hubs may be told. Nothing about seats, billing or agents. */
+export type HubPublicProfile = { hubId: string; did: string; name: string; vertical: Vertical; status: HubStatus };
+
+/** The Hub's public identity and lifecycle state, or null when there is no such record. Throws if the stored row is corrupt. */
+export function getHubPublicProfile(db: HubDb, hubId: string): HubPublicProfile | null {
+  const row = db.select({ hubId: hubs.hubId, did: hubs.did, name: hubs.name, vertical: hubs.vertical, status: hubs.status })
+    .from(hubs).where(eq(hubs.hubId, hubId)).get();
+  if (!row) return null;
+  return { hubId: row.hubId, did: row.did, name: row.name, vertical: VerticalSchema.parse(row.vertical), status: HubStatusSchema.parse(row.status) };
 }
 
 /**
