@@ -35,7 +35,8 @@ import {
   type EnqueueOptions,
   type DrainOptions,
 } from './outboundQueue.js';
-import { signPayload, verifyEnvelope } from '../identity/did.js';
+import { isDeepStrictEqual } from 'node:util';
+import { signPayload, verifyEnvelope, type SignedEnvelope } from '../identity/did.js';
 import type { EventBus } from './bus.js';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -180,11 +181,30 @@ export function receive(
       'missing _envelope field — message was not signed'
     );
   }
+  let envelope: SignedEnvelope;
+  let signedPayload: unknown;
   try {
+    envelope = JSON.parse(raw._envelope) as SignedEnvelope;
     // verifyEnvelope throws on invalid signature
-    verifyEnvelope(JSON.parse(raw._envelope));
+    signedPayload = verifyEnvelope(envelope);
   } catch (err) {
     throw new DispatchReceiveError('DID signature verification failed', err);
+  }
+
+  // 2a. Signer binding: the key that signed must belong to the sending Hub.
+  const signerDID = String(envelope.signedBy).split('#')[0];
+  if (signerDID !== parsed.fromHub) {
+    throw new DispatchReceiveError(
+      'envelope signer does not match fromHub'
+    );
+  }
+
+  // 2b. Payload binding: the signed bytes must be exactly this message.
+  const { _envelope: _omit, ...unsignedMessage } = raw;
+  if (!isDeepStrictEqual(signedPayload, unsignedMessage)) {
+    throw new DispatchReceiveError(
+      'signed payload does not match message body'
+    );
   }
 
   // 3. Emit on internal bus for ERP domain / other subscribers

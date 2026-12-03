@@ -242,6 +242,48 @@ describe('P2P-033 — Dispatch pipeline', () => {
     });
   });
 
+  describe('receive() binding checks', () => {
+    function signedBy(kp: ReturnType<typeof generateKeyPair>, tx: B2BTransaction) {
+      return JSON.stringify(signPayload(tx, kp.privateKey, kp.publicKey));
+    }
+
+    it('rejects a valid signature from a key that is not fromHub', () => {
+      const victim = generateKeyPair();
+      const attacker = generateKeyPair();
+      const victimDid = publicKeyToDID(victim.publicKey);
+      const ctx = buildCtx();
+      const tx = buildValidTx({
+        fromHub: victimDid,
+        signedBy: `${victimDid}#${victimDid.slice('did:key:'.length)}`,
+      });
+      const raw = { ...tx, _envelope: signedBy(attacker, tx) };
+      expect(() => receive(raw, ctx)).toThrow(/signer does not match fromHub/);
+    });
+
+    it('rejects a valid envelope reused with a different message body', () => {
+      const kp = generateKeyPair();
+      const did = publicKeyToDID(kp.publicKey);
+      const ctx = buildCtx();
+      const sigFields = { fromHub: did, signedBy: `${did}#${did.slice('did:key:'.length)}` };
+      const signedTx = buildValidTx({ ...sigFields, payload: { qty: 1 } });
+      const forged = { ...signedTx, payload: { qty: 9999 } };
+      const raw = { ...forged, _envelope: signedBy(kp, signedTx) };
+      expect(() => receive(raw, ctx)).toThrow(/does not match message body/);
+    });
+
+    it('does not emit B2BMessageReceived when a binding check fails', () => {
+      const kp = generateKeyPair();
+      const other = generateKeyPair();
+      const did = publicKeyToDID(kp.publicKey);
+      const ctx = buildCtx();
+      const seen: unknown[] = [];
+      ctx.bus.on('B2BMessageReceived', (p) => seen.push(p));
+      const tx = buildValidTx({ fromHub: did, signedBy: `${did}#${did.slice('did:key:'.length)}` });
+      expect(() => receive({ ...tx, _envelope: signedBy(other, tx) }, ctx)).toThrow();
+      expect(seen).toHaveLength(0);
+    });
+  });
+
   describe('startDrainLoop()', () => {
     it('flushes queue on PeerReconnected event', async () => {
       let transportCalls = 0;
