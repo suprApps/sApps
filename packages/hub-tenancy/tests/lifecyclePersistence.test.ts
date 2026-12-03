@@ -2,6 +2,7 @@
 import { describe, it, expect } from "vitest";
 import { VALID_TRANSITIONS, type HubStatus } from "@sapps/shared-schemas";
 import { createHubDb } from "../src/db/client.js";
+import { runMigrations } from "../src/db/migrations.js";
 import { hubs } from "../src/db/schema.js";
 import {
   transition,
@@ -18,13 +19,7 @@ const NOW = new Date("2026-12-03T10:00:00.000Z");
 
 function makeDb(status: HubStatus = "draft") {
   const db = createHubDb(":memory:");
-  (db as any).session.client.exec(`
-    CREATE TABLE hubs (
-      hub_id TEXT PRIMARY KEY, did TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
-      vertical TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft',
-      seat_blocks_purchased INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-    );`);
+  runMigrations(db);
   db.insert(hubs)
     .values({
       hubId: "hub-1",
@@ -105,13 +100,7 @@ describe("transitionHubStatus() (persisted)", () => {
     const file = join(dir, "hub.db");
     try {
       const db1 = createHubDb(file);
-      (db1 as any).session.client.exec(`
-        CREATE TABLE hubs (
-          hub_id TEXT PRIMARY KEY, did TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
-          vertical TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft',
-          seat_blocks_purchased INTEGER NOT NULL DEFAULT 0,
-          created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-        );`);
+      runMigrations(db1);
       db1.insert(hubs).values({
         hubId: "hub-1", did: "did:key:z6MkTest", name: "H", vertical: "Farm",
         status: "draft", createdAt: "x", updatedAt: "x",

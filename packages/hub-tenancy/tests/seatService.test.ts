@@ -2,6 +2,7 @@
 import { describe, it, expect } from "vitest";
 import { eq } from "drizzle-orm";
 import { createHubDb } from "../src/db/client.js";
+import { runMigrations } from "../src/db/migrations.js";
 import { hubs, hubUsers } from "../src/db/schema.js";
 import { checkSeatCap, SeatLimitExceeded } from "../src/seats/enforcement.js";
 import {
@@ -20,18 +21,7 @@ const JAN = new Date("2027-01-02T10:00:00.000Z");
 
 function makeDb(blocks = 1, status = "active") {
   const db = createHubDb(":memory:");
-  (db as any).session.client.exec(`
-    CREATE TABLE hubs (
-      hub_id TEXT PRIMARY KEY, did TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
-      vertical TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft',
-      seat_blocks_purchased INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-    );
-    CREATE TABLE hub_users (
-      did TEXT PRIMARY KEY, hub_id TEXT NOT NULL REFERENCES hubs(hub_id),
-      name TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
-      bootstrap INTEGER NOT NULL DEFAULT 0, added_at TEXT NOT NULL, deactivated_at TEXT
-    );`);
+  runMigrations(db);
   db.insert(hubs).values({
     hubId: "h1", did: "did:key:z6MkHub", name: "Hub", vertical: "Farm", status,
     seatBlocksPurchased: blocks, createdAt: "x", updatedAt: "x",

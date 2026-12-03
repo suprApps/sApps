@@ -1,8 +1,12 @@
 // Hub Tenancy — drizzle-orm SQLite schema
 // TASK-TEN-010 / TASK-TEN-011 / TASK-TEN-012
 // All state is Hub-local and encrypted at rest. Never synced to Seednode.
+//
+// Allowed values are enforced twice: by zod and the state machines in code, and by CHECK
+// constraints here, so a bug or a hand-run SQL statement cannot store an impossible state.
 
-import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, index, check } from "drizzle-orm/sqlite-core";
+import { sql } from "drizzle-orm";
 
 // ── Hub record ────────────────────────────────────────────────────────────────
 
@@ -15,7 +19,10 @@ export const hubs = sqliteTable("hubs", {
   seatBlocksPurchased: integer("seat_blocks_purchased").notNull().default(0),
   createdAt:          text("created_at").notNull(),
   updatedAt:          text("updated_at").notNull(),
-});
+}, (t) => ({
+  statusValid: check("hubs_status_valid", sql`${t.status} in ('draft','active','suspended','terminated')`),
+  seatsValid:  check("hubs_seat_blocks_nonneg", sql`${t.seatBlocksPurchased} >= 0`),
+}));
 
 // ── Seat roster ───────────────────────────────────────────────────────────────
 
@@ -28,9 +35,15 @@ export const hubUsers = sqliteTable("hub_users", {
   bootstrap:      integer("bootstrap", { mode: "boolean" }).notNull().default(false),
   addedAt:        text("added_at").notNull(),
   deactivatedAt:  text("deactivated_at"),
-});
+}, (t) => ({
+  hubIdx:      index("hub_users_hub_idx").on(t.hubId),
+  roleValid:   check("hub_users_role_valid", sql`${t.role} in ('owner','admin','staff')`),
+  statusValid: check("hub_users_status_valid", sql`${t.status} in ('active','deactivated')`),
+  // A user is deactivated exactly when it has a deactivation time.
+  deactivatedConsistent: check("hub_users_deactivated_at_consistent", sql`(${t.status} = 'deactivated') = (${t.deactivatedAt} is not null)`),
+}));
 
-// ── Billing events (append-only; never mutate past rows) ─────────────────────
+// ── Billing events (APPEND-ONLY: triggers in migration 0001 abort UPDATE and DELETE) ──
 
 export const billingEvents = sqliteTable("billing_events", {
   id:              text("id").primaryKey(),                   // UUID
@@ -42,7 +55,11 @@ export const billingEvents = sqliteTable("billing_events", {
   billingMonth:    text("billing_month").notNull(),           // YYYY-MM
   createdAt:       text("created_at").notNull(),
   // HARD RULE: NO token_count, model_name, latency, or agent fields ever added here
-});
+}, (t) => ({
+  hubMonthIdx:  index("billing_events_hub_month_idx").on(t.hubId, t.billingMonth),
+  amountsValid: check("billing_events_amounts_nonneg", sql`${t.activeSeatCount} >= 0 and ${t.seatBlocksBilled} >= 0 and ${t.chargeZAR} >= 0`),
+  monthValid:   check("billing_events_month_format", sql`${t.billingMonth} glob '[0-9][0-9][0-9][0-9]-[0-1][0-9]'`),
+}));
 
 // ── Seat block purchase events (async; seats unlock only after Seednode ACK) ──
 
@@ -53,7 +70,13 @@ export const seatPurchaseEvents = sqliteTable("seat_purchase_events", {
   status:        text("status").notNull().default("pending"), // pending | acked | failed
   emittedAt:     text("emitted_at").notNull(),
   ackedAt:       text("acked_at"),                           // null until Seednode ACK
-});
+}, (t) => ({
+  hubIdx:      index("seat_purchase_events_hub_idx").on(t.hubId),
+  blocksValid: check("seat_purchase_events_blocks_positive", sql`${t.blocksAdded} > 0`),
+  statusValid: check("seat_purchase_events_status_valid", sql`${t.status} in ('pending','acked','failed')`),
+  // An ACK time exists exactly when the purchase was acknowledged.
+  ackedConsistent: check("seat_purchase_events_acked_at_consistent", sql`(${t.status} = 'acked') = (${t.ackedAt} is not null)`),
+}));
 
 // ── Outbound queue (B2B events awaiting P2P delivery) ────────────────────────
 
@@ -67,4 +90,6 @@ export const outboundQueue = sqliteTable("outbound_queue", {
   createdAt:      text("created_at").notNull(),
   sentAt:         text("sent_at"),
   failReason:     text("fail_reason"),
-});
+}, (t) => ({
+  statusValid: check("outbound_queue_status_valid", sql`${t.status} in ('pending','sent','failed')`),
+}));

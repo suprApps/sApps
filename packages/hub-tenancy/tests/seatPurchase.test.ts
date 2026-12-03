@@ -2,6 +2,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createHubDb } from "../src/db/client.js";
+import { runMigrations } from "../src/db/migrations.js";
 import { hubs, seatPurchaseEvents } from "../src/db/schema.js";
 import {
   purchaseSeatBlock,
@@ -15,23 +16,7 @@ import { HubNotFound } from "../src/lifecycle/persistence.js";
 
 function makeDb(status = "active", blocks = 0) {
   const db = createHubDb(":memory:");
-  (db as any).session.client.exec(`
-    CREATE TABLE hubs (
-      hub_id TEXT PRIMARY KEY, did TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
-      vertical TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft',
-      seat_blocks_purchased INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-    );
-    CREATE TABLE hub_users (
-      did TEXT PRIMARY KEY, hub_id TEXT NOT NULL REFERENCES hubs(hub_id),
-      name TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
-      bootstrap INTEGER NOT NULL DEFAULT 0, added_at TEXT NOT NULL, deactivated_at TEXT
-    );
-    CREATE TABLE seat_purchase_events (
-      id TEXT PRIMARY KEY, hub_id TEXT NOT NULL REFERENCES hubs(hub_id),
-      blocks_added INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
-      emitted_at TEXT NOT NULL, acked_at TEXT
-    );`);
+  runMigrations(db);
   db.insert(hubs).values({
     hubId: "h1", did: "did:key:z6MkHub", name: "Hub", vertical: "Farm", status,
     seatBlocksPurchased: blocks, createdAt: "x", updatedAt: "x",
@@ -48,7 +33,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 describe("failStalePendingPurchases (startup job)", () => {
   const seed = (db: ReturnType<typeof makeDb>, id: string, status: string, emittedAt: string) =>
     db.insert(seatPurchaseEvents)
-      .values({ id, hubId: "h1", blocksAdded: 1, status, emittedAt })
+      .values({ id, hubId: "h1", blocksAdded: 1, status, emittedAt, ackedAt: status === "acked" ? emittedAt : null })
       .run();
   const statusOf = (db: ReturnType<typeof makeDb>, id: string) =>
     purchases(db).find((p) => p.id === id)!.status;

@@ -11,7 +11,12 @@ export type ErpDb = ReturnType<typeof createErpDb>;
  *  @param dbPath  Absolute path to the .db file. Use ":memory:" for tests. */
 export function createErpDb(dbPath: string) {
   const sqlite = new Database(dbPath);
-  sqlite.pragma("journal_mode = WAL");
-  sqlite.pragma("foreign_keys = ON");
+  try {
+    sqlite.pragma("journal_mode = WAL");
+    sqlite.pragma("foreign_keys = ON");
+  } catch (error) {
+    sqlite.close(); // e.g. the file is not a database: do not leave it open
+    throw error;
+  }
   return drizzle(sqlite, { schema });
 }

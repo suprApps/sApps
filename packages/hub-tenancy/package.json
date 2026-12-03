@@ -10,6 +10,10 @@
     ".": {
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
+    },
+    "./db": {
+      "import": "./dist/db/index.js",
+      "types": "./dist/db/index.d.ts"
     }
   },
   "scripts": {
@@ -18,7 +22,9 @@
     "test": "vitest run",
     "test:unit": "vitest run --reporter verbose",
     "typecheck": "tsc --noEmit",
-    "clean": "rimraf dist *.tsbuildinfo"
+    "clean": "rimraf dist *.tsbuildinfo",
+    "db:generate": "drizzle-kit generate",
+    "db:check": "drizzle-kit check"
   },
   "dependencies": {
     "@sapps/shared-schemas": "workspace:*",
@@ -31,6 +37,7 @@
     "typescript": "^5.4.5",
     "@types/node": "^20.12.12",
     "@types/better-sqlite3": "^7.6.10",
+    "drizzle-kit": "^0.31.11",
     "rimraf": "^6.1.4"
   }
 }

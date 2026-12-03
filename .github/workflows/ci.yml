@@ -40,6 +40,9 @@ jobs:
       - name: Check ERP migrations are in sync with the schema
         run: pnpm --filter @sapps/erp-domain exec drizzle-kit check
 
+      - name: Check Hub Tenancy migrations are in sync with the schema
+        run: pnpm --filter @sapps/hub-tenancy exec drizzle-kit check
+
       - name: Test with coverage (thresholds in vitest.config.ts)
         run: pnpm exec vitest run --coverage
 

@@ -12,8 +12,13 @@ export type HubDb = ReturnType<typeof createHubDb>;
  *  @param dbPath  Absolute path to the .db file. Use ":memory:" for tests. */
 export function createHubDb(dbPath: string) {
   const sqlite = new Database(dbPath);
-  // WAL mode: better concurrent read performance; safe for single-process Hub.
-  sqlite.pragma("journal_mode = WAL");
-  sqlite.pragma("foreign_keys = ON");
+  try {
+    // WAL mode: better concurrent read performance; safe for single-process Hub.
+    sqlite.pragma("journal_mode = WAL");
+    sqlite.pragma("foreign_keys = ON");
+  } catch (error) {
+    sqlite.close(); // e.g. the file is not a database: do not leave it open
+    throw error;
+  }
   return drizzle(sqlite, { schema });
 }

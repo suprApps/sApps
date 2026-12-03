@@ -2,64 +2,14 @@
 // Verifies: tables create, seat rows insert/query, billing event append-only constraint
 import { describe, it, expect, beforeEach } from "vitest";
 import { createHubDb } from "../src/db/client.js";
+import { runMigrations } from "../src/db/migrations.js";
 import { hubs, hubUsers, billingEvents } from "../src/db/schema.js";
 import { eq } from "drizzle-orm";
 
 function makeDb() {
   const db = createHubDb(":memory:");
-  // Push schema manually for in-memory tests (drizzle push is sync for SQLite)
-  const sqlite = (db as any).session.client;
-  sqlite.exec(`
-    CREATE TABLE IF NOT EXISTS hubs (
-      hub_id TEXT PRIMARY KEY,
-      did TEXT NOT NULL UNIQUE,
-      name TEXT NOT NULL,
-      vertical TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'draft',
-      seat_blocks_purchased INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS hub_users (
-      did TEXT PRIMARY KEY,
-      hub_id TEXT NOT NULL REFERENCES hubs(hub_id),
-      name TEXT NOT NULL,
-      role TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'active',
-      bootstrap INTEGER NOT NULL DEFAULT 0,
-      added_at TEXT NOT NULL,
-      deactivated_at TEXT
-    );
-    CREATE TABLE IF NOT EXISTS billing_events (
-      id TEXT PRIMARY KEY,
-      hub_id TEXT NOT NULL REFERENCES hubs(hub_id),
-      event_type TEXT NOT NULL,
-      active_seat_count INTEGER NOT NULL,
-      seat_blocks_billed INTEGER NOT NULL,
-      charge_zar INTEGER NOT NULL,
-      billing_month TEXT NOT NULL,
-      created_at TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS seat_purchase_events (
-      id TEXT PRIMARY KEY,
-      hub_id TEXT NOT NULL REFERENCES hubs(hub_id),
-      blocks_added INTEGER NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pending',
-      emitted_at TEXT NOT NULL,
-      acked_at TEXT
-    );
-    CREATE TABLE IF NOT EXISTS outbound_queue (
-      id TEXT PRIMARY KEY,
-      hub_id TEXT NOT NULL REFERENCES hubs(hub_id),
-      event_type TEXT NOT NULL,
-      payload TEXT NOT NULL,
-      idempotency_key TEXT NOT NULL UNIQUE,
-      status TEXT NOT NULL DEFAULT 'pending',
-      created_at TEXT NOT NULL,
-      sent_at TEXT,
-      fail_reason TEXT
-    );
-  `);
+  // The real migrations, so these tests exercise the schema that ships.
+  runMigrations(db);
   return db;
 }
 

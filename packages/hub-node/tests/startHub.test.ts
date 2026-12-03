@@ -1,6 +1,6 @@
 // Hub startup: real keystore keys sign custody events and P2P messages; nothing else holds the key.
 import { afterEach, describe, expect, it } from "vitest";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -9,6 +9,7 @@ import {
   custodyEventSigningInput, pendingCustodyCount,
 } from "@sapps/erp-domain";
 import { inboundPurchaseOrders, purchaseOrders, inboundPurchaseOrderLines } from "@sapps/erp-domain/db";
+import { hubs as hubsTable, seatPurchaseEvents } from "@sapps/hub-tenancy/db";
 import { DispatchReceiveError, isReplayedB2BMessage } from "@sapps/p2p-core";
 import { startHub, HubKeyMissing, InvalidHubConfig, verifyCustodySignature, type Hub, type HubConfig } from "../src/index.js";
 
@@ -177,6 +178,58 @@ describe("two Hubs with real keys", () => {
     try { maker.receive(first.wire); } catch (e) { error = e; }
     expect(error).toBeInstanceOf(DispatchReceiveError);
     expect(isReplayedB2BMessage((error as DispatchReceiveError).cause)).toBe(true); // the cause is the replay check
+  });
+});
+
+describe("tenancy database", () => {
+  it("is created and migrated at startup, and survives a restart", async () => {
+    const net = makeNetwork();
+    const d = dirs();
+    const first = await boot(net, d);
+    expect(existsSync(join(d.dataDir, "hub.db"))).toBe(true);
+    first.tenancyDb.insert(hubsTable).values({
+      hubId: "h1", did: first.did, name: "Hub", vertical: "Farm", status: "draft", seatBlocksPurchased: 0,
+      createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z",
+    }).run();
+    expect(first.staleSeatPurchasesFailed).toBe(0);
+    first.stop();
+
+    const second = await boot(net, d, { createKeyIfMissing: false });
+    expect(second.tenancyDb.select().from(hubsTable).all()).toHaveLength(1); // the row is still there; migrations did not wipe it
+  });
+
+  it("fails a seat purchase left pending by the last run, and adds no seats", async () => {
+    const net = makeNetwork();
+    const d = dirs();
+    const first = await boot(net, d);
+    first.tenancyDb.insert(hubsTable).values({
+      hubId: "h1", did: first.did, name: "Hub", vertical: "Farm", status: "active", seatBlocksPurchased: 1,
+      createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z",
+    }).run();
+    first.tenancyDb.insert(seatPurchaseEvents).values({
+      id: "p1", hubId: "h1", blocksAdded: 1, status: "pending", emittedAt: "2026-12-01T00:00:00.000Z",
+    }).run();
+    first.stop(); // "crash" with the purchase still waiting for the Seednode
+
+    const second = await boot(net, d, { createKeyIfMissing: false });
+    expect(second.staleSeatPurchasesFailed).toBe(1);
+    expect(second.tenancyDb.select().from(seatPurchaseEvents).get()!.status).toBe("failed");
+    expect(second.tenancyDb.select().from(hubsTable).get()!.seatBlocksPurchased).toBe(1); // unchanged
+  });
+
+  it("a failed startup leaves nothing half open: after fixing the problem the Hub starts", async () => {
+    const net = makeNetwork();
+    const d = dirs();
+    (await boot(net, d)).stop();
+    writeFileSync(join(d.dataDir, "hub.db"), "this is not a database file, it is just text. ".repeat(40));
+
+    await expect(boot(net, d, { createKeyIfMissing: false })).rejects.toThrow();
+    rmSync(join(d.dataDir, "hub.db"), { force: true });
+    rmSync(join(d.dataDir, "hub.db-wal"), { force: true });
+    rmSync(join(d.dataDir, "hub.db-shm"), { force: true });
+
+    const again = await boot(net, d, { createKeyIfMissing: false });
+    expect(again.tenancyDb.select().from(hubsTable).all()).toHaveLength(0);
   });
 });
 

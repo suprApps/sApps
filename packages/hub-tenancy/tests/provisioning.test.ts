@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { generateKeyPair, publicKeyToDID } from "@sapps/p2p-core-src/identity/did.js";
 import { createHubDb } from "../src/db/client.js";
+import { runMigrations } from "../src/db/migrations.js";
 import { hubs } from "../src/db/schema.js";
 import {
   createHub,
@@ -15,13 +16,7 @@ import { InvalidLifecycleTransition } from "../src/lifecycle/stateMachine.js";
 
 function makeDb() {
   const db = createHubDb(":memory:");
-  (db as any).session.client.exec(`
-    CREATE TABLE hubs (
-      hub_id TEXT PRIMARY KEY, did TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
-      vertical TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft',
-      seat_blocks_purchased INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-    );`);
+  runMigrations(db);
   return db;
 }
 

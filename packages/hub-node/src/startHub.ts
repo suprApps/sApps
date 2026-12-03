@@ -20,9 +20,11 @@ import type { Vertical } from "@sapps/shared-schemas";
 import {
   SqliteReplayGuard, createEventBus, createKey, drainNow, initOutboundQueue, keystoreExists, loadKey,
   receiveEnvelope, startDrainLoop, startSendSubscriber,
-  type DispatchContext, type EventBus, type TransportFn,
+  type DispatchContext, type EventBus, type KeystoreHandle, type TransportFn,
 } from "@sapps/p2p-core";
 import { createErpDb, runMigrations, type ErpDb } from "@sapps/erp-domain/db";
+import { createHubDb, runMigrations as runMigrationsTenancy, type HubDb } from "@sapps/hub-tenancy/db";
+import { failStalePendingPurchases } from "@sapps/hub-tenancy";
 import {
   createP2PHandler, createSupplyChainHandler, startB2BRouter,
   type B2BCommandBus, type LocalDeps,
@@ -48,7 +50,7 @@ export type HubConfig = {
   /** Names the keystore file; letters, digits, dot, dash, underscore. */
   hubId: string;
   vertical: Vertical;
-  /** Where erp.db and queue.db live. */
+  /** Where erp.db, hub.db and queue.db live. */
   dataDir: string;
   keystoreDir: string;
   /** Keystore passphrase. Defaults to the SAPPS_KS_PASS environment variable. */
@@ -74,6 +76,10 @@ export type Hub = {
   readonly bus: EventBus;
   /** This Hub's private ERP database. */
   readonly erpDb: ErpDb;
+  /** Tenancy database: Hub record, seat roster, billing events, seat purchases. */
+  readonly tenancyDb: HubDb;
+  /** Seat purchases left pending by the previous run, failed at this startup (no seats were added). */
+  readonly staleSeatPurchasesFailed: number;
   /** Hand ERP modules this to send B2B messages (dispatchPurchaseOrder, ...). */
   readonly commandBus: B2BCommandBus;
   /** Dependencies for dispatchShipment / reportShipmentEvent, signing with the Hub key. */
@@ -102,11 +108,38 @@ export async function startHub(config: HubConfig): Promise<Hub> {
   const did = key.did;
   const newId = config.newId ?? randomUUID;
 
-  // 2. Databases.
+  // 2. Databases. Anything opened here is closed again if a later startup step fails.
+  const closers: Array<() => void> = [];
+  try {
+    return await startWithKey(config, key, did, newId, closers);
+  } catch (error) {
+    for (const close of closers.reverse()) {
+      try { close(); } catch { /* keep closing the rest */ }
+    }
+    throw error;
+  }
+}
+
+async function startWithKey(
+  config: HubConfig,
+  key: KeystoreHandle,
+  did: string,
+  newId: () => string,
+  closers: Array<() => void>
+): Promise<Hub> {
   mkdirSync(config.dataDir, { recursive: true });
   const erpDb = createErpDb(join(config.dataDir, "erp.db"));
+  closers.push(() => erpDb.$client.close());
   runMigrations(erpDb);
+
+  const tenancyDb = createHubDb(join(config.dataDir, "hub.db"));
+  closers.push(() => tenancyDb.$client.close());
+  runMigrationsTenancy(tenancyDb);
+  // A seat purchase still pending from the last run has no request behind it: fail it, never unlock seats.
+  const staleSeatPurchasesFailed = failStalePendingPurchases(tenancyDb);
+
   const queue = new Database(join(config.dataDir, "queue.db"));
+  closers.push(() => queue.close());
   queue.pragma("journal_mode = WAL");
   initOutboundQueue(queue);
 
@@ -140,6 +173,8 @@ export async function startHub(config: HubConfig): Promise<Hub> {
     vertical: config.vertical,
     bus,
     erpDb,
+    tenancyDb,
+    staleSeatPurchasesFailed,
     commandBus,
     custody: { bus: commandBus, myDid: did, vertical: config.vertical, sign: custodySignerFor(key), newId },
     receive: (envelopeJson) => {
@@ -152,8 +187,7 @@ export async function startHub(config: HubConfig): Promise<Hub> {
       stopRouter();
       stopDrain();
       stopSend();
-      queue.close();
-      erpDb.$client.close();
+      for (const close of closers.reverse()) close();
     },
   };
 }

@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@sapps/erp-domain": "workspace:*",
+    "@sapps/hub-tenancy": "workspace:*",
     "@sapps/p2p-core": "workspace:*",
     "@sapps/shared-schemas": "workspace:*",
     "better-sqlite3": "^13.2.0"
