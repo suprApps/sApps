@@ -1,0 +1,36 @@
+{
+  "name": "@sapps/hub-node",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Hub startup: opens the keystore, databases and P2P pipeline, and wires them to the ERP modules.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc --project tsconfig.json",
+    "dev": "tsc --watch --project tsconfig.json",
+    "test": "vitest run",
+    "test:unit": "vitest run --reporter verbose",
+    "typecheck": "tsc --noEmit",
+    "clean": "rimraf dist *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@sapps/erp-domain": "workspace:*",
+    "@sapps/p2p-core": "workspace:*",
+    "@sapps/shared-schemas": "workspace:*",
+    "better-sqlite3": "^13.2.0"
+  },
+  "devDependencies": {
+    "vitest": "^4.1.12",
+    "typescript": "^5.4.5",
+    "@types/node": "^20.12.12",
+    "@types/better-sqlite3": "^7.6.10",
+    "rimraf": "^6.1.4"
+  }
+}

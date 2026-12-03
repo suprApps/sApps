@@ -23,7 +23,10 @@
     "noFallthroughCasesInSwitch": true,
     "skipLibCheck": true,
     "paths": {
-      "@sapps/shared-schemas": ["./packages/shared-schemas/src/index.ts"]
+      "@sapps/shared-schemas": ["./packages/shared-schemas/src/index.ts"],
+      "@sapps/p2p-core": ["./packages/p2p-core/src/index.ts"],
+      "@sapps/erp-domain/db": ["./packages/erp-domain/src/db/index.ts"],
+      "@sapps/erp-domain": ["./packages/erp-domain/src/index.ts"]
     }
   },
   "exclude": [

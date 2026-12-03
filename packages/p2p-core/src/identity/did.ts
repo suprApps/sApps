@@ -137,15 +137,35 @@ function randomHex(bytes: number): string {
 }
 
 /**
- * Sign an arbitrary payload.
- * Signature covers SHA-512(payload || nonce || timestamp) to bind all three.
+ * Something that can sign for a Hub without exposing the private key.
+ * A keystore handle (`loadKey` / `createKey`) is a Signer; so is `keyPairSigner(kp)` for tests.
+ * `sign` takes the bytes to sign (already hashed by the caller) and returns an Ed25519 signature.
  */
+export type Signer = {
+  readonly publicKey: Uint8Array;
+  sign(message: Uint8Array): Uint8Array;
+};
+
+/** Wrap a raw key pair as a Signer. For tests and tools only; Hubs use the keystore handle. */
+export function keyPairSigner(kp: { privateKey: Uint8Array; publicKey: Uint8Array }): Signer {
+  return { publicKey: kp.publicKey, sign: (message) => ed25519.sign(message, kp.privateKey) };
+}
+
+/** Sign an arbitrary payload with a raw key pair. Prefer signPayloadWith + a keystore handle. */
 export function signPayload(
   payload: unknown,
   privateKey: Uint8Array,
   publicKey: Uint8Array
 ): SignedEnvelope {
-  const did = publicKeyToDID(publicKey);
+  return signPayloadWith(keyPairSigner({ privateKey, publicKey }), payload);
+}
+
+/**
+ * Sign an arbitrary payload with a Signer.
+ * Signature covers SHA-512(payload || nonce || timestamp) to bind all three.
+ */
+export function signPayloadWith(signer: Signer, payload: unknown): SignedEnvelope {
+  const did = publicKeyToDID(signer.publicKey);
   const keyId = `${did}#${did.slice('did:key:'.length)}`;
   const payloadStr = JSON.stringify(payload);
   const nonce = randomHex(16);
@@ -153,7 +173,7 @@ export function signPayload(
   const message = sha512(
     new TextEncoder().encode(payloadStr + nonce + timestamp)
   );
-  const signature = ed25519.sign(message, privateKey);
+  const signature = signer.sign(message);
   return {
     payload: payloadStr,
     signedBy: keyId,
@@ -194,9 +214,16 @@ export function verifyEnvelope(envelope: SignedEnvelope): unknown {
  * must stay valid no matter who relays it.
  *
  * `domain` separates uses of the same key: a signature made for one domain never
- * verifies in another. The signed bytes are SHA-512("<domain length>:<domain>:<message>"); the length prefix makes\n * every (domain, message) pair map to different bytes.
+ * verifies in another. The signed bytes are SHA-512("<domain length>:<domain>:<message>"); the
+ * length prefix makes every (domain, message) pair map to different bytes.
  * Returns the 64-byte Ed25519 signature as hex.
  */
+export function signDetachedWith(signer: Signer, domain: string, message: string): string {
+  const digest = sha512(new TextEncoder().encode(`${domain.length}:${domain}:${message}`));
+  return Buffer.from(signer.sign(digest)).toString('hex');
+}
+
+/** Same as signDetachedWith, with a raw private key. Prefer signDetachedWith + a keystore handle. */
 export function signDetached(domain: string, message: string, privateKey: Uint8Array): string {
   const digest = sha512(new TextEncoder().encode(`${domain.length}:${domain}:${message}`));
   return Buffer.from(ed25519.sign(digest, privateKey)).toString('hex');

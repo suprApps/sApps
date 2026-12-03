@@ -33,7 +33,7 @@ import {
 } from '../src/messaging/dispatch.js';
 import { createEventBus } from '../src/messaging/bus.js';
 import { initOutboundQueue, pendingCount, getQueueItemsByStatus } from '../src/messaging/outboundQueue.js';
-import { generateKeyPair, publicKeyToDID, signPayload } from '../src/identity/did.js';
+import { generateKeyPair, keyPairSigner, publicKeyToDID, signPayload } from '../src/identity/did.js';
 import { NonceRegistry } from '../src/messaging/schema.js';
 import type { B2BTransaction } from '@sapps/shared-schemas';
 
@@ -72,8 +72,8 @@ function buildCtx(overrides: Partial<DispatchContext> = {}): DispatchContext & {
   const transport: TransportFn = async () => { /* noop success */ };
 
   return {
-    privateKey: kp.privateKey,
-    publicKey: kp.publicKey,
+    signer: keyPairSigner(kp),
+    publicKey: kp.publicKey, // test convenience, not part of DispatchContext
     db,
     bus,
     transport,
@@ -220,7 +220,7 @@ describe('P2P-033 — Dispatch pipeline', () => {
     it('accepts a validly-signed message and emits B2BMessageReceived', () => {
       const kp = generateKeyPair();
       const did = publicKeyToDID(kp.publicKey);
-      const ctx = buildCtx({ privateKey: kp.privateKey, publicKey: kp.publicKey });
+      const ctx = buildCtx({ signer: keyPairSigner(kp) });
 
       const tx = buildValidTx({
         fromHub: did,

@@ -19,6 +19,7 @@ import {
   InvalidCustodyEvent, ConflictingCustodyEvent, PendingQueueFull, UnauthorizedCustodyQuery, ShipmentStateError,
   type CustodyEventEmitter,
 } from "../src/supply-chain/tracking.js";
+import { keyPairSigner } from "@sapps/p2p-core-src/identity/did.js";
 import { makeIdentity, verify, type Identity } from "./helpers/custody.js";
 
 const farm = makeIdentity();
@@ -443,7 +444,7 @@ describe("end to end over the wire", () => {
     initOutboundQueue(queue);
     const outbox: Array<{ to: string; wire: string }> = [];
     startSendSubscriber({
-      privateKey: who.key.privateKey, publicKey: who.key.publicKey, db: queue, bus,
+      signer: keyPairSigner(who.key), db: queue, bus,
       transport: async (to, wire) => { outbox.push({ to, wire }); },
     });
     const errors: unknown[] = [];

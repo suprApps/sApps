@@ -8,7 +8,7 @@ import {
 } from '../src/messaging/dispatch.js';
 import { createEventBus } from '../src/messaging/bus.js';
 import { initOutboundQueue } from '../src/messaging/outboundQueue.js';
-import { generateKeyPair, publicKeyToDID, signPayload } from '../src/identity/did.js';
+import { generateKeyPair, keyPairSigner, publicKeyToDID, signPayload } from '../src/identity/did.js';
 import type { B2BTransaction } from '@sapps/shared-schemas';
 
 const sender = generateKeyPair();
@@ -27,7 +27,7 @@ async function wire(message: B2BTransaction): Promise<string> {
   const transport: TransportFn = async (_to, json) => { captured = json; };
   const db = new Database(':memory:');
   initOutboundQueue(db);
-  const ctx: DispatchContext = { privateKey: sender.privateKey, publicKey: sender.publicKey, db, bus: createEventBus(), transport };
+  const ctx: DispatchContext = { signer: keyPairSigner(sender), db, bus: createEventBus(), transport };
   await send(RECEIVER, message, ctx);
   return captured;
 }

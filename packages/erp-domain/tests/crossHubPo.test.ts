@@ -7,7 +7,7 @@ import { eq } from "drizzle-orm";
 import { createEventBus, type EventBus } from "@sapps/p2p-core-src/messaging/bus.js";
 import { startSendSubscriber, receiveEnvelope } from "@sapps/p2p-core-src/messaging/dispatch.js";
 import { initOutboundQueue } from "@sapps/p2p-core-src/messaging/outboundQueue.js";
-import { generateKeyPair, publicKeyToDID } from "@sapps/p2p-core-src/identity/did.js";
+import { generateKeyPair, keyPairSigner, publicKeyToDID } from "@sapps/p2p-core-src/identity/did.js";
 import { createErpDb } from "../src/db/client.js";
 import { runMigrations } from "../src/db/migrations.js";
 import { inboundPurchaseOrderLines, inboundPurchaseOrders, purchaseOrders } from "../src/db/schema.js";
@@ -33,7 +33,7 @@ function makeHub(vertical: "Farm" | "Manufacturer" | "Reseller") {
   const errors: unknown[] = [];
   const hub = { key, did, db, bus, errors, vertical };
   startSendSubscriber({
-    privateKey: key.privateKey, publicKey: key.publicKey, db: queue, bus,
+    signer: keyPairSigner(key), db: queue, bus,
     // The "network": hand the wire string to the addressed hub's receive pipeline.
     transport: async (to, wire) => {
       const peer = network.get(to);

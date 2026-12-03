@@ -35,6 +35,10 @@
       "import": "./dist/real-estate/index.js",
       "types": "./dist/real-estate/index.d.ts"
     },
+    "./db": {
+      "import": "./dist/db/index.js",
+      "types": "./dist/db/index.d.ts"
+    },
     "./verticals": {
       "import": "./dist/verticals/index.js",
       "types": "./dist/verticals/index.d.ts"

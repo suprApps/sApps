@@ -10,7 +10,7 @@ import { createEventBus } from "@sapps/p2p-core-src/messaging/bus.js";
 import { startSendSubscriber, receiveEnvelope } from "@sapps/p2p-core-src/messaging/dispatch.js";
 import { startB2BRouter } from "../src/shared/b2bHandler.js";
 import { initOutboundQueue } from "@sapps/p2p-core-src/messaging/outboundQueue.js";
-import { generateKeyPair, publicKeyToDID, verifyEnvelope } from "@sapps/p2p-core-src/identity/did.js";
+import { generateKeyPair, keyPairSigner, publicKeyToDID, verifyEnvelope } from "@sapps/p2p-core-src/identity/did.js";
 
 describe("PO dispatch reaches the P2P transport", () => {
   it("the ERP's bus command is signed and handed to the transport", async () => {
@@ -22,7 +22,7 @@ describe("PO dispatch reaches the P2P transport", () => {
     const queue = new Database(":memory:");
     initOutboundQueue(queue);
     const transport = vi.fn(async () => {});
-    startSendSubscriber({ privateKey: kp.privateKey, publicKey: kp.publicKey, db: queue, bus, transport });
+    startSendSubscriber({ signer: keyPairSigner(kp), db: queue, bus, transport });
 
     const db = createErpDb(":memory:");
     runMigrations(db);
@@ -57,7 +57,7 @@ describe("PO dispatch reaches the P2P transport", () => {
     const queue = new Database(":memory:");
     initOutboundQueue(queue);
     startSendSubscriber({
-      privateKey: farmKey.privateKey, publicKey: farmKey.publicKey, db: queue, bus: farmBus,
+      signer: keyPairSigner(farmKey), db: queue, bus: farmBus,
       transport: async (_to, wire) => { receiveEnvelope(wire, { bus: supplierBus }); },
     });
 

@@ -10,6 +10,7 @@ export default defineConfig({
       "packages/erp-domain/vitest.config.ts",
       "packages/p2p-core/vitest.config.ts",
       "packages/byo-agent/vitest.config.ts",
+      "packages/hub-node/vitest.config.ts",
     ],
     coverage: {
       provider: "v8",

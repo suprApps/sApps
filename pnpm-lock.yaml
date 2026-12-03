@@ -95,6 +95,37 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@20.19.43)(@vitest/coverage-v8@4.1.12)(vite@8.4.1)
 
+  packages/hub-node:
+    dependencies:
+      '@sapps/erp-domain':
+        specifier: workspace:*
+        version: link:../erp-domain
+      '@sapps/p2p-core':
+        specifier: workspace:*
+        version: link:../p2p-core
+      '@sapps/shared-schemas':
+        specifier: workspace:*
+        version: link:../shared-schemas
+      better-sqlite3:
+        specifier: ^13.2.0
+        version: 13.2.0
+    devDependencies:
+      '@types/better-sqlite3':
+        specifier: ^7.6.10
+        version: 7.6.13
+      '@types/node':
+        specifier: ^20.12.12
+        version: 20.19.43
+      rimraf:
+        specifier: ^6.1.4
+        version: 6.1.4
+      typescript:
+        specifier: ^5.4.5
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@20.19.43)(@vitest/coverage-v8@4.1.12)(vite@8.4.1)
+
   packages/hub-tenancy:
     dependencies:
       '@sapps/shared-schemas':

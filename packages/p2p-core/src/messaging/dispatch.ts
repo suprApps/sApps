@@ -5,7 +5,7 @@
  *
  * send(toHubDID, payload, ctx):
  *   1. validateB2BMessage(payload) — throw InvalidB2BMessage on bad schema
- *   2. signPayload(payload, privateKey, publicKey) → SignedEnvelope
+ *   2. signPayloadWith(signer, payload) → SignedEnvelope
  *   3. ctx.transport(toHubDID, envelope) — caller-supplied; throws on failure
  *   4. On transport throw → enqueue(db, toHubDID, payload) with retry policy
  *   5. On success → bus.emit('B2BMessageSent', { transactionId })
@@ -36,7 +36,7 @@ import {
   type DrainOptions,
 } from './outboundQueue.js';
 import { isDeepStrictEqual } from 'node:util';
-import { publicKeyToDID, signPayload, verifyEnvelope, type SignedEnvelope } from '../identity/did.js';
+import { publicKeyToDID, signPayloadWith, verifyEnvelope, type SignedEnvelope, type Signer } from '../identity/did.js';
 import type { EventBus } from './bus.js';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -57,10 +57,11 @@ export type TransportFn = (
  * Keeps the pipeline testable without spinning up a real libp2p node.
  */
 export type DispatchContext = {
-  /** Hub's private key (32 bytes). Never stored by this module. */
-  privateKey: Uint8Array;
-  /** Hub's public key (32 bytes). */
-  publicKey: Uint8Array;
+  /**
+   * Signs for this Hub. Pass the keystore handle (`loadKey`): the private key stays
+   * inside the keystore and this module never sees it.
+   */
+  signer: Signer;
   /** SQLite database for outbound queue persistence. */
   db: Database.Database;
   /** Transport implementation. Throws on failure. */
@@ -120,7 +121,7 @@ export async function send(
   validateB2BMessage(payload, ctx.validateOptions);
 
   // 2. Sign the payload with the Hub's key
-  const envelope = signPayload(payload, ctx.privateKey, ctx.publicKey);
+  const envelope = signPayloadWith(ctx.signer, payload);
   const envelopeJson = JSON.stringify(envelope);
 
   // 3. Attempt transport
@@ -233,7 +234,7 @@ export function startDrainLoop(ctx: DispatchContext): () => void {
     const result = await drain(ctx.db, async (_payload) => {
       // The queue stores the original B2BTransaction JSON.
       // Re-sign and transmit.
-      const freshEnvelope = signPayload(_payload, ctx.privateKey, ctx.publicKey);
+      const freshEnvelope = signPayloadWith(ctx.signer, _payload);
       await ctx.transport(_payload.toHub, JSON.stringify(freshEnvelope));
     }, ctx.drainOptions);
 
@@ -256,7 +257,7 @@ export async function drainNow(ctx: DispatchContext): Promise<{
   dead: number;
 }> {
   return drain(ctx.db, async (_payload) => {
-    const freshEnvelope = signPayload(_payload, ctx.privateKey, ctx.publicKey);
+    const freshEnvelope = signPayloadWith(ctx.signer, _payload);
     await ctx.transport(_payload.toHub, JSON.stringify(freshEnvelope));
   }, ctx.drainOptions);
 }
@@ -276,7 +277,7 @@ export async function drainNow(ctx: DispatchContext): Promise<{
  * Returns a cleanup function that removes the listener.
  */
 export function startSendSubscriber(ctx: DispatchContext): () => void {
-  const hubDid = publicKeyToDID(ctx.publicKey);
+  const hubDid = publicKeyToDID(ctx.signer.publicKey);
 
   const handler = (req: { toHubDID: string; message: B2BTransaction }) => {
     const fail = (error: unknown) =>

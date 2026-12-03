@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { startSendSubscriber, type DispatchContext } from '../src/messaging/dispatch.js';
 import { createEventBus } from '../src/messaging/bus.js';
 import { initOutboundQueue, pendingCount } from '../src/messaging/outboundQueue.js';
-import { generateKeyPair, publicKeyToDID, verifyEnvelope } from '../src/identity/did.js';
+import { generateKeyPair, keyPairSigner, publicKeyToDID, verifyEnvelope } from '../src/identity/did.js';
 import type { B2BTransaction } from '@sapps/shared-schemas';
 
 const kp = generateKeyPair();
@@ -16,7 +16,7 @@ function setup(transport = vi.fn(async () => {})) {
   const db = new Database(':memory:');
   initOutboundQueue(db);
   const bus = createEventBus();
-  const ctx: DispatchContext = { privateKey: kp.privateKey, publicKey: kp.publicKey, db, bus, transport };
+  const ctx: DispatchContext = { signer: keyPairSigner(kp), db, bus, transport };
   const errors: unknown[] = [];
   bus.on('BusError', (e) => errors.push(e.error));
   const sent: string[] = [];
