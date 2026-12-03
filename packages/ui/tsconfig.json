@@ -1,12 +1,16 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "rootDir": ".",
     "outDir": "./dist",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "moduleResolution": "bundler",
     "verbatimModuleSyntax": true,
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "@sapps/shared-schemas": ["../shared-schemas/src/index.ts"],
+      "@sapps/erp-domain/verticals": ["../erp-domain/src/verticals/index.ts"],
+      "$stores/*": ["./src/lib/stores/*"]
+    }
   },
   "include": ["src/**/*.ts", "src/**/*.svelte"],
   "exclude": ["node_modules", ".svelte-kit"]

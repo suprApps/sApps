@@ -12,7 +12,6 @@
     "declarationMap": true,
     "sourceMap": true,
     "outDir": "./dist",
-    "rootDir": "./src",
     "removeComments": false,
     "noEmit": true,
     "incremental": true,
@@ -22,7 +21,10 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "paths": {
+      "@sapps/shared-schemas": ["./packages/shared-schemas/src/index.ts"]
+    }
   },
   "exclude": [
     "node_modules",

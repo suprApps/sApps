@@ -2,7 +2,7 @@
 // TASK-TEN-010 / TASK-TEN-011 / TASK-TEN-012
 // All state is Hub-local and encrypted at rest. Never synced to Seednode.
 
-import { sqliteTable, text, integer, real } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core";
 
 // ── Hub record ────────────────────────────────────────────────────────────────
 

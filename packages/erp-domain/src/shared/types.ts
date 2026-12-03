@@ -9,16 +9,7 @@
 
 export { Vertical, ErpModule } from '@sapps/shared-schemas';
 
-/** Order-to-Cash order status FSM states. */
-export type O2CStatus =
-  | 'open'
-  | 'accepted'
-  | 'picking'
-  | 'packed'
-  | 'dispatched'
-  | 'delivered'
-  | 'completed'
-  | 'cancelled';
+/** O2CStatus lives in order-to-cash/fsm.ts (canonical). */
 
 /** Procure-to-Pay PO status FSM states. */
 export type P2PStatus =

@@ -2,8 +2,7 @@
 // No direct DB access; all data arrives via event bus / domain API.
 // IndexedDB (idb-keyval) for UI prefs only.
 import { writable } from "svelte/store";
-import type { Vertical } from "@sapps/shared-schemas";
-import type { HubStatus } from "@sapps/hub-tenancy";
+import type { Vertical, HubStatus } from "@sapps/shared-schemas";
 
 export const currentVertical = writable<Vertical>("Reseller");
 export const hubStatus = writable<HubStatus>("draft");

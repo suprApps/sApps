@@ -18,7 +18,7 @@ import { createCipheriv, createDecipheriv, pbkdf2Sync, randomBytes } from 'node:
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { ed25519 } from '@noble/curves/ed25519';
-import { publicKeyToDID, type KeyPair } from './did.js';
+import { publicKeyToDID } from './did.js';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 

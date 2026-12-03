@@ -17,8 +17,8 @@ export type CRDTDoc<T> = Doc<T>;
  * Initialize a new Automerge document from a plain object.
  * Returns the CRDT-backed version.
  */
-export function initCRDT<T>(initial: T): CRDTDoc<T> {
-  return Automerge.from(initial);
+export function initCRDT<T extends Record<string, unknown>>(initial: T): CRDTDoc<T> {
+  return Automerge.from<T>(initial);
 }
 
 /**

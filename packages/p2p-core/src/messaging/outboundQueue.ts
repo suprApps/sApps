@@ -101,12 +101,6 @@ const CREATE_TABLE_SQL = `
   )
 `;
 
-const CREATE_IDX_SQL = `
-  CREATE INDEX IF NOT EXISTS idx_obq_pending_retry
-    ON outbound_b2b_queue (status, nextRetryAt)
-    WHERE status = 'pending'
-`;
-
 // ── Initialisation ────────────────────────────────────────────────────────────
 
 /**

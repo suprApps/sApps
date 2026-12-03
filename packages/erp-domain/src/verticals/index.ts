@@ -5,11 +5,11 @@ export { VERTICAL_MODULES, type Vertical } from "@sapps/shared-schemas";
 import { VERTICAL_MODULES, type Vertical, type ErpModule } from "@sapps/shared-schemas";
 
 /** Returns the set of ERP modules enabled for a vertical (excludes falsy entries). */
-export function enabledModules(vertical: Vertical): (ErpModule | "partial")[] {
+export function enabledModules(vertical: Vertical): ErpModule[] {
   const pack = VERTICAL_MODULES[vertical];
   return Object.entries(pack)
     .filter(([, v]) => v)
-    .map(([mod, v]) => (v === "partial" ? `${mod as ErpModule}` : (mod as ErpModule)));
+    .map(([mod]) => mod as ErpModule);
 }
 
 /** Returns true if the given module is at least partially enabled for the vertical. */
