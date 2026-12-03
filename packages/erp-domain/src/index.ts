@@ -3,3 +3,4 @@ export * from "./shared/index.js";
 export * from "./order-to-cash/index.js";
 export * from "./verticals/index.js";
 export * from "./plan-to-inventory/index.js";
+export * from "./bom/index.js";

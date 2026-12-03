@@ -3,7 +3,7 @@
 // Cross-Hub data arrives only via signed B2B messages (never overwrites rows directly).
 // TASK-ERP-001
 
-import { sqliteTable, text, integer, real, blob, index, check } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, real, blob, index, check, uniqueIndex, unique, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -156,6 +156,58 @@ export const crdtChanges = sqliteTable("crdt_changes", {
   statusValid: check("crdt_changes_status_valid", sql`${t.status} in ('pending','sent','applied')`),
 }));
 
+// ── BILL OF MATERIALS (BOM) ──────────────────────────────────────────────────
+// Adjacency list: one row per node, parent_node_id points at the parent
+// (NULL for the single root). `position` keeps child order.
+
+export const bomDocuments = sqliteTable("bom_documents", {
+  bomId:     text("bom_id").primaryKey(),
+  hubId:     text("hub_id").notNull(),
+  name:      text("name").notNull(),
+  variant:   text("variant").notNull(),               // Standard | Recipe | JobCard
+  version:   integer("version").notNull(),
+  createdAt: text("created_at").notNull(),
+}, (t) => ({
+  uniqueVersion: unique("bom_documents_hub_name_version_uq").on(t.hubId, t.name, t.version),
+  variantValid:  check("bom_documents_variant_valid", sql`${t.variant} in ('Standard','Recipe','JobCard')`),
+  versionPos:    check("bom_documents_version_positive", sql`${t.version} > 0`),
+}));
+
+export const bomNodes = sqliteTable("bom_nodes", {
+  nodeId:        text("node_id").primaryKey(),
+  bomId:         text("bom_id").notNull().references(() => bomDocuments.bomId),
+  parentNodeId:  text("parent_node_id").references((): AnySQLiteColumn => bomNodes.nodeId),
+  position:      integer("position").notNull(),       // order among siblings, from 0
+  depth:         integer("depth").notNull(),          // root = 1; max 10
+  componentId:   text("component_id").notNull(),
+  quantity:      real("quantity").notNull(),
+  unit:          text("unit").notNull(),
+  unitCost:      real("unit_cost"),
+  portionCount:  real("portion_count"),
+  labourMinutes: real("labour_minutes"),
+}, (t) => ({
+  bomIdx:        index("bom_nodes_bom_idx").on(t.bomId),
+  parentIdx:     index("bom_nodes_parent_idx").on(t.parentNodeId),
+  oneRoot:       uniqueIndex("bom_nodes_one_root_uq").on(t.bomId).where(sql`${t.parentNodeId} is null`),
+  uniquePos:     unique("bom_nodes_sibling_position_uq").on(t.bomId, t.parentNodeId, t.position),
+  depthValid:    check("bom_nodes_depth_valid", sql`${t.depth} between 1 and 10`),
+  qtyPositive:   check("bom_nodes_quantity_positive", sql`${t.quantity} > 0`),
+  costValid:     check("bom_nodes_unit_cost_valid", sql`${t.unitCost} is null or ${t.unitCost} >= 0`),
+  portionValid:  check("bom_nodes_portion_valid", sql`${t.portionCount} is null or ${t.portionCount} > 0`),
+  labourValid:   check("bom_nodes_labour_valid", sql`${t.labourMinutes} is null or ${t.labourMinutes} >= 0`),
+}));
+
+export const substitutionRules = sqliteTable("substitution_rules", {
+  id:                    text("id").primaryKey(),
+  nodeId:                text("node_id").notNull().references(() => bomNodes.nodeId),
+  substituteComponentId: text("substitute_component_id").notNull(),
+  priority:              integer("priority").notNull(),   // 0 = highest
+  condition:             text("condition"),
+}, (t) => ({
+  nodeIdx:       index("substitution_rules_node_idx").on(t.nodeId),
+  uniquePriority: unique("substitution_rules_node_priority_uq").on(t.nodeId, t.priority),
+  priorityValid: check("substitution_rules_priority_valid", sql`${t.priority} >= 0`),
+}));
 /** Production lots. Quantity is the produced/received lot size; stock movements
  *  against a lot are recorded in inventory_transactions (never edited here). */
 export const lots = sqliteTable("lots", {
