@@ -1,5 +1,7 @@
 // @sapps/hub-tenancy — public surface
 export * from "./lifecycle/fsm.js";
+export * from "./seats/enforcement.js";
+export * from "./seats/service.js";
 export * from "./lifecycle/stateMachine.js";
 export * from "./lifecycle/provisioning.js";
 export { transitionHubStatus, getHubStatus, HubNotFound, LifecycleConflict } from "./lifecycle/persistence.js";
