@@ -2,3 +2,4 @@
 export * from "./node.js";
 export * from "./discovery.js";
 export * from "./peerCache.js";
+export * from "./nat.js";

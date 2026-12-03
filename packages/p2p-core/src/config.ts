@@ -24,6 +24,12 @@ export const P2PCoreConfigSchema = z.strictObject({
   bootstrapTimeoutMs: z.number().int().positive(),
   /** How long a DHT announce or lookup may take. */
   dhtQueryTimeoutMs: z.number().int().positive(),
+  /** How long each step of the connect fallback chain (direct/STUN, then TURN, then Seednode relay) may take. */
+  natTimeouts: z.strictObject({
+    stunMs: z.number().int().positive(),
+    turnMs: z.number().int().positive(),
+    seednodeMs: z.number().int().positive(),
+  }),
   peerCacheTTLHours: z.number().positive(),
   outboundRetry: z.strictObject({
     initialDelayMs: z.number().int().positive(),

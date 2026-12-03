@@ -14,6 +14,7 @@ const config = (over: Partial<P2PCoreConfig> = {}): P2PCoreConfig => ({
   iceServers: [],
   seednodeEndpoints: [],
   dhtMode: "server",
+  natTimeouts: { stunMs: 3_000, turnMs: 5_000, seednodeMs: 10_000 },
   bootstrapTimeoutMs: 400,
   dhtQueryTimeoutMs: 3_000,
   peerCacheTTLHours: 72,
