@@ -1,3 +1,5 @@
 export * from "./fsm.js";
 export * from "./schemas.js";
+export * from "./rules.js";
+export * from "./service.js";
 

@@ -354,6 +354,24 @@ export const customerInvoiceLines = sqliteTable("customer_invoice_lines", {
   amountValid: check("customer_invoice_lines_amount_nonneg", sql`${t.unitPriceMinor} >= 0 and ${t.lineTotalMinor} >= 0`),
 }));
 
+/** Stock held for a confirmed order line. `reserved` is what is still held; dispatch lowers it.
+ *  Available stock = qty_on_hand - sum(reserved). One row per order line; service lines have none. */
+export const stockReservations = sqliteTable("stock_reservations", {
+  id:          text("id").primaryKey(),
+  orderId:     text("order_id").notNull().references(() => salesOrders.id),
+  orderLineId: text("order_line_id").notNull().unique().references(() => salesOrderLines.id),
+  inventoryId: text("inventory_id").notNull().references(() => inventory.id),
+  quantity:    real("quantity").notNull(),   // originally reserved
+  reserved:    real("reserved").notNull(),   // still held
+  createdAt:   text("created_at").notNull(),
+  updatedAt:   text("updated_at").notNull(),
+}, (t) => ({
+  inventoryIdx: index("stock_reservations_inventory_idx").on(t.inventoryId),
+  orderIdx:     index("stock_reservations_order_idx").on(t.orderId),
+  qtyPos:       check("stock_reservations_quantity_positive", sql`${t.quantity} > 0`),
+  held:         check("stock_reservations_reserved_in_range", sql`${t.reserved} >= 0 and ${t.reserved} <= ${t.quantity}`),
+}));
+
 /** Audit log of manual invoice changes. APPEND-ONLY: triggers (migration 0010) abort UPDATE and DELETE. */
 export const invoiceAmendments = sqliteTable("invoice_amendments", {
   id:            text("id").primaryKey(),
