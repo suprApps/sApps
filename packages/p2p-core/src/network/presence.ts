@@ -50,6 +50,13 @@ export type PresenceOptions = {
   peerCache?: Database.Database;
   /** How often to announce again and refresh the cache. */
   intervalMs: number;
+  /**
+   * A peer that has just connected may not be in the DHT routing table yet, so a first announcement can find
+   * nobody to publish to. Presence then tries again this many times, `retryDelayMs` apart, before waiting for
+   * the next tick. Defaults: 4 retries, 500 ms.
+   */
+  retries?: number;
+  retryDelayMs?: number;
   /** Test hook. */
   now?: () => number;
 };
@@ -68,6 +75,8 @@ export function startPresence(options: PresenceOptions): Presence {
   const { node, bus, signer, profile, config, peerCache } = options;
   const now = options.now ?? Date.now;
   const did = publicKeyToDID(signer.publicKey);
+  const retries = options.retries ?? 4;
+  const retryDelayMs = options.retryDelayMs ?? 500;
   let stopped = false;
   let last = 0;
 
@@ -76,7 +85,11 @@ export function startPresence(options: PresenceOptions): Presence {
   let lastProfile: HubProfile | null = null;
   let retired = false;
 
+  // True when the last announceNow had nothing to say (no profile, or an error): retrying would not help.
+  let skipped = false;
+
   async function announceNow(): Promise<{ reached: boolean }> {
+    skipped = true;
     if (stopped || (node.status as string) !== "started") return { reached: false };
 
     let current: HubProfile | null;
@@ -96,6 +109,7 @@ export function startPresence(options: PresenceOptions): Presence {
     } else {
       return { reached: false };
     }
+    skipped = false;
 
     // Each record is newer than the last, so the DHT's "newest wins" rule always picks this one.
     last = Math.max(now(), last + 1);
@@ -152,7 +166,11 @@ export function startPresence(options: PresenceOptions): Presence {
         again = false;
         if (node.getConnections().length === 0) break; // island: nothing to publish to or learn from
         try {
-          await announceNow();
+          let reached = (await announceNow()).reached;
+          for (let i = 0; !reached && !skipped && i < retries && !stopped && node.getConnections().length > 0; i++) {
+            await new Promise((r) => setTimeout(r, retryDelayMs));
+            reached = (await announceNow()).reached;
+          }
           await refreshNow();
         } catch (error) {
           report(error);
@@ -165,6 +183,9 @@ export function startPresence(options: PresenceOptions): Presence {
 
   const onReconnect = () => void cycle();
   bus.on("PeerReconnected", onReconnect);
+  // A new peer is someone to publish to and learn from: run then too, instead of waiting for the tick.
+  const onPeerConnect = () => void cycle();
+  node.addEventListener("peer:connect", onPeerConnect);
   const timer = setInterval(() => void cycle(), options.intervalMs);
   timer.unref();
 
@@ -177,6 +198,7 @@ export function startPresence(options: PresenceOptions): Presence {
       stopped = true;
       clearInterval(timer);
       bus.off("PeerReconnected", onReconnect);
+      node.removeEventListener("peer:connect", onPeerConnect);
     },
   };
 }
