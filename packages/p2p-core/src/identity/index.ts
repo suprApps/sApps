@@ -6,6 +6,8 @@ export {
   buildDIDDocument,
   signPayload,
   verifyEnvelope,
+  signDetached,
+  verifyDetached,
   DIDDocumentSchema,
   SignedEnvelopeSchema,
   VerificationMethodSchema,

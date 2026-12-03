@@ -8,11 +8,15 @@
  *     as soon as the missing numbers arrive;
  *   - nothing is ever applied out of order.
  *
- * Trust model: `senderDid` is the sender verified by the P2P layer. Identity
- * comes from it, never from the payload. An event must be reported by its sender
- * (`event.fromHub === senderDid`), and an event after the first may only be
- * appended by a Hub that is already in the chain: the dispatcher, or a Hub named
- * as `toHub` (the next custodian) by an earlier event.
+ * Trust model. Each event is signed by the Hub that reports it, so an event proves
+ * itself no matter who delivers it. That is what lets a Hub forward earlier events
+ * (`ShipmentHistory`) to a newly named custodian without being able to forge them.
+ *   - Signing and verifying are injected (`sign`, `verify`); erp-domain holds no keys.
+ *   - An event is accepted only if `signature` verifies for `event.fromHub` and
+ *     `signedBy` names that same Hub.
+ *   - An event after the first may only be reported by a Hub already in the chain:
+ *     the dispatcher, or a Hub named as `toHub` (the next custodian) by an earlier event.
+ *   - A shipment is kept only if this Hub is party to it (reporter or named in any event).
  */
 
 import { and, asc, count, eq, max } from "drizzle-orm";
@@ -23,7 +27,7 @@ import { pendingCustodyEvents, shipmentEvents } from "../db/schema.js";
 import type { B2BModuleHandler, InboundB2BMessage } from "../shared/b2bHandler.js";
 import type { B2BCommandBus } from "../procure-to-pay/service.js";
 import {
-  CustodyChainSchema, ShipmentEventSchema, custodyParties,
+  CustodyChainSchema, ShipmentEventSchema, custodyEventSigningInput, custodyParties, signerDidOf,
   type CustodyChain, type ShipmentEvent, type ShipmentEventKind,
 } from "./schemas.js";
 
@@ -45,8 +49,8 @@ export class ConflictingCustodyEvent extends Error {
 }
 
 export class PendingQueueFull extends Error {
-  constructor(public readonly scope: "shipment" | "sender") {
-    super(`PendingQueueFull: too many queued custody events for this ${scope}`);
+  constructor(public readonly scope: "shipment" | "reporter" | "total") {
+    super(`PendingQueueFull: too many queued custody events (${scope})`);
     this.name = "PendingQueueFull";
   }
 }
@@ -66,15 +70,26 @@ export class ShipmentStateError extends Error {
   }
 }
 
-// ── Limits and hooks ─────────────────────────────────────────────────────────
+// ── Limits, hooks, crypto ────────────────────────────────────────────────────
 
-export const DEFAULT_LIMITS = { maxGap: 1_000, maxPendingPerShipment: 100, maxPendingPerSender: 1_000 };
+export const DEFAULT_LIMITS = {
+  maxGap: 1_000,
+  maxPendingPerShipment: 100,
+  maxPendingPerReporter: 1_000,
+  maxPendingTotal: 10_000,
+  maxHistoryEvents: 1_000,
+};
 export type CustodyLimits = typeof DEFAULT_LIMITS;
 
 export interface CustodyEventEmitter {
   emit(event: "CustodyEventPending", payload: { shipmentId: string; sequenceNumber: number }): void;
   emit(event: "CustodyChainUpdated", payload: { shipmentId: string; latestSeq: number }): void;
 }
+
+/** Sign `message` with this Hub's key; returns the signature string. */
+export type CustodySigner = (message: string) => string;
+/** True when `signature` is `did`'s signature over `message`. Must not throw. */
+export type CustodyVerifier = (did: string, message: string, signature: string) => boolean;
 
 // ── Rows <-> events ──────────────────────────────────────────────────────────
 
@@ -84,7 +99,8 @@ type PendingRow = typeof pendingCustodyEvents.$inferSelect;
 const toEvent = (r: EventRow | PendingRow): ShipmentEvent =>
   ShipmentEventSchema.parse({
     id: r.id, shipmentId: r.shipmentId, sequenceNumber: r.sequenceNumber, transactionId: r.transactionId,
-    fromHub: r.fromHub, toHub: r.toHub, eventKind: r.eventKind, signedBy: r.signedBy, occurredAt: r.occurredAt,
+    fromHub: r.fromHub, toHub: r.toHub, eventKind: r.eventKind, signedBy: r.signedBy, signature: r.signature,
+    occurredAt: r.occurredAt,
     ...(r.location !== null ? { location: r.location } : {}),
   });
 
@@ -92,7 +108,7 @@ const sameEvent = (a: ShipmentEvent, b: ShipmentEvent): boolean =>
   a.id === b.id && a.shipmentId === b.shipmentId && a.sequenceNumber === b.sequenceNumber &&
   a.transactionId === b.transactionId && a.fromHub === b.fromHub && a.toHub === b.toHub &&
   a.eventKind === b.eventKind && a.occurredAt === b.occurredAt && a.signedBy === b.signedBy &&
-  (a.location ?? null) === (b.location ?? null);
+  a.signature === b.signature && (a.location ?? null) === (b.location ?? null);
 
 type Conn = ErpDb | Parameters<Parameters<ErpDb["transaction"]>[0]>[0];
 
@@ -105,7 +121,7 @@ function insertEvent(db: Conn, e: ShipmentEvent, at: string): void {
   db.insert(shipmentEvents).values({
     id: e.id, shipmentId: e.shipmentId, sequenceNumber: e.sequenceNumber, transactionId: e.transactionId,
     fromHub: e.fromHub, toHub: e.toHub, eventKind: e.eventKind, location: e.location ?? null,
-    signedBy: e.signedBy, occurredAt: e.occurredAt, createdAt: at,
+    signedBy: e.signedBy, signature: e.signature, occurredAt: e.occurredAt, createdAt: at,
   }).run();
 }
 
@@ -117,24 +133,37 @@ function authorisedReporters(chain: readonly ShipmentEvent[]): Set<string> {
   return set;
 }
 
+const partiesOf = (events: readonly ShipmentEvent[]): Set<string> =>
+  new Set(events.flatMap((e) => [e.fromHub, e.toHub]));
+
 // ── B2B messages ─────────────────────────────────────────────────────────────
 
-export function buildShipmentEventMessage(
-  event: ShipmentEvent,
-  ctx: { fromHubDid: string; toHubDid: string; vertical: B2BTransaction["vertical"]; now: Date }
+type MessageCtx = { fromHubDid: string; toHubDid: string; vertical: B2BTransaction["vertical"]; now: Date };
+
+const base = (ctx: MessageCtx, transactionId: string) => ({
+  "@context": "https://sApps.io/vocab/v1" as const,
+  type: "B2BTransaction" as const,
+  transactionId,
+  fromHub: ctx.fromHubDid,
+  toHub: ctx.toHubDid,
+  vertical: ctx.vertical,
+  module: "SupplyChain" as const,
+  signedBy: `${ctx.fromHubDid}#${ctx.fromHubDid.slice("did:key:".length)}`,
+  timestamp: ctx.now.toISOString(),
+});
+
+/** One signed event. The B2B transaction id is the event's own transaction id. */
+export function buildShipmentEventMessage(event: ShipmentEvent, ctx: MessageCtx): B2BTransaction {
+  return { ...base(ctx, event.transactionId), payload: { kind: "ShipmentEvent", event } };
+}
+
+/** The whole chain so far, for a Hub that has just been named as the next custodian. */
+export function buildShipmentHistoryMessage(
+  shipmentId: string,
+  events: readonly ShipmentEvent[],
+  ctx: MessageCtx & { transactionId: string }
 ): B2BTransaction {
-  return {
-    "@context": "https://sApps.io/vocab/v1",
-    type: "B2BTransaction",
-    transactionId: event.transactionId,
-    fromHub: ctx.fromHubDid,
-    toHub: ctx.toHubDid,
-    vertical: ctx.vertical,
-    module: "SupplyChain",
-    payload: { kind: "ShipmentEvent", event },
-    signedBy: `${ctx.fromHubDid}#${ctx.fromHubDid.slice("did:key:".length)}`,
-    timestamp: ctx.now.toISOString(),
-  };
+  return { ...base(ctx, ctx.transactionId), payload: { kind: "ShipmentHistory", shipmentId, events: [...events] } };
 }
 
 // ── Local events: dispatchShipment, reportShipmentEvent ──────────────────────
@@ -144,6 +173,7 @@ export type LocalDeps = {
   /** This Hub. */
   myDid: string;
   vertical: B2BTransaction["vertical"];
+  sign: CustodySigner;
   newId: () => string;
   now?: () => Date;
 };
@@ -165,7 +195,7 @@ function recordLocal(
   const now = (deps.now ?? (() => new Date()))();
   const keyRef = `${deps.myDid}#${deps.myDid.slice("did:key:".length)}`;
 
-  const { event, recipients } = db.transaction((tx) => {
+  const { event, chain, previousParties } = db.transaction((tx) => {
     const chain = storedEvents(tx, shipmentId);
     const first = kind === "dispatched";
     if (first && chain.length > 0) throw new ShipmentStateError(`shipment ${shipmentId} is already dispatched`);
@@ -174,25 +204,29 @@ function recordLocal(
       throw new ShipmentStateError("this Hub is not in the custody chain of the shipment");
     }
 
-    const event = ShipmentEventSchema.parse({
+    const unsigned = {
       id: deps.newId(), shipmentId, sequenceNumber: chain.length + 1, transactionId: deps.newId(),
       fromHub: deps.myDid, toHub: params.toHub, eventKind: kind, signedBy: keyRef,
       occurredAt: params.occurredAt ?? now.toISOString(),
       ...(params.location !== undefined ? { location: params.location } : {}),
+    };
+    const event = ShipmentEventSchema.parse({
+      ...unsigned,
+      signature: deps.sign(custodyEventSigningInput(unsigned as Omit<ShipmentEvent, "signature">)),
     });
     insertEvent(tx, event, now.toISOString());
-
-    const parties = new Set(custodyParties(CustodyChainSchema.parse({ shipmentId, events: [...chain, event] })));
-    parties.delete(deps.myDid);
-    return { event, recipients: [...parties].sort() };
+    return { event, chain: [...chain, event], previousParties: partiesOf(chain) };
   });
 
-  // The event is stored. Tell every other Hub in the chain.
+  // The event is stored. Tell every other Hub in the chain; a Hub named for the first time
+  // also gets the earlier events, each still carrying its original reporter's signature.
+  const recipients = [...partiesOf(chain)].filter((p) => p !== deps.myDid).sort();
   for (const to of recipients) {
-    deps.bus.emit("B2BSendRequested", {
-      toHubDID: to,
-      message: buildShipmentEventMessage(event, { fromHubDid: deps.myDid, toHubDid: to, vertical: deps.vertical, now }),
-    });
+    const ctx = { fromHubDid: deps.myDid, toHubDid: to, vertical: deps.vertical, now };
+    const message = previousParties.has(to) || chain.length === 1
+      ? buildShipmentEventMessage(event, ctx)
+      : buildShipmentHistoryMessage(shipmentId, chain, { ...ctx, transactionId: deps.newId() });
+    deps.bus.emit("B2BSendRequested", { toHubDID: to, message });
   }
   return event;
 }
@@ -217,88 +251,140 @@ export function reportShipmentEvent(
 
 export type ReceiveResult = {
   outcome: "appended" | "queued" | "duplicate";
-  /** Sequence numbers moved from the pending queue into the chain by this event. */
+  /** Sequence numbers moved from the pending queue into the chain by this message. */
   resolved: number[];
-  /** Queued events that were dropped because their sender was not allowed to extend the chain. */
+  /** Queued events dropped because their reporter was not allowed to extend the chain. */
   rejected: number[];
   latestSeq: number;
 };
 
 export type ReceiveCtx = {
+  /** This Hub. */
   myDid: string;
+  verify: CustodyVerifier;
   now?: Date;
   events?: CustodyEventEmitter;
   limits?: Partial<CustodyLimits>;
 };
 
-const EventPayload = z.object({ kind: z.literal("ShipmentEvent"), event: z.unknown() });
+const SinglePayload = z.object({ kind: z.literal("ShipmentEvent"), event: z.unknown() });
+const HistoryPayload = z.object({ kind: z.literal("ShipmentHistory"), shipmentId: z.string().uuid(), events: z.array(z.unknown()) });
 
+function parseEvent(raw: unknown, verify: CustodyVerifier): ShipmentEvent {
+  const parsed = ShipmentEventSchema.safeParse(raw);
+  if (!parsed.success) throw new InvalidCustodyEvent(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
+  const e = parsed.data;
+  if (signerDidOf(e) !== e.fromHub) throw new InvalidCustodyEvent(["signedBy does not name event.fromHub"]);
+  const { signature, ...unsigned } = e;
+  if (!verify(e.fromHub, custodyEventSigningInput(unsigned), signature)) {
+    throw new InvalidCustodyEvent([`signature does not verify for ${e.fromHub}`]);
+  }
+  return e;
+}
+
+/**
+ * Apply one `ShipmentEvent` or `ShipmentHistory` payload. `senderDid` is the Hub that
+ * delivered it; it is not trusted to vouch for the content, the signatures are.
+ * All-or-nothing: if any event is invalid, or the shipment does not involve this Hub,
+ * nothing is stored.
+ */
 export function receiveShipmentEvent(db: ErpDb, senderDid: string, payload: unknown, ctx: ReceiveCtx): ReceiveResult {
+  void senderDid;
   const limits = { ...DEFAULT_LIMITS, ...ctx.limits };
   const now = (ctx.now ?? new Date()).toISOString();
 
-  const wrapper = EventPayload.safeParse(payload);
-  if (!wrapper.success) throw new InvalidCustodyEvent(["payload is not a ShipmentEvent"]);
-  const parsed = ShipmentEventSchema.safeParse(wrapper.data.event);
-  if (!parsed.success) throw new InvalidCustodyEvent(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
-  const e = parsed.data;
-
-  if (e.fromHub !== senderDid) throw new InvalidCustodyEvent(["event.fromHub is not the sender"]);
-
-  const result = db.transaction((tx): ReceiveResult => {
-    const chain = storedEvents(tx, e.shipmentId);
-    const last = chain.length;
-
-    // Already have this sequence number?
-    const have = chain[e.sequenceNumber - 1];
-    if (have) {
-      if (sameEvent(have, e)) return { outcome: "duplicate", resolved: [], rejected: [], latestSeq: last };
-      throw new ConflictingCustodyEvent(e.shipmentId, e.sequenceNumber);
+  let events: ShipmentEvent[];
+  const single = SinglePayload.safeParse(payload);
+  if (single.success) {
+    events = [parseEvent(single.data.event, ctx.verify)];
+  } else {
+    const history = HistoryPayload.safeParse(payload);
+    if (!history.success) throw new InvalidCustodyEvent(["payload is not a ShipmentEvent or ShipmentHistory"]);
+    if (history.data.events.length === 0) throw new InvalidCustodyEvent(["history is empty"]);
+    if (history.data.events.length > limits.maxHistoryEvents) throw new InvalidCustodyEvent(["history is too long"]);
+    events = history.data.events.map((raw) => parseEvent(raw, ctx.verify)).sort((a, b) => a.sequenceNumber - b.sequenceNumber);
+    if (events.some((e) => e.shipmentId !== history.data.shipmentId)) {
+      throw new InvalidCustodyEvent(["history contains an event for a different shipment"]);
     }
-    // The same B2B transaction id may not carry a different event.
-    const sameTx = tx.select({ id: shipmentEvents.id }).from(shipmentEvents).where(eq(shipmentEvents.transactionId, e.transactionId)).get();
-    if (sameTx) throw new ConflictingCustodyEvent(e.shipmentId, e.sequenceNumber);
+  }
 
-    if (e.sequenceNumber === last + 1) {
-      if (last === 0 && e.toHub !== ctx.myDid) {
-        throw new InvalidCustodyEvent(["the first event of a shipment must be addressed to this Hub"]);
+  const results = db.transaction((tx) => {
+    const out = events.map((e) => applyOne(tx, e, limits, now));
+    for (const shipmentId of new Set(events.map((e) => e.shipmentId))) {
+      const chain = storedEvents(tx, shipmentId);
+      if (chain.length > 0 && !partiesOf(chain).has(ctx.myDid)) {
+        throw new InvalidCustodyEvent(["shipment does not involve this Hub"]);
       }
-      if (last > 0 && !authorisedReporters(chain).has(senderDid)) {
-        throw new InvalidCustodyEvent(["sender is not in the custody chain"]);
-      }
-      insertEvent(tx, e, now);
-      const { resolved, rejected } = resolvePending(tx, e.shipmentId, [...chain, e], now);
-      return { outcome: "appended", resolved, rejected, latestSeq: last + 1 + resolved.length };
     }
-
-    // A gap: queue it.
-    if (e.sequenceNumber > last + 1 + limits.maxGap) throw new InvalidCustodyEvent(["sequence number is too far ahead"]);
-
-    const queued = tx.select().from(pendingCustodyEvents)
-      .where(and(eq(pendingCustodyEvents.shipmentId, e.shipmentId), eq(pendingCustodyEvents.sequenceNumber, e.sequenceNumber))).get();
-    if (queued) {
-      if (sameEvent(toEvent(queued), e)) return { outcome: "duplicate", resolved: [], rejected: [], latestSeq: last };
-      throw new ConflictingCustodyEvent(e.shipmentId, e.sequenceNumber);
-    }
-    const perShipment = tx.select({ n: count() }).from(pendingCustodyEvents).where(eq(pendingCustodyEvents.shipmentId, e.shipmentId)).get()!.n;
-    if (perShipment >= limits.maxPendingPerShipment) throw new PendingQueueFull("shipment");
-    const perSender = tx.select({ n: count() }).from(pendingCustodyEvents).where(eq(pendingCustodyEvents.fromHub, senderDid)).get()!.n;
-    if (perSender >= limits.maxPendingPerSender) throw new PendingQueueFull("sender");
-
-    tx.insert(pendingCustodyEvents).values({
-      id: e.id, shipmentId: e.shipmentId, sequenceNumber: e.sequenceNumber, transactionId: e.transactionId,
-      fromHub: e.fromHub, toHub: e.toHub, eventKind: e.eventKind, location: e.location ?? null,
-      signedBy: e.signedBy, occurredAt: e.occurredAt, queuedAt: now,
-    }).run();
-    return { outcome: "queued", resolved: [], rejected: [], latestSeq: last };
+    return out;
   });
 
-  if (result.outcome === "queued") {
-    ctx.events?.emit("CustodyEventPending", { shipmentId: e.shipmentId, sequenceNumber: e.sequenceNumber });
-  } else if (result.outcome === "appended") {
-    ctx.events?.emit("CustodyChainUpdated", { shipmentId: e.shipmentId, latestSeq: result.latestSeq });
+  const last = results[results.length - 1]!;
+  const outcome: ReceiveResult["outcome"] = results.some((r) => r.outcome === "appended")
+    ? "appended"
+    : results.some((r) => r.outcome === "queued") ? "queued" : "duplicate";
+  const merged: ReceiveResult = {
+    outcome,
+    resolved: results.flatMap((r) => r.resolved),
+    rejected: results.flatMap((r) => r.rejected),
+    latestSeq: last.latestSeq,
+  };
+
+  const shipmentId = events[0]!.shipmentId;
+  if (outcome === "queued") {
+    for (const e of events.filter((_, i) => results[i]!.outcome === "queued")) {
+      ctx.events?.emit("CustodyEventPending", { shipmentId, sequenceNumber: e.sequenceNumber });
+    }
   }
-  return result;
+  if (outcome === "appended") ctx.events?.emit("CustodyChainUpdated", { shipmentId, latestSeq: merged.latestSeq });
+  return merged;
+}
+
+/** Store, queue, or ignore one verified event. */
+function applyOne(tx: Conn, e: ShipmentEvent, limits: CustodyLimits, now: string): ReceiveResult {
+  const chain = storedEvents(tx, e.shipmentId);
+  const last = chain.length;
+
+  // Already have this sequence number?
+  const have = chain[e.sequenceNumber - 1];
+  if (have) {
+    if (sameEvent(have, e)) return { outcome: "duplicate", resolved: [], rejected: [], latestSeq: last };
+    throw new ConflictingCustodyEvent(e.shipmentId, e.sequenceNumber);
+  }
+  // The same B2B transaction id may not carry a different event.
+  const sameTx = tx.select({ id: shipmentEvents.id }).from(shipmentEvents).where(eq(shipmentEvents.transactionId, e.transactionId)).get();
+  if (sameTx) throw new ConflictingCustodyEvent(e.shipmentId, e.sequenceNumber);
+
+  if (e.sequenceNumber === last + 1) {
+    if (last > 0 && !authorisedReporters(chain).has(e.fromHub)) {
+      throw new InvalidCustodyEvent(["reporter is not in the custody chain"]);
+    }
+    insertEvent(tx, e, now);
+    const { resolved, rejected } = resolvePending(tx, e.shipmentId, [...chain, e], now);
+    return { outcome: "appended", resolved, rejected, latestSeq: last + 1 + resolved.length };
+  }
+
+  // A gap: queue it.
+  if (e.sequenceNumber > last + 1 + limits.maxGap) throw new InvalidCustodyEvent(["sequence number is too far ahead"]);
+
+  const queued = tx.select().from(pendingCustodyEvents)
+    .where(and(eq(pendingCustodyEvents.shipmentId, e.shipmentId), eq(pendingCustodyEvents.sequenceNumber, e.sequenceNumber))).get();
+  if (queued) {
+    if (sameEvent(toEvent(queued), e)) return { outcome: "duplicate", resolved: [], rejected: [], latestSeq: last };
+    throw new ConflictingCustodyEvent(e.shipmentId, e.sequenceNumber);
+  }
+  const n = (where: ReturnType<typeof eq> | undefined) =>
+    tx.select({ n: count() }).from(pendingCustodyEvents).where(where).get()!.n;
+  if (n(eq(pendingCustodyEvents.shipmentId, e.shipmentId)) >= limits.maxPendingPerShipment) throw new PendingQueueFull("shipment");
+  if (n(eq(pendingCustodyEvents.fromHub, e.fromHub)) >= limits.maxPendingPerReporter) throw new PendingQueueFull("reporter");
+  if (n(undefined) >= limits.maxPendingTotal) throw new PendingQueueFull("total");
+
+  tx.insert(pendingCustodyEvents).values({
+    id: e.id, shipmentId: e.shipmentId, sequenceNumber: e.sequenceNumber, transactionId: e.transactionId,
+    fromHub: e.fromHub, toHub: e.toHub, eventKind: e.eventKind, location: e.location ?? null,
+    signedBy: e.signedBy, signature: e.signature, occurredAt: e.occurredAt, queuedAt: now,
+  }).run();
+  return { outcome: "queued", resolved: [], rejected: [], latestSeq: last };
 }
 
 /** Move queued events into the chain, in order, while the next number is available. */
@@ -355,7 +441,9 @@ export function latestSequence(db: ErpDb, shipmentId: string): number {
 export function createSupplyChainHandler(db: ErpDb, ctx: Omit<ReceiveCtx, "now"> & { now?: () => Date }): B2BModuleHandler {
   return (message: InboundB2BMessage) => {
     const kind = (message.payload as { kind?: unknown } | null)?.kind;
-    if (kind !== "ShipmentEvent") throw new InvalidCustodyEvent([`unknown SupplyChain message kind '${String(kind)}'`]);
+    if (kind !== "ShipmentEvent" && kind !== "ShipmentHistory") {
+      throw new InvalidCustodyEvent([`unknown SupplyChain message kind '${String(kind)}'`]);
+    }
     receiveShipmentEvent(db, message.fromHub, message.payload, { ...ctx, now: ctx.now?.() });
   };
 }

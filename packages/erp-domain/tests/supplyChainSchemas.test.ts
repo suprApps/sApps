@@ -18,13 +18,13 @@ const SHIP = randomUUID();
 const ev = (seq: number, over: Partial<ShipmentEvent> = {}): ShipmentEvent => ({
   id: randomUUID(), shipmentId: SHIP, sequenceNumber: seq, transactionId: randomUUID(),
   fromHub: FARM, toHub: MAKER, eventKind: seq === 1 ? "dispatched" : "in_transit",
-  signedBy: `${FARM}#key`, occurredAt: "2026-12-03T10:00:00.000Z", ...over,
+  signedBy: `${FARM}#key`, signature: "ab".repeat(64), occurredAt: "2026-12-03T10:00:00.000Z", ...over,
 });
 
 const row = (e: ShipmentEvent) => ({
   id: e.id, shipmentId: e.shipmentId, sequenceNumber: e.sequenceNumber, transactionId: e.transactionId,
   fromHub: e.fromHub, toHub: e.toHub, eventKind: e.eventKind, location: e.location ?? null,
-  signedBy: e.signedBy, occurredAt: e.occurredAt, createdAt: "2026-12-03T10:00:01.000Z",
+  signedBy: e.signedBy, signature: e.signature, occurredAt: e.occurredAt, createdAt: "2026-12-03T10:00:01.000Z",
 });
 
 describe("ShipmentEventSchema", () => {
@@ -37,6 +37,9 @@ describe("ShipmentEventSchema", () => {
     expect(ShipmentEventSchema.safeParse(ev(2, { fromHub: "farm" })).success).toBe(false);
     expect(ShipmentEventSchema.safeParse(ev(2, { shipmentId: "x" })).success).toBe(false);
     expect(ShipmentEventSchema.safeParse(ev(2, { location: "" })).success).toBe(false);
+    expect(ShipmentEventSchema.safeParse(ev(2, { signature: "" })).success).toBe(false);
+    const { signature: _s, ...unsigned } = ev(2);
+    expect(ShipmentEventSchema.safeParse(unsigned).success).toBe(false);
   });
 
   it("event 1 must be dispatched, and dispatched only as event 1", () => {
@@ -84,7 +87,7 @@ describe("fuzz (500 cases each)", () => {
     id: uuid, shipmentId: uuid, seq: fc.integer({ min: 1, max: 1000 }), transactionId: uuid,
     fromHub: did, toHub: did, other: fc.constantFrom("in_transit", "received", "exception"),
     location: fc.option(fc.string({ minLength: 1, maxLength: 50 }), { nil: undefined }),
-    signedBy: fc.string({ minLength: 1 }), occurredAt: iso,
+    signedBy: fc.string({ minLength: 1 }), signature: fc.string({ minLength: 1, maxLength: 200 }), occurredAt: iso,
   }).map(({ seq, other, ...r }) => ({ ...r, sequenceNumber: seq, eventKind: seq === 1 ? "dispatched" : other }));
 
   it("accepts every valid event", () => {
@@ -99,7 +102,7 @@ describe("fuzz (500 cases each)", () => {
         shipmentId,
         events: es.map((e, i) => ({
           id: e.id, shipmentId, sequenceNumber: i + 1, transactionId: e.transactionId, fromHub: e.from, toHub: e.to,
-          eventKind: i === 0 ? "dispatched" : "in_transit", signedBy: "k", occurredAt: e.occurredAt,
+          eventKind: i === 0 ? "dispatched" : "in_transit", signedBy: "k", signature: "s", occurredAt: e.occurredAt,
         })),
       }));
     fc.assert(fc.property(chainArb, (c) => CustodyChainSchema.safeParse(c).success), RUNS);
@@ -170,6 +173,7 @@ describe("tables", () => {
     db.insert(shipmentEvents).values(row(e)).run();
     expect(() => db.insert(shipmentEvents).values(row(ev(1, { id: randomUUID(), transactionId: randomUUID(), eventKind: "dispatched" }))).run()).toThrow();
     expect(() => db.insert(shipmentEvents).values(row(ev(2, { transactionId: e.transactionId }))).run()).toThrow();
+    expect(() => db.insert(shipmentEvents).values({ ...row(ev(2)), signature: "" }).run()).toThrow(); // unsigned
     expect(() => db.insert(shipmentEvents).values({ ...row(ev(2)), sequenceNumber: 0 }).run()).toThrow();
     expect(() => db.insert(shipmentEvents).values({ ...row(ev(2)), eventKind: "lost" }).run()).toThrow();
     expect(() => db.insert(shipmentEvents).values({ ...row(ev(1)), eventKind: "in_transit" }).run()).toThrow(); // event 1 not dispatched
@@ -180,7 +184,7 @@ describe("tables", () => {
     const db = fresh();
     const e = ev(4);
     const pending = { id: e.id, shipmentId: e.shipmentId, sequenceNumber: 4, transactionId: e.transactionId, fromHub: e.fromHub,
-      toHub: e.toHub, eventKind: e.eventKind, location: null, signedBy: e.signedBy, occurredAt: e.occurredAt, queuedAt: "x" };
+      toHub: e.toHub, eventKind: e.eventKind, location: null, signedBy: e.signedBy, signature: e.signature, occurredAt: e.occurredAt, queuedAt: "x" };
     db.insert(pendingCustodyEvents).values(pending).run();
     expect(() => db.insert(pendingCustodyEvents).values({ ...pending, id: randomUUID(), transactionId: randomUUID() }).run()).toThrow(); // same shipment+seq
     expect(() => db.insert(pendingCustodyEvents).values({ ...pending, id: randomUUID(), sequenceNumber: 5, transactionId: randomUUID(), eventKind: "lost" }).run()).toThrow();

@@ -359,12 +359,14 @@ export const shipmentEvents = sqliteTable("shipment_events", {
   eventKind:      text("event_kind").notNull(),               // dispatched | in_transit | received | exception
   location:       text("location"),
   signedBy:       text("signed_by").notNull(),                // actor key reference
+  signature:      text("signature").notNull(),                // reporter's detached signature over the event (see custodyEventSigningInput)
   occurredAt:     text("occurred_at").notNull(),
   createdAt:      text("created_at").notNull(),               // when this Hub stored it
 }, (t) => ({
   uniqueSeq:   unique("shipment_events_shipment_seq_uq").on(t.shipmentId, t.sequenceNumber),
   shipmentIdx: index("shipment_events_shipment_idx").on(t.shipmentId),
   seqValid:    check("shipment_events_seq_positive", sql`${t.sequenceNumber} >= 1`),
+  sigValid:    check("shipment_events_signature_present", sql`length(${t.signature}) > 0`),
   kindValid:   check("shipment_events_kind_valid", sql`${t.eventKind} in ('dispatched','in_transit','received','exception')`),
   firstIsDispatch: check("shipment_events_first_is_dispatch", sql`(${t.sequenceNumber} = 1) = (${t.eventKind} = 'dispatched')`),
 }));
@@ -381,11 +383,13 @@ export const pendingCustodyEvents = sqliteTable("pending_custody_events", {
   eventKind:      text("event_kind").notNull(),
   location:       text("location"),
   signedBy:       text("signed_by").notNull(),
+  signature:      text("signature").notNull(),
   occurredAt:     text("occurred_at").notNull(),
   queuedAt:       text("queued_at").notNull(),
 }, (t) => ({
   uniqueSeq:   unique("pending_custody_shipment_seq_uq").on(t.shipmentId, t.sequenceNumber),
   shipmentIdx: index("pending_custody_shipment_idx").on(t.shipmentId),
   seqValid:    check("pending_custody_seq_positive", sql`${t.sequenceNumber} >= 1`),
+  sigValid:    check("pending_custody_signature_present", sql`length(${t.signature}) > 0`),
   kindValid:   check("pending_custody_kind_valid", sql`${t.eventKind} in ('dispatched','in_transit','received','exception')`),
 }));

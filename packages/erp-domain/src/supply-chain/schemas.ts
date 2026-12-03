@@ -24,7 +24,9 @@ export const ShipmentEventSchema = z
     toHub: did, // Hub the goods are going to
     eventKind: z.enum(SHIPMENT_EVENT_KINDS),
     location: z.string().min(1).max(200).optional(),
-    signedBy: z.string().min(1), // actor key reference
+    signedBy: z.string().min(1), // reporter key reference: "<fromHub DID>#<key id>"
+    /** Reporter's detached signature over custodyEventSigningInput(event). Lets any Hub forward the event. */
+    signature: z.string().min(1).max(1024),
     occurredAt: z.string().datetime(),
   })
   .refine((e) => (e.sequenceNumber === 1) === (e.eventKind === "dispatched"), {
@@ -32,6 +34,23 @@ export const ShipmentEventSchema = z
     path: ["eventKind"],
   });
 export type ShipmentEvent = z.infer<typeof ShipmentEventSchema>;
+
+/** Domain separator for custody-event signatures; pass it to signDetached / verifyDetached. */
+export const CUSTODY_SIGNING_DOMAIN = "sapps.custody-event.v1";
+
+/**
+ * The exact text the reporter signs: every field except the signature, in a fixed
+ * order. Two Hubs always derive the same text from the same event.
+ */
+export function custodyEventSigningInput(e: Omit<ShipmentEvent, "signature">): string {
+  return JSON.stringify([
+    e.id, e.shipmentId, e.sequenceNumber, e.transactionId, e.fromHub, e.toHub,
+    e.eventKind, e.location ?? null, e.signedBy, e.occurredAt,
+  ]);
+}
+
+/** The DID inside `signedBy` ("did:key:z...#key" -> "did:key:z..."). */
+export const signerDidOf = (e: Pick<ShipmentEvent, "signedBy">): string => e.signedBy.split("#")[0]!;
 
 export const CustodyChainSchema = z
   .object({

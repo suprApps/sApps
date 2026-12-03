@@ -185,3 +185,34 @@ export function verifyEnvelope(envelope: SignedEnvelope): unknown {
   }
   return JSON.parse(payload);
 }
+
+// ── Detached signatures ───────────────────────────────────────────────────────
+
+/**
+ * Sign a message without wrapping it in an envelope. Used for documents that are
+ * stored and forwarded by other Hubs (e.g. custody events), where the signature
+ * must stay valid no matter who relays it.
+ *
+ * `domain` separates uses of the same key: a signature made for one domain never
+ * verifies in another. The signed bytes are SHA-512("<domain length>:<domain>:<message>"); the length prefix makes\n * every (domain, message) pair map to different bytes.
+ * Returns the 64-byte Ed25519 signature as hex.
+ */
+export function signDetached(domain: string, message: string, privateKey: Uint8Array): string {
+  const digest = sha512(new TextEncoder().encode(`${domain.length}:${domain}:${message}`));
+  return Buffer.from(ed25519.sign(digest, privateKey)).toString('hex');
+}
+
+/**
+ * Check a detached signature against the key inside a `did:key` DID.
+ * Returns false (never throws) for a wrong signature, a malformed signature,
+ * or a DID that is not a valid Ed25519 `did:key`.
+ */
+export function verifyDetached(domain: string, did: string, message: string, signatureHex: string): boolean {
+  try {
+    if (!/^[0-9a-f]{128}$/.test(signatureHex)) return false;
+    const digest = sha512(new TextEncoder().encode(`${domain.length}:${domain}:${message}`));
+    return ed25519.verify(Uint8Array.from(Buffer.from(signatureHex, 'hex')), digest, didToPublicKey(did));
+  } catch {
+    return false;
+  }
+}
