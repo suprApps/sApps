@@ -3,8 +3,8 @@
  *
  * Sending: `createLibp2pTransport` is a `TransportFn`. It reaches the peer with the NAT fallback chain
  * (`connect`, P2P-012), writes the signed envelope as one frame on `/sapps/b2b/1.0.0`, and waits for the
- * receiver's answer. It resolves only when the receiver says `accepted`. Anything else throws, so
- * `send()` queues the message and the drain loop retries it later.
+ * receiver's answer. It resolves when the receiver says `accepted` or `duplicate` (already delivered).
+ * Anything else throws, so `send()` queues the message and the drain loop retries it later.
  *
  * Receiving: `registerB2BHandler` answers incoming streams. It reads one frame, runs `receiveEnvelope`
  * (schema, signature, addressee, replay checks) and replies `accepted` or `rejected`.
@@ -19,14 +19,22 @@ import type Database from "better-sqlite3";
 import type { Connection, Stream } from "@libp2p/interface";
 import type { P2PCoreConfig } from "../config.js";
 import type { EventBus } from "../messaging/bus.js";
-import { receiveEnvelope, MAX_ENVELOPE_BYTES, type ReceiveContext, type TransportFn } from "../messaging/dispatch.js";
+import { receiveEnvelope, DispatchReceiveError, MAX_ENVELOPE_BYTES, type ReceiveContext, type TransportFn } from "../messaging/dispatch.js";
+import { isReplayedB2BMessage } from "../messaging/schema.js";
 import { requesterFromPeerId } from "../storage/blockPolicy.js";
 import { connect, SAPPS_B2B_PROTOCOL, type ConnectContext } from "./nat.js";
 import type { HubPeerRecord } from "./discovery.js";
 import type { HubNode } from "./node.js";
 import { upsertPeer } from "./peerCache.js";
 
-export type B2BAck = { status: "accepted" } | { status: "rejected"; reason: string };
+/**
+ * The receiver's answer.
+ *  - accepted:  stored and announced now.
+ *  - duplicate: a valid message this Hub already has (same sender and transaction id). It was delivered
+ *               before, maybe on an attempt whose answer was lost. The sender counts it as delivered.
+ *  - rejected:  refused; the reason says why. The sender keeps the message queued and retries.
+ */
+export type B2BAck = { status: "accepted" } | { status: "duplicate" } | { status: "rejected"; reason: string };
 
 export class B2BDeliveryError extends Error {
   constructor(detail: string, options?: { cause?: unknown }) {
@@ -110,7 +118,7 @@ export function createLibp2pTransport(node: HubNode, config: P2PCoreConfig, bus:
       await writeFrame(stream, envelopeJson);
       const answer = await readFrame(stream, 64 * 1024, AbortSignal.timeout(ackTimeoutMs));
       const ack = JSON.parse(answer) as Partial<B2BAck>;
-      if (ack.status === "accepted") return;
+      if (ack.status === "accepted" || ack.status === "duplicate") return;
       if (ack.status === "rejected") throw new B2BDeliveryError(`receiver rejected the message: ${String((ack as { reason?: unknown }).reason ?? "no reason")}`);
       throw new B2BDeliveryError("receiver sent an answer that is not an acknowledgement");
     } catch (error) {
@@ -178,6 +186,11 @@ export async function registerB2BHandler(node: HubNode, ctx: ReceiveContext, opt
       try {
         receiveEnvelope(json, ctx);
       } catch (error) {
+        // Seen before: the replay check runs only after every other check passed, so this is a
+        // genuine message from this sender that was already delivered. Say so; nothing is applied twice.
+        if (error instanceof DispatchReceiveError && isReplayedB2BMessage(error.cause)) {
+          return await reply(stream, { status: "duplicate" });
+        }
         return await reply(stream, { status: "rejected", reason: error instanceof Error ? error.message : "invalid message" });
       }
       await reply(stream, { status: "accepted" });
