@@ -1,0 +1,183 @@
+/**
+ * B2B messages over libp2p streams.
+ *
+ * Sending: `createLibp2pTransport` is a `TransportFn`. It reaches the peer with the NAT fallback chain
+ * (`connect`, P2P-012), writes the signed envelope as one frame on `/sapps/b2b/1.0.0`, and waits for the
+ * receiver's answer. It resolves only when the receiver says `accepted`. Anything else throws, so
+ * `send()` queues the message and the drain loop retries it later.
+ *
+ * Receiving: `registerB2BHandler` answers incoming streams. It reads one frame, runs `receiveEnvelope`
+ * (schema, signature, addressee, replay checks) and replies `accepted` or `rejected`.
+ *
+ * The peer on the stream must be the Hub that sent the message. The stream's peer id is proven by the
+ * Noise handshake; it is turned into a DID and compared with the message's `fromHub`. A Hub cannot pass
+ * on another Hub's signed message as its own.
+ *
+ * Framing, both directions: 4 bytes (big-endian) length, then that many bytes of UTF-8 JSON.
+ */
+import type { Connection, Stream } from "@libp2p/interface";
+import type { P2PCoreConfig } from "../config.js";
+import type { EventBus } from "../messaging/bus.js";
+import { receiveEnvelope, MAX_ENVELOPE_BYTES, type ReceiveContext, type TransportFn } from "../messaging/dispatch.js";
+import { requesterFromPeerId } from "../storage/blockPolicy.js";
+import { connect, SAPPS_B2B_PROTOCOL, type ConnectContext } from "./nat.js";
+import type { HubNode } from "./node.js";
+
+export type B2BAck = { status: "accepted" } | { status: "rejected"; reason: string };
+
+export class B2BDeliveryError extends Error {
+  constructor(detail: string, options?: { cause?: unknown }) {
+    super(`B2BDeliveryError: ${detail}`, options);
+    this.name = "B2BDeliveryError";
+  }
+}
+
+const HEADER = 4;
+
+export function encodeFrame(text: string): Uint8Array {
+  const body = new TextEncoder().encode(text);
+  const out = new Uint8Array(HEADER + body.length);
+  new DataView(out.buffer).setUint32(0, body.length, false);
+  out.set(body, HEADER);
+  return out;
+}
+
+/**
+ * Read one frame. Throws when the declared length is over `maxBytes` (before reading the body),
+ * when the stream ends early, or when `signal` aborts.
+ */
+export async function readFrame(stream: Stream, maxBytes: number, signal: AbortSignal): Promise<string> {
+  const it = stream[Symbol.asyncIterator]();
+  let buf = new Uint8Array(0);
+  let need: number | null = null;
+
+  const onAbort = () => stream.abort(new Error("timed out"));
+  signal.addEventListener("abort", onAbort, { once: true });
+  try {
+    for (;;) {
+      if (need === null && buf.length >= HEADER) {
+        need = new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getUint32(0, false);
+        if (need > maxBytes) throw new Error(`frame of ${need} bytes is over the ${maxBytes} byte limit`);
+      }
+      if (need !== null && buf.length >= HEADER + need) {
+        return new TextDecoder("utf-8", { fatal: true }).decode(buf.subarray(HEADER, HEADER + need));
+      }
+      const next = await it.next();
+      if (next.done) throw new Error("stream ended before the frame was complete");
+      const chunk = next.value.subarray();
+      const joined = new Uint8Array(buf.length + chunk.length);
+      joined.set(buf, 0);
+      joined.set(chunk, buf.length);
+      buf = joined;
+    }
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
+async function writeFrame(stream: Stream, text: string): Promise<void> {
+  if (!stream.send(encodeFrame(text))) await stream.onDrain();
+}
+
+// ── Sending ──────────────────────────────────────────────────────────────────
+
+export type TransportOptions = {
+  /** How long to wait for the receiver's answer after the message is written. */
+  ackTimeoutMs?: number;
+  /** For tests: replace the connection chain. */
+  connectContext?: Omit<ConnectContext, "bus">;
+};
+
+/** A TransportFn that delivers over libp2p. Pass it as `transport` in the dispatch context. */
+export function createLibp2pTransport(node: HubNode, config: P2PCoreConfig, bus: EventBus, options: TransportOptions = {}): TransportFn {
+  const ackTimeoutMs = options.ackTimeoutMs ?? 10_000;
+
+  return async (toHubDID, envelopeJson) => {
+    const link = await connect(node, toHubDID, config, { bus, ...options.connectContext });
+    if (!link) throw new B2BDeliveryError("peer unreachable");
+
+    const { stream } = link;
+    try {
+      await writeFrame(stream, envelopeJson);
+      const answer = await readFrame(stream, 64 * 1024, AbortSignal.timeout(ackTimeoutMs));
+      const ack = JSON.parse(answer) as Partial<B2BAck>;
+      if (ack.status === "accepted") return;
+      if (ack.status === "rejected") throw new B2BDeliveryError(`receiver rejected the message: ${String((ack as { reason?: unknown }).reason ?? "no reason")}`);
+      throw new B2BDeliveryError("receiver sent an answer that is not an acknowledgement");
+    } catch (error) {
+      stream.abort(error instanceof Error ? error : new Error(String(error)));
+      throw error instanceof B2BDeliveryError ? error : new B2BDeliveryError("no acknowledgement from the receiver", { cause: error });
+    } finally {
+      await stream.close().catch(() => {});
+    }
+  };
+}
+
+// ── Receiving ────────────────────────────────────────────────────────────────
+
+/** The `fromHub` an envelope says it carries, or null. Not trusted: only used to turn a stranger away early. */
+function claimedSender(envelopeJson: string): string | null {
+  try {
+    const inner = JSON.parse((JSON.parse(envelopeJson) as { payload: string }).payload) as { fromHub?: unknown };
+    return typeof inner.fromHub === "string" ? inner.fromHub : null;
+  } catch {
+    return null;
+  }
+}
+
+export type HandlerOptions = {
+  /** How long a peer has to send its message once the stream is open. */
+  readTimeoutMs?: number;
+  maxBytes?: number;
+};
+
+/**
+ * Start answering B2B streams on this node. Returns a function that stops it.
+ * `ctx` is the same ReceiveContext `receiveEnvelope` takes (hubDid, bus, replayGuard, ...).
+ */
+export async function registerB2BHandler(node: HubNode, ctx: ReceiveContext, options: HandlerOptions = {}): Promise<() => Promise<void>> {
+  const readTimeoutMs = options.readTimeoutMs ?? 10_000;
+  const maxBytes = options.maxBytes ?? MAX_ENVELOPE_BYTES;
+
+  const reply = async (stream: Stream, ack: B2BAck) => {
+    try {
+      await writeFrame(stream, JSON.stringify(ack));
+    } catch {
+      /* the sender is gone: nothing to tell */
+    }
+  };
+
+  await node.handle(SAPPS_B2B_PROTOCOL, async (stream: Stream, connection: Connection) => {
+    try {
+      let json: string;
+      try {
+        json = await readFrame(stream, maxBytes, AbortSignal.timeout(readTimeoutMs));
+      } catch (error) {
+        stream.abort(error instanceof Error ? error : new Error(String(error)));
+        return;
+      }
+
+      // The stream's peer must be the Hub that sent the message: a Hub may not hand over a message
+      // another Hub signed. Checked BEFORE receiveEnvelope, which records the message as seen and
+      // announces it. The `fromHub` read here is untrusted; receiveEnvelope verifies the signature.
+      const peer = requesterFromPeerId(connection.remotePeer);
+      if (peer === null || peer.did !== claimedSender(json)) {
+        ctx.bus.emit("BusError", { event: "B2BStream", error: new Error("stream peer is not the sending Hub") });
+        return await reply(stream, { status: "rejected", reason: "stream peer is not the sending Hub" });
+      }
+
+      try {
+        receiveEnvelope(json, ctx);
+      } catch (error) {
+        return await reply(stream, { status: "rejected", reason: error instanceof Error ? error.message : "invalid message" });
+      }
+      await reply(stream, { status: "accepted" });
+    } finally {
+      await stream.close().catch(() => {});
+    }
+  });
+
+  return async () => {
+    await node.unhandle(SAPPS_B2B_PROTOCOL);
+  };
+}
