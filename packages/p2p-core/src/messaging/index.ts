@@ -38,6 +38,8 @@ export {
 export {
   send,
   receive,
+  receiveEnvelope,
+  MAX_ENVELOPE_BYTES,
   startDrainLoop,
   startSendSubscriber,
   drainNow,

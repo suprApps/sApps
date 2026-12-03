@@ -294,3 +294,44 @@ export function startSendSubscriber(ctx: DispatchContext): () => void {
   ctx.bus.on('B2BSendRequested', handler);
   return () => ctx.bus.off('B2BSendRequested', handler);
 }
+
+// ── Wire format ───────────────────────────────────────────────────────────────
+
+/** Largest accepted inbound envelope (1 MiB). Larger input is rejected before parsing. */
+export const MAX_ENVELOPE_BYTES = 1_048_576;
+
+/**
+ * Receive a message exactly as `send()` puts it on the wire: the SignedEnvelope
+ * as a JSON string. This is the entry point for the transport layer.
+ *
+ * The envelope's `payload` is the signed B2BTransaction. It is unpacked and
+ * handed to receive(), which checks the schema, the signature, that the signer is
+ * `fromHub`, and that the signed bytes are the message. Anything that fails
+ * throws DispatchReceiveError and emits nothing.
+ */
+export function receiveEnvelope(
+  envelopeJson: string,
+  ctx: Pick<DispatchContext, 'bus' | 'validateOptions'>
+): B2BTransaction {
+  if (typeof envelopeJson !== 'string') {
+    throw new DispatchReceiveError('envelope must be a JSON string');
+  }
+  if (Buffer.byteLength(envelopeJson, 'utf8') > MAX_ENVELOPE_BYTES) {
+    throw new DispatchReceiveError('envelope exceeds the size limit');
+  }
+
+  let transaction: Record<string, unknown>;
+  try {
+    const envelope = JSON.parse(envelopeJson) as { payload?: unknown };
+    if (typeof envelope.payload !== 'string') throw new Error('payload is not a string');
+    const inner: unknown = JSON.parse(envelope.payload);
+    if (typeof inner !== 'object' || inner === null || Array.isArray(inner)) {
+      throw new Error('payload is not an object');
+    }
+    transaction = inner as Record<string, unknown>;
+  } catch (err) {
+    throw new DispatchReceiveError('envelope is not valid', err);
+  }
+
+  return receive({ ...transaction, _envelope: envelopeJson }, ctx);
+}
