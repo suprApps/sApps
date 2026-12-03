@@ -15,6 +15,8 @@
 
 // ── Event catalogue (spec §Internal Event Bus) ───────────────────────────────
 
+import type { B2BTransaction } from '@sapps/shared-schemas';
+
 export type BusEvents = {
   /** libp2p node is ready. mode='island' means no bootstrap peers were reachable. */
   NodeReady: { mode: 'online' | 'island' };
@@ -36,6 +38,8 @@ export type BusEvents = {
   B2BMessageQueued: { transactionId: string; toHubDID: string; queueId: number };
   /** A drain pass completed with at least one delivery or dead-letter. */
   QueueDrainComplete: { delivered: number; retried: number; dead: number };
+  /** A local module (e.g. the ERP) asks the P2P layer to deliver a B2B message. */
+  B2BSendRequested: { toHubDID: string; message: B2BTransaction };
   /** A listener threw during delivery. The bus caught it and continued. */
   BusError: { event: string; error: unknown };
 };

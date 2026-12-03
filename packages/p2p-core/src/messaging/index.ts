@@ -39,6 +39,7 @@ export {
   send,
   receive,
   startDrainLoop,
+  startSendSubscriber,
   drainNow,
   DispatchSendError,
   DispatchReceiveError,

@@ -36,7 +36,7 @@ import {
   type DrainOptions,
 } from './outboundQueue.js';
 import { isDeepStrictEqual } from 'node:util';
-import { signPayload, verifyEnvelope, type SignedEnvelope } from '../identity/did.js';
+import { publicKeyToDID, signPayload, verifyEnvelope, type SignedEnvelope } from '../identity/did.js';
 import type { EventBus } from './bus.js';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -259,4 +259,38 @@ export async function drainNow(ctx: DispatchContext): Promise<{
     const freshEnvelope = signPayload(_payload, ctx.privateKey, ctx.publicKey);
     await ctx.transport(_payload.toHub, JSON.stringify(freshEnvelope));
   }, ctx.drainOptions);
+}
+
+// ── Send requests from local modules ─────────────────────────────────────────
+
+/**
+ * Subscribe to 'B2BSendRequested' so local modules (the ERP) can ask for a B2B
+ * message to be delivered without touching transport. Each request goes through
+ * send(): validate, sign, transport, or queue when the peer is unreachable.
+ *
+ * A request is refused (reported as 'BusError', nothing sent) when its sender is
+ * not this Hub or when `toHubDID` does not match the message's `toHub`: this Hub
+ * signs with its own key only, and a misaddressed message would be rejected by
+ * the receiver anyway.
+ *
+ * Returns a cleanup function that removes the listener.
+ */
+export function startSendSubscriber(ctx: DispatchContext): () => void {
+  const hubDid = publicKeyToDID(ctx.publicKey);
+
+  const handler = (req: { toHubDID: string; message: B2BTransaction }) => {
+    const fail = (error: unknown) =>
+      ctx.bus.emit('BusError', { event: 'B2BSendRequested', error });
+
+    if (req.message.fromHub !== hubDid) {
+      return fail(new Error('B2BSendRequested: message.fromHub is not this Hub'));
+    }
+    if (req.message.toHub !== req.toHubDID) {
+      return fail(new Error('B2BSendRequested: toHubDID does not match message.toHub'));
+    }
+    send(req.toHubDID, req.message, ctx).catch(fail);
+  };
+
+  ctx.bus.on('B2BSendRequested', handler);
+  return () => ctx.bus.off('B2BSendRequested', handler);
 }
