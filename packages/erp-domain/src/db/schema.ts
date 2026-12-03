@@ -137,6 +137,70 @@ export const inventoryTransactions = sqliteTable("inventory_transactions", {
   actorDid:    text("actor_did").notNull(),
   createdAt:   text("created_at").notNull(),
 });
+// ── PROCURE-TO-PAY: receipt lines, invoices, three-way-match exceptions ───────
+// purchase_orders, purchase_order_lines and grns are defined above. Money is
+// integer minor units (cents).
+
+export const grnLines = sqliteTable("grn_lines", {
+  id:         text("id").primaryKey(),
+  grnId:      text("grn_id").notNull().references(() => grns.id),
+  poLineId:   text("po_line_id").notNull().references(() => purchaseOrderLines.id),
+  received:   real("received").notNull(),
+  lotId:      text("lot_id"),
+}, (t) => ({
+  grnIdx:       index("grn_lines_grn_idx").on(t.grnId),
+  uniqueLine:   unique("grn_lines_grn_po_line_uq").on(t.grnId, t.poLineId),
+  receivedPos:  check("grn_lines_received_positive", sql`${t.received} > 0`),
+}));
+
+export const supplierInvoices = sqliteTable("supplier_invoices", {
+  id:             text("id").primaryKey(),
+  poId:           text("po_id").notNull().references(() => purchaseOrders.id),
+  supplierDid:    text("supplier_did").notNull(),
+  invoiceNumber:  text("invoice_number").notNull(),
+  currency:       text("currency").notNull(),
+  totalMinor:     integer("total_minor").notNull(),
+  issuedAt:       text("issued_at").notNull(),
+  createdAt:      text("created_at").notNull(),
+}, (t) => ({
+  poIdx:        index("supplier_invoices_po_idx").on(t.poId),
+  uniqueNumber: unique("supplier_invoices_supplier_number_uq").on(t.supplierDid, t.invoiceNumber),
+  totalValid:   check("supplier_invoices_total_nonneg", sql`${t.totalMinor} >= 0`),
+}));
+
+export const supplierInvoiceLines = sqliteTable("supplier_invoice_lines", {
+  id:             text("id").primaryKey(),
+  invoiceId:      text("invoice_id").notNull().references(() => supplierInvoices.id),
+  poLineId:       text("po_line_id").notNull().references(() => purchaseOrderLines.id),
+  quantity:       real("quantity").notNull(),
+  unitPriceMinor: integer("unit_price_minor").notNull(),
+}, (t) => ({
+  invoiceIdx:   index("supplier_invoice_lines_invoice_idx").on(t.invoiceId),
+  uniqueLine:   unique("supplier_invoice_lines_invoice_po_line_uq").on(t.invoiceId, t.poLineId),
+  qtyPositive:  check("supplier_invoice_lines_qty_positive", sql`${t.quantity} > 0`),
+  priceValid:   check("supplier_invoice_lines_price_nonneg", sql`${t.unitPriceMinor} >= 0`),
+}));
+
+export const matchExceptions = sqliteTable("match_exceptions", {
+  id:            text("id").primaryKey(),
+  poId:          text("po_id").notNull().references(() => purchaseOrders.id),
+  grnId:         text("grn_id").notNull().references(() => grns.id),
+  invoiceId:     text("invoice_id").notNull().references(() => supplierInvoices.id),
+  poLineId:      text("po_line_id").notNull().references(() => purchaseOrderLines.id),
+  field:         text("field").notNull(),              // quantity | price
+  poValue:       real("po_value").notNull(),
+  grnValue:      real("grn_value").notNull(),
+  invoiceValue:  real("invoice_value").notNull(),
+  status:        text("status").notNull().default("open"), // open | resolved
+  createdAt:     text("created_at").notNull(),
+  resolvedAt:    text("resolved_at"),
+}, (t) => ({
+  invoiceIdx:    index("match_exceptions_invoice_idx").on(t.invoiceId),
+  statusIdx:     index("match_exceptions_status_idx").on(t.status),
+  fieldValid:    check("match_exceptions_field_valid", sql`${t.field} in ('quantity','price')`),
+  statusValid:   check("match_exceptions_status_valid", sql`${t.status} in ('open','resolved')`),
+  resolvedValid: check("match_exceptions_resolved_at_valid", sql`(${t.status} = 'resolved') = (${t.resolvedAt} is not null)`),
+}));
 /** CRDT change log (Automerge). Local changes start `pending` and are replayed to
  *  peers on reconnect; remote changes are stored as `applied`. Rows are never edited
  *  except pending -> sent. Rebuild a document by applying its rows in `seq` order. */
