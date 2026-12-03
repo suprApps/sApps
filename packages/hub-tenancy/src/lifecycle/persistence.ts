@@ -41,6 +41,23 @@ export function getHubPublicProfile(db: HubDb, hubId: string): HubPublicProfile 
   return { hubId: row.hubId, did: row.did, name: row.name, vertical: VerticalSchema.parse(row.vertical), status: HubStatusSchema.parse(row.status) };
 }
 
+export type HubStatusChange = { hubId: string; from: HubStatus; to: HubStatus };
+type StatusListener = (change: HubStatusChange) => void;
+const statusListeners = new WeakMap<object, Set<StatusListener>>();
+
+/**
+ * Be told whenever a Hub's status changes through `transitionHubStatus` (which `activateHub` uses) on this
+ * database object. Called after the change is saved, once per change. A listener that throws is ignored:
+ * it can neither undo the change nor stop other listeners. Returns a function that removes the listener.
+ * Changes made by raw SQL, or through a second connection to the same file, are not reported.
+ */
+export function onHubStatusChange(db: HubDb, listener: StatusListener): () => void {
+  let set = statusListeners.get(db);
+  if (!set) statusListeners.set(db, (set = new Set()));
+  set.add(listener);
+  return () => void set!.delete(listener);
+}
+
 /**
  * Persist a lifecycle transition.
  * Throws HubNotFound, InvalidLifecycleTransition, or LifecycleConflict.
@@ -52,7 +69,8 @@ export function transitionHubStatus(
   to: HubStatus,
   now: Date = new Date()
 ): HubStatus {
-  return db.transaction((tx) => {
+  let change: HubStatusChange | undefined;
+  const status = db.transaction((tx) => {
     const row = tx.select().from(hubs).where(eq(hubs.hubId, hubId)).get();
     if (!row) throw new HubNotFound(hubId);
 
@@ -66,8 +84,17 @@ export function transitionHubStatus(
       .run();
     if (result.changes !== 1) throw new LifecycleConflict(hubId);
 
+    change = { hubId, from, to: next.status };
     return next.status;
   });
+
+  // After the commit: a listener sees the saved state, and cannot affect the transition.
+  if (change) {
+    for (const listener of [...(statusListeners.get(db) ?? [])]) {
+      try { listener(change); } catch { /* ignored on purpose */ }
+    }
+  }
+  return status;
 }
 
 export { InvalidLifecycleTransition };

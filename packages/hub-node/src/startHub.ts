@@ -25,7 +25,7 @@ import {
 } from "@sapps/p2p-core";
 import { createErpDb, runMigrations, type ErpDb } from "@sapps/erp-domain/db";
 import { createHubDb, runMigrations as runMigrationsTenancy, type HubDb } from "@sapps/hub-tenancy/db";
-import { failStalePendingPurchases, getHubPublicProfile } from "@sapps/hub-tenancy";
+import { failStalePendingPurchases, getHubPublicProfile, onHubStatusChange } from "@sapps/hub-tenancy";
 import {
   createP2PHandler, createSupplyChainHandler, startB2BRouter,
   type B2BCommandBus, type LocalDeps,
@@ -76,8 +76,9 @@ export type HubConfig = {
    *   - `active` and `suspended` Hubs are announced with that status;
    *   - `draft` Hubs (and a record that does not exist yet) are not announced;
    *   - when a Hub that was announced becomes `terminated`, one last record with status `suspended` goes out.
-   * A change of status shows on the next announcement (every `intervalMs`), or at once if you call
-   * `hub.presence.run()` after the change. A record whose DID or vertical does not match this Hub is never announced.
+   * A status change made through hub-tenancy (`transitionHubStatus`, `activateHub`) is announced at once.
+   * A change made any other way (raw SQL, another connection to hub.db) shows at the next announcement
+   * (every `intervalMs`), or when you call `hub.presence.run()`. A record whose DID or vertical does not match this Hub is never announced.
    * Everything announced is public.
    */
   announce?: {
@@ -163,9 +164,10 @@ export async function startHub(config: HubConfig): Promise<Hub> {
   }
 }
 
-type NetworkParts = { node?: HubNode; stopHandler?: () => Promise<void>; presence?: Presence };
+type NetworkParts = { node?: HubNode; stopHandler?: () => Promise<void>; presence?: Presence; unsubscribeStatus?: () => void };
 
 async function stopNetwork(network: NetworkParts): Promise<void> {
+  network.unsubscribeStatus?.();
   network.presence?.stop();
   try { await network.stopHandler?.(); } catch { /* the node is stopping anyway */ }
   try { if (network.node) await stopNode(network.node); } catch { /* nothing more to do */ }
@@ -258,6 +260,11 @@ async function startWithKey(
         node: network.node, bus, signer: key, config: config.network, peerCache: queue,
         intervalMs: announce.intervalMs ?? 600_000,
         profile: profileOf,
+      });
+      // A change of this Hub's status is announced at once, not at the next tick.
+      const presence = network.presence;
+      network.unsubscribeStatus = onHubStatusChange(tenancyDb, (change) => {
+        if (change.hubId === announce.hubId) void presence.run();
       });
       if (networkMode === "online") void network.presence.run();
     }

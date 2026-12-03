@@ -201,6 +201,8 @@ describe("announcing on the DHT: what is said comes from the tenancy record", ()
     const hub = await boot(dirs(), { hubId: "maker", vertical, announce: { hubId, intervalMs: 200, ...over } });
     return { hub, hubId };
   }
+  /** Both sides see the connection, so a run on the maker has a peer to publish to. */
+  const linked = (a: Hub, b: Hub) => until(() => a.node!.getConnections(b.node!.peerId).length > 0 && b.node!.getConnections(a.node!.peerId).length > 0);
   const withId = (hub: Hub, hubId: string, name: string, status: "draft" | "active" | "suspended" | "terminated", did = hub.did, vertical: Hub["vertical"] = hub.vertical) => {
     const record = createHub(hub.tenancyDb, { name, vertical }, { issueDid: () => ({ did }) });
     // The record is created with a generated id; point it at the id the Hub was configured with.
@@ -304,6 +306,37 @@ describe("announcing on the DHT: what is said comes from the tenancy record", ()
     const farm = await boot(dirs(), { hubId: "farm", net: { bootstrapPeers: [addrOf(m.hub)] } });
     withId(m.hub, m.hubId, "Steel Works", "active");
     await until(async () => (await lookup(farm, m.hub.did))?.publicEndpoints[0] === "/dns4/maker.example.test/tcp/443/wss", 12_000);
+  });
+
+  it("a status change made through tenancy is announced at once: no manual run(), and the timer is far too slow to be the cause", async () => {
+    const m = await maker({ intervalMs: 3_600_000 });
+    const farm = await boot(dirs(), { hubId: "farm", net: { bootstrapPeers: [addrOf(m.hub)] } });
+    await linked(m.hub, farm);
+    withId(m.hub, m.hubId, "Steel Works", "active"); // draft to active fires the announcement
+    await until(async () => (await lookup(farm, m.hub.did))?.status === "active", 12_000);
+
+    transitionHubStatus(m.hub.tenancyDb, m.hubId, "suspended");
+    await until(async () => (await lookup(farm, m.hub.did))?.status === "suspended", 12_000);
+
+    transitionHubStatus(m.hub.tenancyDb, m.hubId, "active");
+    await until(async () => (await lookup(farm, m.hub.did))?.status === "active", 12_000);
+
+    transitionHubStatus(m.hub.tenancyDb, m.hubId, "terminated"); // withdrawn with one last "suspended" record
+    await until(async () => (await lookup(farm, m.hub.did))?.status === "suspended", 12_000);
+  });
+
+  it("a change to some other Hub record in the same database does not trigger an announcement", async () => {
+    const m = await maker({ intervalMs: 3_600_000 });
+    const farm = await boot(dirs(), { hubId: "farm", net: { bootstrapPeers: [addrOf(m.hub)] } });
+    await linked(m.hub, farm);
+    withId(m.hub, m.hubId, "Steel Works", "active");
+    await until(async () => (await lookup(farm, m.hub.did)) !== null, 12_000);
+    const at = (await lookup(farm, m.hub.did))!.publishedAt;
+
+    const other = createHub(m.hub.tenancyDb, { name: "Unrelated", vertical: "Farm" }, { issueDid: () => ({ did: "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK" }) });
+    transitionHubStatus(m.hub.tenancyDb, other.hubId, "active");
+    await sleep(800);
+    expect((await lookup(farm, m.hub.did))!.publishedAt).toBe(at);
   });
 
   it("a Hub with no `announce` is not published", async () => {
