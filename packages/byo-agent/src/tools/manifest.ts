@@ -4,6 +4,7 @@
 
 import { z } from "zod";
 import type { Vertical } from "@sapps/shared-schemas";
+import type { AgentError } from "../routing/errors.js";
 
 export type AgentTool = {
   name: string;
@@ -15,9 +16,8 @@ export type AgentTool = {
   requiresOnline: boolean;
 };
 
-export type AgentToolResult =
-  | { type: "success"; content: unknown }
-  | { type: "AgentToolUnavailable"; tool: string; reason: "island_mode" };
+/** What a tool call gives back: a success, or one of the typed errors in routing/errors.ts. */
+export type AgentToolResult = { code: "OK"; content: unknown } | AgentError;
 
 /** Filter the manifest to only the tools permitted for the given vertical. */
 export function toolsForVertical(

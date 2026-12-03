@@ -1,6 +1,7 @@
 // TASK-BYO-010: probing an agent endpoint. No live network calls: every test passes its own fetch.
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { probeEndpoint, probePayload, AgentEndpointError, PROBE_TIMEOUT_MS } from "../src/registration/validation.js";
+import { probeEndpoint, probePayload, PROBE_TIMEOUT_MS } from "../src/registration/validation.js";
+import { isAgentEndpointError, type AgentEndpointError } from "../src/routing/errors.js";
 
 const URL_ = "https://agent.example.test/v1/chat/completions";
 // Not a real key. Low-entropy on purpose so secret scanners do not flag it.
@@ -13,7 +14,7 @@ const mock = (impl: (url: string, init: RequestInit) => Promise<Response>) => vi
 
 /** Nothing in an error may give away where the agent lives or what the key is. */
 function expectClean(e: AgentEndpointError) {
-  const text = `${e.message} ${String(e.stack)} ${JSON.stringify(e)}`;
+  const text = `${e.message} ${JSON.stringify(e)}`;
   expect(text).not.toContain("agent.example.test");
   expect(text).not.toContain(KEY);
 }
@@ -24,7 +25,7 @@ describe("probeEndpoint", () => {
   it("http:// is refused without any network call", async () => {
     const f = mock(async () => json(200, okBody));
     const r = await probeEndpoint("http://agent.example.test/v1/chat/completions", KEY, { fetch: f });
-    expect(r).toBeInstanceOf(AgentEndpointError);
+    expect(isAgentEndpointError(r)).toBe(true);
     expect((r as AgentEndpointError).httpStatus).toBeNull();
     expect(f).not.toHaveBeenCalled();
     expectClean(r as AgentEndpointError);
@@ -34,15 +35,15 @@ describe("probeEndpoint", () => {
     const f = mock(async () => json(200, okBody));
     for (const bad of ["", "agent.example.test", "ftp://agent.example.test", "javascript:alert(1)", "https://user:pw@agent.example.test/v1", "HTTP://agent.example.test"]) {
       const r = await probeEndpoint(bad, KEY, { fetch: f });
-      expect(r, bad).toBeInstanceOf(AgentEndpointError);
+      expect(isAgentEndpointError(r), bad).toBe(true);
     }
-    expect(await probeEndpoint(123 as never, KEY, { fetch: f })).toBeInstanceOf(AgentEndpointError);
+    expect(isAgentEndpointError(await probeEndpoint(123 as never, KEY, { fetch: f }))).toBe(true);
     expect(f).not.toHaveBeenCalled();
   });
 
   it("an empty key, or one with a line break, is refused without a call", async () => {
     const f = mock(async () => json(200, okBody));
-    for (const bad of ["", "   ", "sk-1\r\nX-Injected: yes"]) expect(await probeEndpoint(URL_, bad, { fetch: f })).toBeInstanceOf(AgentEndpointError);
+    for (const bad of ["", "   ", "sk-1\r\nX-Injected: yes"]) expect(isAgentEndpointError(await probeEndpoint(URL_, bad, { fetch: f }))).toBe(true);
     expect(f).not.toHaveBeenCalled();
   });
 
@@ -71,7 +72,7 @@ describe("probeEndpoint", () => {
   it("401: AgentEndpointError with httpStatus 401, and nothing about the URL or key", async () => {
     const f = mock(async () => json(401, { error: { message: `bad key ${KEY} for agent.example.test` } }));
     const r = await probeEndpoint(URL_, KEY, { fetch: f });
-    expect(r).toBeInstanceOf(AgentEndpointError);
+    expect(isAgentEndpointError(r)).toBe(true);
     expect((r as AgentEndpointError).httpStatus).toBe(401);
     expect((r as AgentEndpointError).message).toMatch(/refused the API key/);
     expectClean(r as AgentEndpointError); // the body echoed both; the error copies neither
@@ -87,7 +88,7 @@ describe("probeEndpoint", () => {
   it("200 but not an OpenAI-style reply: error", async () => {
     for (const body of ["not json", "[]", "null", JSON.stringify({ choices: "nope" }), JSON.stringify({ data: [] })]) {
       const r = await probeEndpoint(URL_, KEY, { fetch: mock(async () => json(200, body)) });
-      expect(r, body).toBeInstanceOf(AgentEndpointError);
+      expect(isAgentEndpointError(r), body).toBe(true);
       expect((r as AgentEndpointError).httpStatus).toBe(200);
     }
   });
@@ -104,7 +105,7 @@ describe("probeEndpoint", () => {
     }));
     const started = Date.now();
     const r = await probeEndpoint(URL_, KEY, { fetch: f, timeoutMs: 100 });
-    expect(r).toBeInstanceOf(AgentEndpointError);
+    expect(isAgentEndpointError(r)).toBe(true);
     expect((r as AgentEndpointError).httpStatus).toBeNull();
     expect((r as AgentEndpointError).message).toMatch(/time limit/);
     expect(Date.now() - started).toBeGreaterThanOrEqual(90);
@@ -136,8 +137,8 @@ describe("probeEndpoint", () => {
   });
 
   it("errors are returned, never thrown", async () => {
-    await expect(probeEndpoint("http://x", KEY, { fetch: mock(async () => json(200, okBody)) })).resolves.toBeInstanceOf(AgentEndpointError);
-    await expect(probeEndpoint(URL_, KEY, { fetch: mock(async () => { throw new Error("boom"); }) })).resolves.toBeInstanceOf(AgentEndpointError);
+    await expect(probeEndpoint("http://x", KEY, { fetch: mock(async () => json(200, okBody)) })).resolves.toMatchObject({ code: "ENDPOINT_ERROR" });
+    await expect(probeEndpoint(URL_, KEY, { fetch: mock(async () => { throw new Error("boom"); }) })).resolves.toMatchObject({ code: "ENDPOINT_ERROR" });
   });
 
   it("makes no live network call: the global fetch is never touched when one is passed", async () => {

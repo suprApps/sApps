@@ -12,18 +12,9 @@
  *  - The error never contains the URL or the key, and the reply body is not copied into it.
  *
  * The model, and so the cost of the probe, is the Hub owner's choice: pass `model` if the endpoint needs one.
+ * Errors are the plain typed objects from routing/errors.ts: returned, never thrown.
  */
-
-export class AgentEndpointError extends Error {
-  constructor(
-    /** HTTP status of the reply, or null when there was no reply (refused URL, network error, timeout). */
-    public readonly httpStatus: number | null,
-    message: string
-  ) {
-    super(`AgentEndpointError: ${message}`);
-    this.name = "AgentEndpointError";
-  }
-}
+import { endpointError, isAgentEndpointError, type AgentEndpointError } from "../routing/errors.js";
 
 export type ProbeOptions = {
   /** Model name to put in the probe. Default: none; some endpoints require one. */
@@ -46,21 +37,22 @@ export function probePayload(model?: string): Record<string, unknown> {
   };
 }
 
-function checkUrl(endpointUrl: unknown): URL {
-  if (typeof endpointUrl !== "string") throw new AgentEndpointError(null, "endpoint must be an https:// URL");
+function checkUrl(endpointUrl: unknown): URL | AgentEndpointError {
+  const bad = endpointError(null, "endpoint must be an https:// URL");
+  if (typeof endpointUrl !== "string") return bad;
   let url: URL;
   try {
     url = new URL(endpointUrl);
   } catch {
-    throw new AgentEndpointError(null, "endpoint must be an https:// URL");
+    return bad;
   }
-  if (url.protocol !== "https:") throw new AgentEndpointError(null, "endpoint must be an https:// URL");
+  if (url.protocol !== "https:") return bad;
   // user:password@host in the URL would be sent as a second credential and can end up in logs.
-  if (url.username !== "" || url.password !== "") throw new AgentEndpointError(null, "endpoint URL must not contain a user name or password");
+  if (url.username !== "" || url.password !== "") return endpointError(null, "endpoint URL must not contain a user name or password");
   return url;
 }
 
-async function readLimited(response: Response, limit: number): Promise<string> {
+async function readLimited(response: Response, limit: number): Promise<string | AgentEndpointError> {
   if (!response.body) return "";
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -71,7 +63,7 @@ async function readLimited(response: Response, limit: number): Promise<string> {
     size += value.byteLength;
     if (size > limit) {
       await reader.cancel().catch(() => {});
-      throw new AgentEndpointError(response.status, "reply is too large");
+      return endpointError(response.status, "reply is too large");
     }
     chunks.push(value);
   }
@@ -89,19 +81,16 @@ async function readLimited(response: Response, limit: number): Promise<string> {
  * `plaintextKey` is used for this one request only and is never stored or reported.
  */
 export async function probeEndpoint(endpointUrl: string, plaintextKey: string, options: ProbeOptions = {}): Promise<"ok" | AgentEndpointError> {
-  let url: URL;
-  try {
-    url = checkUrl(endpointUrl);
-  } catch (error) {
-    return error as AgentEndpointError;
-  }
+  const url = checkUrl(endpointUrl);
+  if (isAgentEndpointError(url)) return url;
   if (typeof plaintextKey !== "string" || plaintextKey.trim() === "" || /[\r\n]/.test(plaintextKey)) {
-    return new AgentEndpointError(null, "API key is missing or not valid");
+    return endpointError(null, "API key is missing or not valid");
   }
 
   const doFetch = options.fetch ?? globalThis.fetch;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? PROBE_TIMEOUT_MS);
+  const timedOut = () => endpointError(null, "no reply within the time limit");
   try {
     let response: Response;
     try {
@@ -113,23 +102,30 @@ export async function probeEndpoint(endpointUrl: string, plaintextKey: string, o
         signal: controller.signal,
       });
     } catch {
-      return new AgentEndpointError(null, controller.signal.aborted ? "no reply within the time limit" : "could not reach the endpoint");
+      return controller.signal.aborted ? timedOut() : endpointError(null, "could not reach the endpoint");
     }
 
     if (response.status !== 200) {
       await response.body?.cancel().catch(() => {});
-      return new AgentEndpointError(response.status, statusMessage(response.status));
+      return endpointError(response.status, statusMessage(response.status));
     }
+
+    let text: string | AgentEndpointError;
+    try {
+      text = await readLimited(response, MAX_BODY_BYTES);
+    } catch {
+      return controller.signal.aborted ? timedOut() : endpointError(200, "reply could not be read");
+    }
+    if (isAgentEndpointError(text)) return text;
 
     let body: unknown;
     try {
-      body = JSON.parse(await readLimited(response, MAX_BODY_BYTES));
-    } catch (error) {
-      if (error instanceof AgentEndpointError) return error;
-      return new AgentEndpointError(controller.signal.aborted ? null : 200, controller.signal.aborted ? "no reply within the time limit" : "reply is not JSON");
+      body = JSON.parse(text);
+    } catch {
+      return endpointError(200, "reply is not JSON");
     }
     if (typeof body !== "object" || body === null || !Array.isArray((body as { choices?: unknown }).choices)) {
-      return new AgentEndpointError(200, "reply has no choices array: not an OpenAI-compatible chat endpoint");
+      return endpointError(200, "reply has no choices array: not an OpenAI-compatible chat endpoint");
     }
     return "ok";
   } finally {
