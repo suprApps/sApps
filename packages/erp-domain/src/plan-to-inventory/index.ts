@@ -1,4 +1,3 @@
-// Plan-to-Inventory stub â€” TASK-ERP-010
-// Verticals: Manufacturer, Farm (full); Eatery (partial)
-// Production plans, inventory transactions, lot tracking
-export {};
+// Plan-to-Inventory — TASK-ERP-010
+export * from "./schemas.js";
+

@@ -3,7 +3,8 @@
 // Cross-Hub data arrives only via signed B2B messages (never overwrites rows directly).
 // TASK-ERP-001
 
-import { sqliteTable, text, integer, real, index } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, real, index, check } from "drizzle-orm/sqlite-core";
+import { sql } from "drizzle-orm";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SHARED / FOUNDATION
@@ -129,12 +130,47 @@ export const inventoryTransactions = sqliteTable("inventory_transactions", {
   id:          text("id").primaryKey(),
   inventoryId: text("inventory_id").notNull().references(() => inventory.id),
   kind:        text("kind").notNull(),                 // receipt | issue | adjustment | transfer
+  reason:      text("reason").notNull().default("adjustment"), // production | purchase | sale | adjustment | wastage
   qty:         real("qty").notNull(),                  // positive=in, negative=out
   lotId:       text("lot_id"),
   sourceRef:   text("source_ref"),                     // e.g. PO id, production plan id
   actorDid:    text("actor_did").notNull(),
   createdAt:   text("created_at").notNull(),
 });
+/** Production lots. Quantity is the produced/received lot size; stock movements
+ *  against a lot are recorded in inventory_transactions (never edited here). */
+export const lots = sqliteTable("lots", {
+  lotId:       text("lot_id").primaryKey(),
+  hubId:       text("hub_id").notNull(),
+  inventoryId: text("inventory_id").notNull().references(() => inventory.id),
+  quantity:    real("quantity").notNull(),
+  unit:        text("unit").notNull(),
+  producedAt:  text("produced_at").notNull(),
+  expiresAt:   text("expires_at"),
+  metadata:    text("metadata"),                       // JSON object of string values
+  createdAt:   text("created_at").notNull(),
+}, (t) => ({
+  inventoryIdx: index("lots_inventory_idx").on(t.inventoryId),
+  qtyPositive:  check("lots_quantity_positive", sql`${t.quantity} > 0`),
+}));
+
+/** Production plans. bomId has no FK until the BOM tables land (ERP-020). */
+export const productionPlans = sqliteTable("production_plans", {
+  planId:      text("plan_id").primaryKey(),
+  hubId:       text("hub_id").notNull(),
+  bomId:       text("bom_id").notNull(),
+  targetQty:   real("target_qty").notNull(),
+  unit:        text("unit").notNull(),
+  scheduledAt: text("scheduled_at").notNull(),
+  status:      text("status").notNull().default("draft"),
+  createdAt:   text("created_at").notNull(),
+  updatedAt:   text("updated_at").notNull(),
+}, (t) => ({
+  statusIdx:    index("production_plans_status_idx").on(t.status),
+  qtyPositive:  check("production_plans_qty_positive", sql`${t.targetQty} > 0`),
+  statusValid:  check("production_plans_status_valid", sql`${t.status} in ('draft','active','completed','cancelled')`),
+}));
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SUPPLY CHAIN TRACKING

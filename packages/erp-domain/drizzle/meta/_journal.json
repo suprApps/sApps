@@ -8,6 +8,13 @@
       "when": 1796281068278,
       "tag": "0000_goofy_blazing_skull",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796285688638,
+      "tag": "0001_p2i_tables",
+      "breakpoints": true
     }
   ]
 }
