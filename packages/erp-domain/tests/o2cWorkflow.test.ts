@@ -288,9 +288,7 @@ describe("generateInvoice / amendInvoice", () => {
     expect(inv.lines.map((l) => [l.orderLineId, l.quantity, l.unitPriceMinor, l.lineTotalMinor])).toEqual(
       o.lines.map((l) => [l.id, l.quantity, l.unitPriceMinor, l.lineTotalMinor])
     );
-    const byId = <T extends { id: string }>(xs: T[]) => [...xs].sort((a, b) => a.id.localeCompare(b.id));
-    const stored = loadInvoice(db, inv.id);
-    expect({ ...stored, lines: byId(stored.lines) }).toEqual({ ...inv, lines: byId(inv.lines) }); // line order is not significant
+    expect(loadInvoice(db, inv.id)).toEqual(inv); // including line order
   });
 
   it("refuses a draft order, a second live invoice, and an unknown order or invoice", () => {
@@ -430,5 +428,22 @@ describe("rules (pure)", () => {
     expect(a).toEqual(b);
     expect(JSON.stringify(inv)).toBe(frozen);
     expect(() => deriveInvoice({ ...o, status: "draft" }, { id: randomUUID(), invoiceNumber: "X", newId: ids(), now: NOW })).toThrow(OrderStateError);
+  });
+});
+
+describe("line order is preserved", () => {
+  it("orders and invoices list lines in the order they were entered, whatever their ids sort like", () => {
+    const db = setup({ stock: { A: 9, B: 9, C: 9 } });
+    const ids = [randomUUID(), randomUUID(), randomUUID()].sort().reverse(); // descending: opposite of an id sort
+    const o = mkOrder(db, { lines: [
+      { id: ids[0]!, sku: "C", description: "C", quantity: 1, unitPriceMinor: 1 },
+      { id: ids[1]!, sku: "A", description: "A", quantity: 1, unitPriceMinor: 1 },
+      { id: ids[2]!, sku: "B", description: "B", quantity: 1, unitPriceMinor: 1 },
+    ] });
+    expect(loadSalesOrder(db, o.id).lines.map((l) => l.sku)).toEqual(["C", "A", "B"]);
+    const r = confirmOrder(db, o.id, { vertical: "Reseller" });
+    expect(r.reservations.map((x) => x.inventoryId)).toEqual(["inv-C", "inv-A", "inv-B"]);
+    const inv = generateInvoice(db, o.id, { newId: randomUUID, invoiceNumber: "ORD-1" });
+    expect(loadInvoice(db, inv.id).lines.map((l) => l.orderLineId)).toEqual(ids);
   });
 });

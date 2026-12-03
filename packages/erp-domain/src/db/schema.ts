@@ -286,8 +286,10 @@ export const salesOrderLines = sqliteTable("sales_order_lines", {
   quantity:       real("quantity").notNull(),
   unitPriceMinor: integer("unit_price_minor").notNull(),
   lineTotalMinor: integer("line_total_minor").notNull(),
+  position:       integer("position").notNull().default(0),   // order of the line within the order
 }, (t) => ({
   orderIdx:   index("sales_order_lines_order_idx").on(t.orderId),
+  uniquePos:  unique("sales_order_lines_order_position_uq").on(t.orderId, t.position),
   qtyPos:     check("sales_order_lines_qty_positive", sql`${t.quantity} > 0`),
   priceValid: check("sales_order_lines_price_nonneg", sql`${t.unitPriceMinor} >= 0 and ${t.lineTotalMinor} >= 0`),
 }));
@@ -347,8 +349,10 @@ export const customerInvoiceLines = sqliteTable("customer_invoice_lines", {
   quantity:       real("quantity").notNull(),
   unitPriceMinor: integer("unit_price_minor").notNull(),
   lineTotalMinor: integer("line_total_minor").notNull(),
+  position:       integer("position").notNull().default(0),   // order of the line on the invoice
 }, (t) => ({
   invoiceIdx:  index("customer_invoice_lines_invoice_idx").on(t.invoiceId),
+  uniquePos:   unique("customer_invoice_lines_invoice_position_uq").on(t.invoiceId, t.position),
   uniqueLine:  unique("customer_invoice_lines_invoice_order_line_uq").on(t.invoiceId, t.orderLineId),
   qtyPos:      check("customer_invoice_lines_qty_positive", sql`${t.quantity} > 0`),
   amountValid: check("customer_invoice_lines_amount_nonneg", sql`${t.unitPriceMinor} >= 0 and ${t.lineTotalMinor} >= 0`),

@@ -62,7 +62,7 @@ export class ShipmentEventFailed extends Error {
 export function loadSalesOrder(db: Conn, orderId: string): AnySalesOrder {
   const o = db.select().from(salesOrders).where(eq(salesOrders.id, orderId)).get();
   if (!o) throw new OrderNotFound(orderId);
-  const lines = db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, orderId)).orderBy(asc(salesOrderLines.id)).all();
+  const lines = db.select().from(salesOrderLines).where(eq(salesOrderLines.orderId, orderId)).orderBy(asc(salesOrderLines.position)).all();
   const lease = o.variant === "Lease" ? db.select().from(leases).where(eq(leases.orderId, orderId)).get() : undefined;
   return AnySalesOrderSchema.parse({
     id: o.id, hubId: o.hubId, customerRef: o.customerRef, ...(o.customerDid ? { customerDid: o.customerDid } : {}),
@@ -84,12 +84,12 @@ export function saveSalesOrder(db: ErpDb, input: unknown): AnySalesOrder {
       id: o.id, hubId: o.hubId, customerRef: o.customerRef, customerDid: o.customerDid ?? null, variant: o.variant,
       status: o.status, currency: o.currency, totalMinor: o.totalMinor, createdAt: o.createdAt, updatedAt: o.updatedAt,
     }).run();
-    for (const l of o.lines) {
+    o.lines.forEach((l, position) => {
       tx.insert(salesOrderLines).values({
         id: l.id, orderId: o.id, sku: l.sku, description: l.description, quantity: l.quantity,
-        unitPriceMinor: l.unitPriceMinor, lineTotalMinor: l.lineTotalMinor,
+        unitPriceMinor: l.unitPriceMinor, lineTotalMinor: l.lineTotalMinor, position,
       }).run();
-    }
+    });
     if (o.variant === "Lease") {
       tx.insert(leases).values({
         orderId: o.id, leaseStartDate: o.leaseStartDate, leaseEndDate: o.leaseEndDate, monthlyRentZAR: o.monthlyRentZAR,
@@ -102,7 +102,7 @@ export function saveSalesOrder(db: ErpDb, input: unknown): AnySalesOrder {
 export function loadInvoice(db: Conn, invoiceId: string): CustomerInvoice {
   const inv = db.select().from(customerInvoices).where(eq(customerInvoices.id, invoiceId)).get();
   if (!inv) throw new InvoiceNotFound(invoiceId);
-  const lines = db.select().from(customerInvoiceLines).where(eq(customerInvoiceLines.invoiceId, invoiceId)).orderBy(asc(customerInvoiceLines.id)).all();
+  const lines = db.select().from(customerInvoiceLines).where(eq(customerInvoiceLines.invoiceId, invoiceId)).orderBy(asc(customerInvoiceLines.position)).all();
   return CustomerInvoiceSchema.parse({
     id: inv.id, orderId: inv.orderId, invoiceNumber: inv.invoiceNumber, currency: inv.currency, status: inv.status,
     totalMinor: inv.totalMinor, issuedAt: inv.issuedAt, ...(inv.dueAt ? { dueAt: inv.dueAt } : {}),
@@ -307,12 +307,12 @@ export function generateInvoice(db: ErpDb, orderId: string, deps: OrderInvoiceDe
       id: invoice.id, orderId, invoiceNumber: invoice.invoiceNumber, currency: invoice.currency, status: invoice.status,
       totalMinor: invoice.totalMinor, issuedAt: invoice.issuedAt, dueAt: invoice.dueAt ?? null,
     }).run();
-    for (const l of invoice.lines) {
+    invoice.lines.forEach((l, position) => {
       tx.insert(customerInvoiceLines).values({
         id: l.id, invoiceId: invoice.id, orderLineId: l.orderLineId, quantity: l.quantity,
-        unitPriceMinor: l.unitPriceMinor, lineTotalMinor: l.lineTotalMinor,
+        unitPriceMinor: l.unitPriceMinor, lineTotalMinor: l.lineTotalMinor, position,
       }).run();
-    }
+    });
     return invoice;
   });
 }
