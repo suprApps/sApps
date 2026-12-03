@@ -134,6 +134,35 @@ export async function purchaseSeatBlock(
   return event;
 }
 
+/**
+ * Startup job: mark orphaned `pending` purchases as `failed`.
+ *
+ * Call once at Hub startup, before accepting purchases. A pending row that
+ * survives a restart has no live request behind it, so it can never be
+ * acknowledged by this process. Seats are never added here.
+ *
+ * `olderThanMs` (default 0) leaves rows newer than the cutoff untouched, for
+ * callers that run this while purchases may be in flight.
+ * Returns the number of rows failed.
+ */
+export function failStalePendingPurchases(
+  db: HubDb,
+  options: { olderThanMs?: number; now?: Date } = {}
+): number {
+  const cutoff = new Date((options.now ?? new Date()).getTime() - (options.olderThanMs ?? 0));
+  const result = db
+    .update(seatPurchaseEvents)
+    .set({ status: "failed" })
+    .where(
+      and(
+        eq(seatPurchaseEvents.status, "pending"),
+        sql`${seatPurchaseEvents.emittedAt} <= ${cutoff.toISOString()}`
+      )
+    )
+    .run();
+  return result.changes;
+}
+
 function markFailed(db: HubDb, purchaseId: string): void {
   db.update(seatPurchaseEvents)
     .set({ status: "failed" })

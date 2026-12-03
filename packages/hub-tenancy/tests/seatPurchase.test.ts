@@ -5,6 +5,7 @@ import { createHubDb } from "../src/db/client.js";
 import { hubs, seatPurchaseEvents } from "../src/db/schema.js";
 import {
   purchaseSeatBlock,
+  failStalePendingPurchases,
   SeatUnlockFailed,
   type SeednodeAckFn,
 } from "../src/billing/seatPurchase.js";
@@ -43,6 +44,57 @@ const blocksOf = (db: ReturnType<typeof makeDb>) =>
 const purchases = (db: ReturnType<typeof makeDb>) => db.select().from(seatPurchaseEvents).all();
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+describe("failStalePendingPurchases (startup job)", () => {
+  const seed = (db: ReturnType<typeof makeDb>, id: string, status: string, emittedAt: string) =>
+    db.insert(seatPurchaseEvents)
+      .values({ id, hubId: "h1", blocksAdded: 1, status, emittedAt })
+      .run();
+  const statusOf = (db: ReturnType<typeof makeDb>, id: string) =>
+    purchases(db).find((p) => p.id === id)!.status;
+
+  it("fails orphaned pending rows and adds no seats", () => {
+    const db = makeDb();
+    seed(db, "a", "pending", "2026-12-03T08:00:00.000Z");
+    seed(db, "b", "pending", "2026-12-03T09:00:00.000Z");
+
+    const n = failStalePendingPurchases(db, { now: new Date("2026-12-03T10:00:00.000Z") });
+
+    expect(n).toBe(2);
+    expect(statusOf(db, "a")).toBe("failed");
+    expect(statusOf(db, "b")).toBe("failed");
+    expect(blocksOf(db)).toBe(0);
+  });
+
+  it("leaves acked and failed rows alone", () => {
+    const db = makeDb();
+    seed(db, "a", "acked", "2026-12-03T08:00:00.000Z");
+    seed(db, "f", "failed", "2026-12-03T08:00:00.000Z");
+    expect(failStalePendingPurchases(db, { now: new Date("2026-12-03T10:00:00.000Z") })).toBe(0);
+    expect(statusOf(db, "a")).toBe("acked");
+  });
+
+  it("respects olderThanMs: newer pending rows survive", () => {
+    const db = makeDb();
+    seed(db, "old", "pending", "2026-12-03T08:00:00.000Z");
+    seed(db, "new", "pending", "2026-12-03T09:59:50.000Z");
+    const n = failStalePendingPurchases(db, {
+      olderThanMs: 60_000,
+      now: new Date("2026-12-03T10:00:00.000Z"),
+    });
+    expect(n).toBe(1);
+    expect(statusOf(db, "old")).toBe("failed");
+    expect(statusOf(db, "new")).toBe("pending");
+  });
+
+  it("is idempotent", () => {
+    const db = makeDb();
+    seed(db, "a", "pending", "2026-12-03T08:00:00.000Z");
+    const now = new Date("2026-12-03T10:00:00.000Z");
+    expect(failStalePendingPurchases(db, { now })).toBe(1);
+    expect(failStalePendingPurchases(db, { now })).toBe(0);
+  });
+});
 
 describe("TEN-013 purchaseSeatBlock", () => {
   it("ACK arrives: block added, row acked, SeatBlockUnlocked emitted", async () => {
