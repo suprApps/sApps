@@ -17,7 +17,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 1 | Core primitives | 5 of 6 | UI-004 partial |
 | 2 | Identity, network base, DB consumers | 3 of 5 | P2P-003; TEN-021 partial |
 | 3 | Network layer | 4 of 4 | none |
-| 4 | Storage policy + seats | 1 of 3 | P2P-021, P2P-022 |
+| 4 | Storage policy + seats | 1 of 3 | P2P-021 partial; P2P-022 |
 | 5 | Dispatch + async seats | 2 of 3 | TEN-020 |
 | 6 | Public API, ERP scaffold, UI stores | 1 of 3 | P2P-040; UI-003 partial |
 | 7 | ERP schemas, BYO scaffold, VerticalGate | 7 of 8 | UI-010 partial |
@@ -49,7 +49,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 3 | P2P-012 NAT traversal | ✅ | `fc21a0d`: direct/STUN, TURN, Seednode relay with config time limits. The TURN step cannot force relay-only (libp2p limit); no real TURN server tested |
 | 3 | P2P-020 Helia storage | ✅ | blockstore-fs on Node, tested. Browser (IndexedDB) path written, not tested. Storage only: Helia 7 cannot attach to our libp2p node |
 | 3 | TEN-011 Hub provisioning | ✅ | `de16ba9` |
-| 4 | P2P-021 block policy | ⬜ | |
+| 4 | P2P-021 block policy | 🟡 | Policy and `serveBlock` done and tested. Not wired to a network handler: no block-serving path exists yet (Helia 7 cannot attach to our libp2p node) |
 | 4 | P2P-022 Filecoin stub | ⬜ | |
 | 4 | TEN-012 seat roster | ✅ | `1688004` |
 | 5 | P2P-033 dispatch pipeline | ✅ | `84947b6`; replay guard, addressee check added later |
