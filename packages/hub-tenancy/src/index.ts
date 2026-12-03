@@ -1,5 +1,6 @@
 // @sapps/hub-tenancy — public surface
 export * from "./lifecycle/fsm.js";
+export * from "./billing/seatPurchase.js";
 export * from "./seats/enforcement.js";
 export * from "./seats/service.js";
 export * from "./lifecycle/stateMachine.js";
