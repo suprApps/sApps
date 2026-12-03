@@ -3,7 +3,8 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { probeEndpoint, probePayload, AgentEndpointError, PROBE_TIMEOUT_MS } from "../src/registration/validation.js";
 
 const URL_ = "https://agent.example.test/v1/chat/completions";
-const KEY = "sk-test-0123456789abcdef";
+// Not a real key. Low-entropy on purpose so secret scanners do not flag it.
+const KEY = "fake-key-for-tests-only";
 
 const json = (status: number, body: unknown) =>
   new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });

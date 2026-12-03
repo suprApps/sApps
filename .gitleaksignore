@@ -2,3 +2,5 @@
 # keystore.ts line 11 is a doc comment describing the key derivation (PBKDF2-SHA512, iteration count); it holds no secret.
 44fcad582b9164f3e008e78174b40fc389cb6ae0:packages/p2p-core/src/identity/keystore.ts:generic-api-key:11
 46edd6936555246e48ccc293f22c758c0f827eb1:packages/erp-domain/tests/consumerInvoiceShipmentView.test.ts:generic-api-key:29
+# byo-agent validation test: a made-up API key in a test, replaced in the next commit.
+8a9e8831ebcb5b967e0b4121c59cede3be668648:packages/byo-agent/tests/validation.test.ts:generic-api-key:6
