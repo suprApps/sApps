@@ -3,7 +3,7 @@
 // Cross-Hub data arrives only via signed B2B messages (never overwrites rows directly).
 // TASK-ERP-001
 
-import { sqliteTable, text, integer, real, index, check } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, real, blob, index, check } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -137,6 +137,25 @@ export const inventoryTransactions = sqliteTable("inventory_transactions", {
   actorDid:    text("actor_did").notNull(),
   createdAt:   text("created_at").notNull(),
 });
+/** CRDT change log (Automerge). Local changes start `pending` and are replayed to
+ *  peers on reconnect; remote changes are stored as `applied`. Rows are never edited
+ *  except pending -> sent. Rebuild a document by applying its rows in `seq` order. */
+export const crdtChanges = sqliteTable("crdt_changes", {
+  seq:       integer("seq").primaryKey({ autoIncrement: true }),
+  docId:     text("doc_id").notNull(),               // e.g. "inventory:<inventoryId>"
+  hash:      text("hash").notNull().unique(),        // Automerge change hash
+  change:    blob("change", { mode: "buffer" }).notNull(),
+  origin:    text("origin").notNull(),               // local | remote
+  status:    text("status").notNull(),               // pending | sent | applied
+  createdAt: text("created_at").notNull(),
+  sentAt:    text("sent_at"),
+}, (t) => ({
+  docIdx:    index("crdt_changes_doc_idx").on(t.docId, t.seq),
+  statusIdx: index("crdt_changes_status_idx").on(t.status, t.seq),
+  originValid: check("crdt_changes_origin_valid", sql`${t.origin} in ('local','remote')`),
+  statusValid: check("crdt_changes_status_valid", sql`${t.status} in ('pending','sent','applied')`),
+}));
+
 /** Production lots. Quantity is the produced/received lot size; stock movements
  *  against a lot are recorded in inventory_transactions (never edited here). */
 export const lots = sqliteTable("lots", {

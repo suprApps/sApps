@@ -1,4 +1,6 @@
-// Plan-to-Inventory — TASK-ERP-010 / TASK-ERP-011
+// Plan-to-Inventory — TASK-ERP-010 / 011 / 012
 export * from "./schemas.js";
 export * from "./rules.js";
+export * from "./ledger.js";
+export * from "./service.js";
 
