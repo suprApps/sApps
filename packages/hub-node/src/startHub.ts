@@ -16,12 +16,12 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import Database from "better-sqlite3";
-import type { Vertical } from "@sapps/shared-schemas";
+import { PublicHubMetadataSchema, type ErpModule, type Vertical } from "@sapps/shared-schemas";
 import {
   SqliteReplayGuard, createEventBus, createKey, drainNow, initOutboundQueue, keystoreExists, loadKey,
   receiveEnvelope, startDrainLoop, startSendSubscriber, createNode, startNode, stopNode, initPeerCache,
-  createLibp2pTransport, registerB2BHandler,
-  type DispatchContext, type EventBus, type HubNode, type KeystoreHandle, type P2PCoreConfig, type TransportFn,
+  createLibp2pTransport, registerB2BHandler, startPresence,
+  type DispatchContext, type Presence, type EventBus, type HubNode, type KeystoreHandle, type P2PCoreConfig, type TransportFn,
 } from "@sapps/p2p-core";
 import { createErpDb, runMigrations, type ErpDb } from "@sapps/erp-domain/db";
 import { createHubDb, runMigrations as runMigrationsTenancy, type HubDb } from "@sapps/hub-tenancy/db";
@@ -69,6 +69,24 @@ export type HubConfig = {
    * and sends over libp2p streams. Give this or `transport`, not both.
    */
   network?: P2PCoreConfig;
+  /**
+   * What this Hub says about itself in public, and whether to say it. With this (and `network`), the Hub
+   * publishes a signed record on the DHT once it has a peer, after every reconnect and every
+   * `intervalMs`, and remembers the Hubs it is connected to in its peer cache. Without it the Hub
+   * is not announced and stays findable only by those who already know its address.
+   * Everything here is public. Never put anything private in it.
+   */
+  announce?: {
+    /** Stable UUID shown to other Hubs. Not the keystore name. */
+    hubId: string;
+    name: string;
+    capabilities: ErpModule[];
+    status?: "active" | "suspended";
+    /** Addresses to publish instead of the node's own (for example a public DNS name). */
+    publicEndpoints?: string[];
+    /** Default 10 minutes. */
+    intervalMs?: number;
+  };
   /** Delivers a signed envelope to another Hub, for a Hub with no libp2p node (tests, custom transports). */
   transport?: TransportFn;
   newId?: () => string;
@@ -96,6 +114,8 @@ export type Hub = {
   readonly node: HubNode | null;
   /** How the node found the network at startup: `online`, `island` (nobody reachable), or null with no node. */
   readonly networkMode: "online" | "island" | null;
+  /** Announces this Hub and remembers peers. Null unless `announce` was configured. */
+  readonly presence: Presence | null;
   /** Send everything waiting in the outbound queue now (call on startup once the transport is up). */
   drainNow(): ReturnType<typeof drainNow>;
   /** Stop the node, stop listening, and close the databases. Safe to call twice. */
@@ -111,6 +131,12 @@ export async function startHub(config: HubConfig): Promise<Hub> {
   if ((config.network === undefined) === (config.transport === undefined)) {
     throw new InvalidHubConfig("give exactly one of `network` (libp2p) or `transport`");
   }
+  if (config.announce) {
+    if (!config.network) throw new InvalidHubConfig("`announce` needs `network`");
+    const ok = PublicHubMetadataSchema.pick({ hubId: true, name: true, capabilities: true }).safeParse(config.announce);
+    if (!ok.success) throw new InvalidHubConfig(`announce: ${ok.error.issues[0]?.path.join(".") || "(root)"} is not valid`);
+    if (config.announce.intervalMs !== undefined && !(config.announce.intervalMs >= 100)) throw new InvalidHubConfig("announce.intervalMs must be at least 100");
+  }
 
   // 1. Keystore first. Wrong passphrase => loadKey throws, and nothing has been created yet.
   const keyOptions = { keystoreDir: config.keystoreDir, ...(config.passphrase !== undefined ? { passphrase: config.passphrase } : {}) };
@@ -123,7 +149,7 @@ export async function startHub(config: HubConfig): Promise<Hub> {
 
   // 2. Databases. Anything opened here is closed again if a later startup step fails.
   const closers: Array<() => void> = [];
-  const network: { node?: HubNode; stopHandler?: () => Promise<void> } = {};
+  const network: NetworkParts = {};
   try {
     return await startWithKey(config, key, did, newId, closers, network);
   } catch (error) {
@@ -136,7 +162,10 @@ export async function startHub(config: HubConfig): Promise<Hub> {
   }
 }
 
-async function stopNetwork(network: { node?: HubNode; stopHandler?: () => Promise<void> }): Promise<void> {
+type NetworkParts = { node?: HubNode; stopHandler?: () => Promise<void>; presence?: Presence };
+
+async function stopNetwork(network: NetworkParts): Promise<void> {
+  network.presence?.stop();
   try { await network.stopHandler?.(); } catch { /* the node is stopping anyway */ }
   try { if (network.node) await stopNode(network.node); } catch { /* nothing more to do */ }
 }
@@ -147,7 +176,7 @@ async function startWithKey(
   did: string,
   newId: () => string,
   closers: Array<() => void>,
-  network: { node?: HubNode; stopHandler?: () => Promise<void> }
+  network: NetworkParts
 ): Promise<Hub> {
   mkdirSync(config.dataDir, { recursive: true });
   const erpDb = createErpDb(join(config.dataDir, "erp.db"));
@@ -175,7 +204,7 @@ async function startWithKey(
     network.node = await createNode(config.network, { identity: key });
   }
   const transport: TransportFn = network.node && config.network
-    ? createLibp2pTransport(network.node, config.network, bus)
+    ? createLibp2pTransport(network.node, config.network, bus, { peerCache: queue })
     : config.transport!;
   const ctx: DispatchContext = {
     signer: key,
@@ -208,6 +237,18 @@ async function startWithKey(
     bus.once("NodeReady", (e) => { networkMode = e.mode; });
     await startNode(network.node, bus, { peerCache: queue });
     // Whatever queued while the node was down: try it now if a peer was reached.
+    if (config.announce) {
+      network.presence = startPresence({
+        node: network.node, bus, signer: key, config: config.network, peerCache: queue,
+        intervalMs: config.announce.intervalMs ?? 600_000,
+        profile: {
+          hubId: config.announce.hubId, vertical: config.vertical, name: config.announce.name,
+          capabilities: config.announce.capabilities, status: config.announce.status ?? "active",
+          ...(config.announce.publicEndpoints ? { publicEndpoints: config.announce.publicEndpoints } : {}),
+        },
+      });
+      if (networkMode === "online") void network.presence.run();
+    }
     if (networkMode === "online") void drainNow(ctx).catch((error) => bus.emit("BusError", { event: "startup-drain", error }));
   }
 
@@ -226,6 +267,7 @@ async function startWithKey(
     },
     node: network.node ?? null,
     networkMode,
+    presence: network.presence ?? null,
     drainNow: () => drainNow(ctx),
     stop: () => {
       if (stopped) return Promise.resolve();

@@ -105,7 +105,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 
 ## Work outside the wave list
 
-REQ-P2P-013 reconnect watcher and in-order queue drain (node.ts, outboundQueue.ts; transport injected) · B2B send and receive over libp2p streams with acknowledgements (`network/b2bTransport.ts`) · `startHub` creates the Hub's libp2p node (Hub key is the node identity), handler and transport from a `network` config (`hub-node`; the Hub does not yet announce itself on the DHT or fill the peer cache) · CI (typecheck, migration drift, coverage, gitleaks, audit) · `@sapps/hub-node` `startHub` · keystore-backed custody signing · SQLite replay guard · addressee check · hub-tenancy migrations · zod 4 / vitest 4 / vite 8 upgrade.
+REQ-P2P-013 reconnect watcher and in-order queue drain (node.ts, outboundQueue.ts; transport injected) · B2B send and receive over libp2p streams with acknowledgements (`network/b2bTransport.ts`) · `startHub` creates the Hub's libp2p node (Hub key is the node identity), handler and transport from a `network` config (`hub-node`) · Hub presence: signed DHT announcement (on connect, on reconnect, every interval) and peer cache filled from verified records of connected Hubs (`network/presence.ts`, `HubConfig.announce`) · CI (typecheck, migration drift, coverage, gitleaks, audit) · `@sapps/hub-node` `startHub` · keystore-backed custody signing · SQLite replay guard · addressee check · hub-tenancy migrations · zod 4 / vitest 4 / vite 8 upgrade.
 
 ## Critical path
 

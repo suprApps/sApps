@@ -15,13 +15,16 @@
  *
  * Framing, both directions: 4 bytes (big-endian) length, then that many bytes of UTF-8 JSON.
  */
+import type Database from "better-sqlite3";
 import type { Connection, Stream } from "@libp2p/interface";
 import type { P2PCoreConfig } from "../config.js";
 import type { EventBus } from "../messaging/bus.js";
 import { receiveEnvelope, MAX_ENVELOPE_BYTES, type ReceiveContext, type TransportFn } from "../messaging/dispatch.js";
 import { requesterFromPeerId } from "../storage/blockPolicy.js";
 import { connect, SAPPS_B2B_PROTOCOL, type ConnectContext } from "./nat.js";
+import type { HubPeerRecord } from "./discovery.js";
 import type { HubNode } from "./node.js";
+import { upsertPeer } from "./peerCache.js";
 
 export type B2BAck = { status: "accepted" } | { status: "rejected"; reason: string };
 
@@ -84,6 +87,8 @@ async function writeFrame(stream: Stream, text: string): Promise<void> {
 export type TransportOptions = {
   /** How long to wait for the receiver's answer after the message is written. */
   ackTimeoutMs?: number;
+  /** Remember the peers whose records the transport finds, so island mode can dial them later. */
+  peerCache?: Database.Database;
   /** For tests: replace the connection chain. */
   connectContext?: Omit<ConnectContext, "bus">;
 };
@@ -93,7 +98,11 @@ export function createLibp2pTransport(node: HubNode, config: P2PCoreConfig, bus:
   const ackTimeoutMs = options.ackTimeoutMs ?? 10_000;
 
   return async (toHubDID, envelopeJson) => {
-    const link = await connect(node, toHubDID, config, { bus, ...options.connectContext });
+    const link = await connect(node, toHubDID, config, {
+      bus,
+      ...(options.peerCache ? { onRecord: (r: HubPeerRecord) => upsertPeer(options.peerCache!, r, { ttlHours: config.peerCacheTTLHours }) } : {}),
+      ...options.connectContext,
+    });
     if (!link) throw new B2BDeliveryError("peer unreachable");
 
     const { stream } = link;

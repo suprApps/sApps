@@ -22,7 +22,7 @@ import type { Connection, Stream } from "@libp2p/interface";
 import type { P2PCoreConfig } from "../config.js";
 import { didToPublicKey } from "../identity/did.js";
 import type { EventBus } from "../messaging/bus.js";
-import { findPeer } from "./discovery.js";
+import { findPeer, type HubPeerRecord } from "./discovery.js";
 import type { HubNode } from "./node.js";
 
 /** Protocol name for hub-to-hub B2B streams. */
@@ -52,6 +52,8 @@ export type ConnectContext = {
   /** Find the peer's endpoints. Default: a DHT lookup (see discovery.ts), then the node's peer store. */
   resolve?: Resolver;
   protocol?: string;
+  /** Called with every verified record the default resolver finds, so the caller can remember the peer. */
+  onRecord?: (record: HubPeerRecord) => void;
 };
 
 /** The libp2p id a hub's did:key maps to. The node and the DID share one Ed25519 key. */
@@ -90,12 +92,13 @@ export function defaultDialers(node: HubNode, config: P2PCoreConfig): NatDialers
   };
 }
 
-function defaultResolver(node: HubNode, config: P2PCoreConfig): Resolver {
+function defaultResolver(node: HubNode, config: P2PCoreConfig, onRecord?: (record: HubPeerRecord) => void): Resolver {
   return async (did, peerId) => {
     const found = new Set<string>();
     try {
       const record = await findPeer(node, did, { timeoutMs: config.dhtQueryTimeoutMs });
       record?.publicEndpoints.forEach((a) => found.add(a));
+      if (record) onRecord?.(record);
     } catch {
       /* the DHT may be unreachable: fall back to what the node already knows */
     }
@@ -145,7 +148,7 @@ export async function connect(node: HubNode, peerDID: string, config: P2PCoreCon
 
   let endpoints: string[] = [];
   try {
-    endpoints = await (ctx.resolve ?? defaultResolver(node, config))(peerDID, peerId);
+    endpoints = await (ctx.resolve ?? defaultResolver(node, config, ctx.onRecord))(peerDID, peerId);
   } catch {
     /* no endpoints known: the relay step needs only the peer id */
   }
