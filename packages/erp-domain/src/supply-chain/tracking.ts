@@ -1,5 +1,5 @@
 /**
- * Supply-chain tracking logic — TASK-ERP-051.
+ * Supply-chain tracking logic â€” TASK-ERP-051.
  *
  * Every shipment has a custody log numbered 1, 2, 3 ... with no gaps. Events
  * arrive from other Hubs in any order:
@@ -31,7 +31,7 @@ import {
   type CustodyChain, type ShipmentEvent, type ShipmentEventKind,
 } from "./schemas.js";
 
-// ── Errors ────────────────────────────────────────────────────────────────────
+// â”€â”€ Errors â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export class InvalidCustodyEvent extends Error {
   constructor(public readonly reasons: string[]) {
@@ -70,7 +70,7 @@ export class ShipmentStateError extends Error {
   }
 }
 
-// ── Limits, hooks, crypto ────────────────────────────────────────────────────
+// â”€â”€ Limits, hooks, crypto â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const DEFAULT_LIMITS = {
   maxGap: 1_000,
@@ -91,7 +91,7 @@ export type CustodySigner = (message: string) => string;
 /** True when `signature` is `did`'s signature over `message`. Must not throw. */
 export type CustodyVerifier = (did: string, message: string, signature: string) => boolean;
 
-// ── Rows <-> events ──────────────────────────────────────────────────────────
+// â”€â”€ Rows <-> events â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 type EventRow = typeof shipmentEvents.$inferSelect;
 type PendingRow = typeof pendingCustodyEvents.$inferSelect;
@@ -136,7 +136,7 @@ function authorisedReporters(chain: readonly ShipmentEvent[]): Set<string> {
 const partiesOf = (events: readonly ShipmentEvent[]): Set<string> =>
   new Set(events.flatMap((e) => [e.fromHub, e.toHub]));
 
-// ── B2B messages ─────────────────────────────────────────────────────────────
+// â”€â”€ B2B messages â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 type MessageCtx = { fromHubDid: string; toHubDid: string; vertical: B2BTransaction["vertical"]; now: Date };
 
@@ -166,7 +166,7 @@ export function buildShipmentHistoryMessage(
   return { ...base(ctx, ctx.transactionId), payload: { kind: "ShipmentHistory", shipmentId, events: [...events] } };
 }
 
-// ── Local events: dispatchShipment, reportShipmentEvent ──────────────────────
+// â”€â”€ Local events: dispatchShipment, reportShipmentEvent â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export type LocalDeps = {
   bus: B2BCommandBus;
@@ -247,7 +247,7 @@ export function reportShipmentEvent(
   return recordLocal(db, shipmentId, kind, params, deps);
 }
 
-// ── receiveShipmentEvent ─────────────────────────────────────────────────────
+// â”€â”€ receiveShipmentEvent â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export type ReceiveResult = {
   outcome: "appended" | "queued" | "duplicate";
@@ -411,7 +411,7 @@ function resolvePending(tx: Conn, shipmentId: string, chain: ShipmentEvent[], no
   return { resolved, rejected };
 }
 
-// ── queryCustodyChain ────────────────────────────────────────────────────────
+// â”€â”€ queryCustodyChain â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /**
  * The full chain of custody, for a Hub that is party to it. Queued (not yet
@@ -430,12 +430,26 @@ export function pendingCustodyCount(db: ErpDb, shipmentId: string): number {
   return db.select({ n: count() }).from(pendingCustodyEvents).where(eq(pendingCustodyEvents.shipmentId, shipmentId)).get()!.n;
 }
 
+/**
+ * What happened to a shipment and when, and nothing else: no Hub DIDs, locations, key
+ * references or signatures. Safe to hand to a customer-facing view. It does NOT check who is
+ * asking; the caller must already have established that the shipment belongs to them.
+ */
+export function custodyStatusTimeline(
+  db: Conn,
+  shipmentId: string
+): Array<{ eventKind: ShipmentEventKind; occurredAt: string }> {
+  return db.select({ eventKind: shipmentEvents.eventKind, occurredAt: shipmentEvents.occurredAt })
+    .from(shipmentEvents).where(eq(shipmentEvents.shipmentId, shipmentId))
+    .orderBy(asc(shipmentEvents.sequenceNumber)).all() as Array<{ eventKind: ShipmentEventKind; occurredAt: string }>;
+}
+
 export function latestSequence(db: ErpDb, shipmentId: string): number {
   return db.select({ m: max(shipmentEvents.sequenceNumber) }).from(shipmentEvents)
     .where(eq(shipmentEvents.shipmentId, shipmentId)).get()?.m ?? 0;
 }
 
-// ── Router handler ───────────────────────────────────────────────────────────
+// â”€â”€ Router handler â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /** Handler for module `SupplyChain`, for startB2BRouter. */
 export function createSupplyChainHandler(db: ErpDb, ctx: Omit<ReceiveCtx, "now"> & { now?: () => Date }): B2BModuleHandler {

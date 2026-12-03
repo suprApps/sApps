@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Order-to-Cash workflow service — TASK-ERP-041.
  * Persistence around the pure rules in rules.ts. Each operation is atomic: stock,
  * reservations, records and order status commit together or not at all.
@@ -15,7 +15,7 @@ import {
 import { applyInventoryTransactionsInTx, type Tx } from "../plan-to-inventory/service.js";
 import { InsufficientInventory, type Shortage } from "../plan-to-inventory/rules.js";
 import { MissingInventoryItem } from "../procure-to-pay/rules.js";
-import { dispatchShipment, type LocalDeps } from "../supply-chain/tracking.js";
+import { custodyStatusTimeline, dispatchShipment, type LocalDeps } from "../supply-chain/tracking.js";
 import {
   buildDispatchRecord, deriveInvoice, applyAmendment, dispatchToIssues, isFullyDispatched,
   OrderStateError, SERVICE_VERTICALS,
@@ -27,8 +27,10 @@ import {
 } from "./schemas.js";
 
 import {
-  OrderNotVisible, RequesterSchema, summariseSalesOrderForCustomer, viewSalesOrderAsCustomer,
-  type OrderRequester, type PublicOrderSummary, type PublicSalesOrderView,
+  InvoiceNotVisible, OrderNotVisible, RequesterSchema, summariseSalesOrderForCustomer, viewInvoiceAsCustomer,
+  viewSalesOrderAsCustomer, viewShipmentStatusAsCustomer,
+  type DispatchFacts, type OrderRequester, type PublicInvoiceView, type PublicOrderSummary, type PublicSalesOrderView,
+  type PublicShipmentStatusView,
 } from "./publicView.js";
 
 type Conn = ErpDb | Tx;
@@ -389,4 +391,62 @@ export function listOrdersForCustomer(db: Conn, requester: OrderRequester, limit
     .limit(take).all();
 
   return rows.map((r) => summariseSalesOrderForCustomer(loadSalesOrder(db, r.id), requester));
+}
+
+/**
+ * One invoice on a customer's own order. Missing, someone else's, and void all throw the same
+ * InvoiceNotVisible.
+ */
+export function getInvoiceForCustomer(db: Conn, invoiceId: string, requester: OrderRequester): PublicInvoiceView {
+  try {
+    const invoice = loadInvoice(db, invoiceId);
+    return viewInvoiceAsCustomer(invoice, loadSalesOrder(db, invoice.orderId), requester);
+  } catch (error) {
+    if (error instanceof InvoiceNotFound || error instanceof OrderNotFound || error instanceof OrderNotVisible) {
+      throw new InvoiceNotVisible();
+    }
+    throw error;
+  }
+}
+
+/** The customer's invoices for one of their orders, oldest first, without void ones. */
+export function listInvoicesForCustomer(db: Conn, orderId: string, requester: OrderRequester): PublicInvoiceView[] {
+  let order: AnySalesOrder;
+  try {
+    order = loadSalesOrder(db, orderId);
+  } catch (error) {
+    if (error instanceof OrderNotFound) throw new OrderNotVisible();
+    throw error;
+  }
+  viewSalesOrderAsCustomer(order, requester); // throws OrderNotVisible for non-owner or draft
+  const rows = db.select({ id: customerInvoices.id }).from(customerInvoices)
+    .where(and(eq(customerInvoices.orderId, orderId), ne(customerInvoices.status, "void")))
+    .orderBy(asc(customerInvoices.issuedAt), asc(customerInvoices.invoiceNumber)).all();
+  return rows.map((r) => viewInvoiceAsCustomer(loadInvoice(db, r.id), order, requester));
+}
+
+/** Where the delivery of a customer's own order stands. */
+export function getShipmentStatusForCustomer(db: Conn, orderId: string, requester: OrderRequester): PublicShipmentStatusView {
+  let order: AnySalesOrder;
+  try {
+    order = loadSalesOrder(db, orderId);
+  } catch (error) {
+    if (error instanceof OrderNotFound) throw new OrderNotVisible();
+    throw error;
+  }
+  viewSalesOrderAsCustomer(order, requester); // ownership and draft check before reading dispatches
+
+  const records = db.select().from(dispatchRecords).where(eq(dispatchRecords.orderId, orderId)).all();
+  const dispatches: DispatchFacts[] = records.map((r) => ({
+    id: r.id,
+    dispatchedAt: r.dispatchedAt,
+    ...(r.shipmentId ? { shipmentId: r.shipmentId } : {}),
+    lines: db.select({ orderLineId: dispatchLines.orderLineId, quantity: dispatchLines.quantity })
+      .from(dispatchLines).where(eq(dispatchLines.dispatchId, r.id)).all(),
+  }));
+  const timelines: Record<string, Array<{ eventKind: string; occurredAt: string }>> = {};
+  for (const d of dispatches) {
+    if (d.shipmentId !== undefined) timelines[d.shipmentId] = custodyStatusTimeline(db, d.shipmentId);
+  }
+  return viewShipmentStatusAsCustomer(order, dispatches, timelines, requester);
 }
