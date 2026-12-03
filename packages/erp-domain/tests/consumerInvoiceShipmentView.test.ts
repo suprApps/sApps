@@ -26,7 +26,7 @@ const ALICE = { customerRef: "cust-alice" };
 const BOB = { customerRef: "cust-bob" };
 const SELLER = makeIdentity();
 const CUSTOMER = makeIdentity();
-const ACTOR = "did:key:z6MkInternalActor";
+const ACTOR = "did:key:z6MkActor";
 const L1 = randomUUID();
 const L2 = randomUUID();
 
@@ -101,7 +101,7 @@ describe("invoice view", () => {
     const view = getInvoiceForCustomer(db, inv.id, ALICE);
     expect(view.lines[0]).toMatchObject({ unitPrice: 2_000, amount: 20_000 });
     expect(view.total).toBe(21_500);
-    expect(JSON.stringify(view)).not.toMatch(/goodwill|complained|z6MkInternalActor|2500/);
+    expect(JSON.stringify(view)).not.toMatch(/goodwill|complained|z6MkActor|2500/);
     expect(leaks(view)).toEqual([]);
   });
 
@@ -314,7 +314,7 @@ describe("fuzz: only allowed names come out", () => {
       const ds = Array.from({ length: k }, (_, i) => ({ ...extra, id: randomUUID(), dispatchedAt: `2026-12-01T0${i}:00:00.000Z`, dispatchedBy: ACTOR, shipmentId: `s${i}`, lines: [{ orderLineId: L2, quantity: 1, lotId: "lot-9" }] }));
       const tl = Object.fromEntries(ds.map((d) => [d.shipmentId, [{ eventKind: "in_transit", occurredAt: NOW.toISOString(), location: "secret", toHub: "did:x" }]]));
       const v = viewShipmentStatusAsCustomer(order, ds as DispatchFacts[], tl, ALICE);
-      return leaks(v).length === 0 && !JSON.stringify(v).match(/secret|did:x|lot-9|InternalActor/);
+      return leaks(v).length === 0 && !JSON.stringify(v).match(/secret|did:x|lot-9|Actor/);
     }), { numRuns: 200 });
   });
 });
