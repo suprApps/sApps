@@ -33,6 +33,7 @@ import type { ReplayGuard } from './replayGuard.js';
 import {
   enqueue,
   drain,
+  pendingCount,
   type EnqueueOptions,
   type DrainOptions,
 } from './outboundQueue.js';
@@ -260,16 +261,43 @@ export function receive(rawMessage: unknown, ctx: ReceiveContext): B2BTransactio
  * Returns a cleanup function that removes the listener.
  */
 export function startDrainLoop(ctx: DispatchContext): () => void {
-  const handler = async () => {
+  // One pass at a time. A second PeerReconnected during a pass asks for one more pass afterwards;
+  // two passes at once would read the same rows and deliver a message twice.
+  let running = false;
+  let again = false;
+
+  const pass = async () => {
+    // A reconnect means the peer is up: messages waiting out a retry delay are tried now.
     const result = await drain(ctx.db, async (_payload) => {
       // The queue stores the original B2BTransaction JSON.
       // Re-sign and transmit.
       const freshEnvelope = signPayloadWith(ctx.signer, _payload);
       await ctx.transport(_payload.toHub, JSON.stringify(freshEnvelope));
-    }, ctx.drainOptions);
+    }, { ...ctx.drainOptions, ignoreBackoff: true });
 
     if (result.delivered > 0 || result.dead > 0) {
       ctx.bus.emit('QueueDrainComplete', result);
+    }
+    if (pendingCount(ctx.db) === 0 && result.delivered > 0) {
+      ctx.bus.emit('OutboundQueueDrained', { count: result.delivered });
+    }
+  };
+
+  const handler = async () => {
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    try {
+      do {
+        again = false;
+        await pass();
+      } while (again);
+    } catch (error) {
+      ctx.bus.emit('BusError', { event: 'PeerReconnected', error });
+    } finally {
+      running = false;
     }
   };
 

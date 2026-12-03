@@ -18,7 +18,7 @@ import { kadDHT, passthroughMapper } from "@libp2p/kad-dht";
 import { bootstrap } from "@libp2p/bootstrap";
 import { publicKeyFromRaw } from "@libp2p/crypto/keys";
 import { generateKeyPair } from "@libp2p/crypto/keys";
-import type { Ed25519PrivateKey, PrivateKey } from "@libp2p/interface";
+import type { Ed25519PrivateKey, PeerId, PrivateKey } from "@libp2p/interface";
 import { parseP2PConfig, type P2PCoreConfig } from "../config.js";
 import type { Signer } from "../identity/did.js";
 import type { EventBus } from "../messaging/bus.js";
@@ -140,10 +140,81 @@ export async function startNode(node: HubNode, bus: EventBus, opts: StartOptions
     }
   }
   bus.emit("NodeReady", { mode: online ? "online" : "island" });
+  if (cfg) watchers.set(node, watchReconnect(node, bus, cfg, opts, online));
+}
+
+/** Stops each node's reconnect watcher. */
+const watchers = new WeakMap<object, () => void>();
+
+const peerIdOfAddr = (addr: string): string | null => {
+  try {
+    return multiaddr(addr).getComponents().find((c) => c.name === "p2p")?.value ?? null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * REQ-P2P-011 / 013: tell the rest of the Hub when the network comes and goes.
+ *
+ * "Known peers" are the configured bootstrap peers plus the peer cache. The node is online while it is
+ * connected to at least one of them, and in island mode otherwise.
+ *  - Connect to a known peer while in island mode: emit `PeerReconnected` (the drain loop then sends
+ *    the queued messages, oldest first). Not emitted at startup, and not when already online.
+ *  - Lose the last known peer: emit `PeerDisconnected` and go back to island mode.
+ *  - While in island mode, dial the known peers again every `reconnectIntervalMs`.
+ * It never blocks or throws into local Hub work.
+ */
+function watchReconnect(node: HubNode, bus: EventBus, cfg: P2PCoreConfig, opts: StartOptions, startedOnline: boolean): () => void {
+  let online = startedOnline;
+  let dialing = false;
+
+  const knownAddrs = (): string[] => {
+    const cached = opts.peerCache ? getRecent(opts.peerCache, cfg.peerCacheTTLHours, Date.now()).map((e) => e.multiaddr) : [];
+    return [...new Set([...cfg.bootstrapPeers, ...cached])];
+  };
+  const knownIds = () => new Set(knownAddrs().map(peerIdOfAddr).filter((id): id is string => id !== null));
+  const connectedToKnown = () => {
+    const ids = knownIds();
+    return node.getConnections().some((c) => ids.has(c.remotePeer.toString()));
+  };
+
+  const onConnect = (event: CustomEvent<PeerId>) => {
+    const id = event.detail.toString();
+    if (online || !knownIds().has(id)) return;
+    online = true;
+    bus.emit("PeerReconnected", { peerId: id });
+  };
+  const onDisconnect = (event: CustomEvent<PeerId>) => {
+    const id = event.detail.toString();
+    if (!knownIds().has(id)) return;
+    bus.emit("PeerDisconnected", { peerId: id });
+    if (online && !connectedToKnown()) online = false;
+  };
+  node.addEventListener("peer:connect", onConnect);
+  node.addEventListener("peer:disconnect", onDisconnect);
+
+  const timer = setInterval(() => {
+    if (online || dialing || (node.status as string) !== "started") return;
+    dialing = true;
+    // Each address is dialed on its own: one dead address must not hide a live one.
+    Promise.allSettled(knownAddrs().map((a) => dialAny(node, [a], cfg.bootstrapTimeoutMs))).finally(() => {
+      dialing = false;
+    });
+  }, cfg.reconnectIntervalMs);
+  timer.unref();
+
+  return () => {
+    clearInterval(timer);
+    node.removeEventListener("peer:connect", onConnect);
+    node.removeEventListener("peer:disconnect", onDisconnect);
+  };
 }
 
 /** Close every connection and stream, then stop. Calling it on a stopped node does nothing. */
 export async function stopNode(node: HubNode): Promise<void> {
+  watchers.get(node)?.();
+  watchers.delete(node);
   if (node.status === "stopped") return;
   await node.stop();
 }

@@ -22,6 +22,8 @@ export const P2PCoreConfigSchema = z.strictObject({
   dhtMode: z.enum(["client", "server"]),
   /** How long startNode waits for a bootstrap peer (then for each cached peer) before giving up on it. */
   bootstrapTimeoutMs: z.number().int().positive(),
+  /** While in island mode, how often to try the bootstrap and cached peers again. */
+  reconnectIntervalMs: z.number().int().positive(),
   /** How long a DHT announce or lookup may take. */
   dhtQueryTimeoutMs: z.number().int().positive(),
   /** How long each step of the connect fallback chain (direct/STUN, then TURN, then Seednode relay) may take. */

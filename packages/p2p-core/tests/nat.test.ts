@@ -20,6 +20,7 @@ const config = (over: Partial<P2PCoreConfig> = {}): P2PCoreConfig => ({
   dhtMode: "server",
   natTimeouts: { stunMs: 60, turnMs: 80, seednodeMs: 100 },
   bootstrapTimeoutMs: 400,
+  reconnectIntervalMs: 200,
   dhtQueryTimeoutMs: 1_000,
   peerCacheTTLHours: 72,
   outboundRetry: { initialDelayMs: 5_000, maxDelayMs: 3_600_000, maxAttempts: 48 },

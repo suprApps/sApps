@@ -105,7 +105,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 
 ## Work outside the wave list
 
-CI (typecheck, migration drift, coverage, gitleaks, audit) · `@sapps/hub-node` `startHub` · keystore-backed custody signing · SQLite replay guard · addressee check · hub-tenancy migrations · zod 4 / vitest 4 / vite 8 upgrade.
+REQ-P2P-013 reconnect watcher and in-order queue drain (node.ts, outboundQueue.ts; transport still injected, not yet libp2p streams) · CI (typecheck, migration drift, coverage, gitleaks, audit) · `@sapps/hub-node` `startHub` · keystore-backed custody signing · SQLite replay guard · addressee check · hub-tenancy migrations · zod 4 / vitest 4 / vite 8 upgrade.
 
 ## Critical path
 

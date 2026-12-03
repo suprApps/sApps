@@ -67,6 +67,11 @@ export type DrainOptions = {
    * Defaults to 50.
    */
   batchSize?: number;
+  /**
+   * Try messages that are still waiting out a retry delay. Set after a peer reconnects: the delay was
+   * for a peer that was down, and it is up now. Default false.
+   */
+  ignoreBackoff?: boolean;
 };
 
 export type DrainResult = {
@@ -164,24 +169,34 @@ export async function drain(
   deliveryFn: DeliveryFn,
   options: DrainOptions = {}
 ): Promise<DrainResult> {
-  const { batchSize = 50 } = options;
+  const { batchSize = 50, ignoreBackoff = false } = options;
   const now = Date.now();
 
-  const fetchStmt = db.prepare<[number, number], QueueRow>(`
+  // Oldest first (FIFO). Every pending row is read, not only the due ones, so that an older message
+  // still waiting out its backoff holds back newer messages to the same Hub: they never overtake it.
+  const rows = db.prepare<[number], QueueRow>(`
     SELECT * FROM outbound_b2b_queue
     WHERE  status = 'pending'
-      AND  nextRetryAt <= ?
-    ORDER BY nextRetryAt ASC
+    ORDER BY createdAt ASC, id ASC
     LIMIT ?
-  `);
-
-  const rows = fetchStmt.all(now, batchSize);
+  `).all(Math.max(batchSize, 1) * 20);
 
   let delivered = 0;
   let retried = 0;
   let dead = 0;
+  let attempted = 0;
+  // A Hub whose earlier message failed or is not due yet gets nothing newer in this pass.
+  const blocked = new Set<string>();
 
   for (const row of rows) {
+    if (attempted >= batchSize) break;
+    if (blocked.has(row.targetHubDID)) continue;
+    if (!ignoreBackoff && row.nextRetryAt > now) {
+      blocked.add(row.targetHubDID);
+      continue;
+    }
+    attempted++;
+
     let parsedMessage: B2BTransaction;
     try {
       parsedMessage = JSON.parse(row.message) as B2BTransaction;
@@ -197,6 +212,7 @@ export async function drain(
       markDelivered(db, row.id);
       delivered++;
     } catch {
+      blocked.add(row.targetHubDID);
       const nextAttempt = row.attempt + 1;
       if (nextAttempt >= row.maxAttempts) {
         markDead(db, row.id);
