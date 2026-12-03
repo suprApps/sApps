@@ -197,15 +197,84 @@ describe("what the receiver refuses", () => {
     expect(b.received).toEqual([]);
   });
 
-  it("the same message twice: the second is refused as a replay, and the sender sees a delivery error", async () => {
+  it("the same message twice: the receiver answers duplicate, applies it once, and the sender counts it delivered", async () => {
     const a = await makeHub();
     const b = await makeHub();
     await listen(b);
     const transport = createLibp2pTransport(a.node, a.cfg, a.bus, { ackTimeoutMs: 2_000, connectContext: { resolve: async () => addrsOf(b) } });
     const envelope = envelopeFor(a.signer, tx(a, b.did));
     await transport(b.did, envelope);
-    await expect(transport(b.did, envelope)).rejects.toThrow(/replayed/);
+    await expect(transport(b.did, envelope)).resolves.toBeUndefined();
     expect(b.received).toHaveLength(1);
+    expect(await raw(a, b, [encodeFrame(envelope)])).toEqual({ status: "duplicate" });
+    expect(b.received).toHaveLength(1);
+  });
+
+  it("re-signed copy of a delivered message (what the drain loop sends) is a duplicate, not a failure", async () => {
+    const a = await makeHub();
+    const b = await makeHub();
+    await listen(b);
+    const message = tx(a, b.did);
+    // The drain loop signs each attempt again: new nonce, new envelope, same transaction id.
+    expect(await raw(a, b, [encodeFrame(envelopeFor(a.signer, message))])).toEqual({ status: "accepted" });
+    expect(await raw(a, b, [encodeFrame(envelopeFor(a.signer, message))])).toEqual({ status: "duplicate" });
+    expect(b.received).toHaveLength(1);
+  });
+
+  it("an answer lost after delivery: the queued retry is marked delivered, not retried until it dies", async () => {
+    const a = await makeHub();
+    const b = await makeHub();
+    await listen(b);
+    const message = tx(a, b.did, 5);
+    // First attempt reaches B, but A never hears back (as if the answer were lost): it stays queued.
+    expect(await raw(a, b, [encodeFrame(envelopeFor(a.signer, message))])).toEqual({ status: "accepted" });
+    const ctx = sender(a, b);
+    const { enqueue } = await import("../src/messaging/outboundQueue.js");
+    enqueue(a.db, b.did, message);
+    expect(pendingCount(a.db)).toBe(1);
+
+    const { drainNow } = await import("../src/messaging/dispatch.js");
+    const result = await drainNow(ctx);
+    expect(result).toEqual({ delivered: 1, retried: 0, dead: 0 });
+    expect(pendingCount(a.db)).toBe(0);
+    expect(b.received).toHaveLength(1); // applied once only
+  });
+
+  it("a duplicate only counts for the real sender: someone else's copy is still refused", async () => {
+    const a = await makeHub();
+    const mallory = await makeHub();
+    const b = await makeHub();
+    await listen(b);
+    const envelope = envelopeFor(a.signer, tx(a, b.did));
+    expect(await raw(a, b, [encodeFrame(envelope)])).toEqual({ status: "accepted" });
+    expect(await raw(mallory, b, [encodeFrame(envelope)])).toEqual({ status: "rejected", reason: "stream peer is not the sending Hub" });
+  });
+
+  it("a forged copy of a delivered message is rejected, not called a duplicate", async () => {
+    const a = await makeHub();
+    const b = await makeHub();
+    await listen(b);
+    const message = tx(a, b.did);
+    expect(await raw(a, b, [encodeFrame(envelopeFor(a.signer, message))])).toEqual({ status: "accepted" });
+    const forged = JSON.parse(envelopeFor(a.signer, message));
+    forged.signature = "0".repeat(forged.signature.length);
+    expect((await raw(a, b, [encodeFrame(JSON.stringify(forged))]))?.status).toBe("rejected");
+    // A changed body under the same transaction id is also rejected, not waved through as a duplicate.
+    const changed = JSON.parse(envelopeFor(a.signer, message));
+    const body = JSON.parse(changed.payload);
+    body.payload = { n: 999 };
+    changed.payload = JSON.stringify(body);
+    expect((await raw(a, b, [encodeFrame(JSON.stringify(changed))]))?.status).toBe("rejected");
+    expect(b.received).toHaveLength(1);
+  });
+
+  it("a message too old for the replay window is rejected, not called a duplicate", async () => {
+    const a = await makeHub();
+    const b = await makeHub();
+    await listen(b);
+    const old = tx(a, b.did);
+    old.timestamp = new Date(Date.now() - 30 * 24 * 3_600_000).toISOString();
+    expect(await raw(a, b, [encodeFrame(envelopeFor(a.signer, old))])).toMatchObject({ status: "rejected", reason: expect.stringMatching(/older than the replay window/) });
   });
 
   it("an oversized frame: the stream is dropped before the body is read, and the receiver keeps working", async () => {
