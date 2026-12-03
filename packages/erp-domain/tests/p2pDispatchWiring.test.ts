@@ -58,7 +58,7 @@ describe("PO dispatch reaches the P2P transport", () => {
     initOutboundQueue(queue);
     startSendSubscriber({
       signer: keyPairSigner(farmKey), db: queue, bus: farmBus,
-      transport: async (_to, wire) => { receiveEnvelope(wire, { bus: supplierBus }); },
+      transport: async (_to, wire) => { receiveEnvelope(wire, { bus: supplierBus, hubDid: supplier }); },
     });
 
     const farmDb = createErpDb(":memory:");

@@ -38,7 +38,7 @@ function makeHub(vertical: "Farm" | "Manufacturer" | "Reseller") {
     transport: async (to, wire) => {
       const peer = network.get(to);
       if (!peer) throw new Error("peer unreachable");
-      receiveEnvelope(wire, { bus: peer.bus });
+      receiveEnvelope(wire, { bus: peer.bus, hubDid: peer.did });
     },
   });
   const noop = vi.fn();

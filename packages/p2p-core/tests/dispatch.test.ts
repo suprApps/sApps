@@ -45,9 +45,11 @@ function createTestDB(): Database.Database {
   return db;
 }
 
+const RECEIVER_DID = 'did:key:z6MkqRYqQiSgvZQdnBytw86Qbs2ZWUkGv22od935YF4s8M7V';
+
 function buildValidTx(overrides: Partial<B2BTransaction> = {}): B2BTransaction {
   const fromDID = 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH';
-  const toDID   = 'did:key:z6MkqRYqQiSgvZQdnBytw86Qbs2ZWUkGv22od935YF4s8M7V';
+  const toDID   = RECEIVER_DID;
   return {
     '@context': 'https://sApps.io/vocab/v1',
     type: 'B2BTransaction',
@@ -74,6 +76,7 @@ function buildCtx(overrides: Partial<DispatchContext> = {}): DispatchContext & {
   return {
     signer: keyPairSigner(kp),
     publicKey: kp.publicKey, // test convenience, not part of DispatchContext
+    hubDid: RECEIVER_DID, // who receive() thinks it is; buildValidTx addresses messages to this DID
     db,
     bus,
     transport,

@@ -458,7 +458,7 @@ describe("end to end over the wire", () => {
   const deliver = async (from: Hub, to: Hub) => {
     const mine = from.outbox.filter((m) => m.to === to.did);
     from.outbox.splice(0, from.outbox.length, ...from.outbox.filter((m) => m.to !== to.did));
-    for (const m of mine) receiveEnvelope(m.wire, { bus: to.bus });
+    for (const m of mine) receiveEnvelope(m.wire, { bus: to.bus, hubDid: to.did });
     await tick();
   };
 
@@ -472,7 +472,7 @@ describe("end to end over the wire", () => {
     await tick();
     expect(f.outbox).toHaveLength(3);
 
-    for (const msg of [...f.outbox].reverse()) receiveEnvelope(msg.wire, { bus: m.bus });
+    for (const msg of [...f.outbox].reverse()) receiveEnvelope(msg.wire, { bus: m.bus, hubDid: m.did });
     await tick();
 
     expect(m.errors).toEqual([]);

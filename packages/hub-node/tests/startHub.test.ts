@@ -180,6 +180,30 @@ describe("two Hubs with real keys", () => {
   });
 });
 
+describe("addressee check", () => {
+  it("a message misrouted to the wrong Hub is refused and changes nothing there", async () => {
+    const net = makeNetwork();
+    const farm = await boot(net, dirs(), { hubId: "farm" });
+    const maker = await boot(net, dirs(), { hubId: "maker", vertical: "Manufacturer" });
+    const stranger = await boot(net, dirs(), { hubId: "stranger", vertical: "Reseller" });
+    const shipment = randomUUID();
+
+    dispatchShipment(farm.erpDb, shipment, { toHub: maker.did }, farm.custody);
+    await tick();
+    const wire = net.wires.find((w) => w.to === maker.did)!.wire;
+
+    // The network delivers it to the wrong Hub (or a relay forwards it there).
+    let error: unknown;
+    try { stranger.receive(wire); } catch (e) { error = e; }
+    expect(error).toBeInstanceOf(DispatchReceiveError);
+    expect(String(error)).toMatch(/not addressed to this Hub/);
+    expect(() => queryCustodyChain(stranger.erpDb, shipment, stranger.did)).toThrow(); // stored nothing
+
+    // The real recipient is unaffected and has the event once.
+    expect(queryCustodyChain(maker.erpDb, shipment, maker.did).events).toHaveLength(1);
+  });
+});
+
 describe("replay protection survives a restart", () => {
   it("a message the maker already accepted is rejected after the maker restarts", async () => {
     const net = makeNetwork();

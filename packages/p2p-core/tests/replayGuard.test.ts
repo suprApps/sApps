@@ -127,7 +127,7 @@ const rctx = (replayGuard: ReplayGuard = new MemoryReplayGuard()) => {
   const bus = createEventBus();
   const got: string[] = [];
   bus.on('B2BMessageReceived', (e) => got.push(e.transactionId));
-  return { bus, replayGuard, got };
+  return { bus, hubDid: RECEIVER, replayGuard, got };
 };
 
 describe('receive() with a replay guard', () => {
@@ -212,7 +212,7 @@ describe('receive() with a replay guard', () => {
   it('without a guard, receive behaves as before (no replay check)', () => {
     const bus = createEventBus();
     const m = tx();
-    receive(arrival(m), { bus });
-    expect(() => receive(arrival(m), { bus })).not.toThrow();
+    receive(arrival(m), { bus, hubDid: RECEIVER });
+    expect(() => receive(arrival(m), { bus, hubDid: RECEIVER })).not.toThrow();
   });
 });

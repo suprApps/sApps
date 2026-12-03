@@ -60,7 +60,7 @@ describe("ERP-002 — B2B message routing", () => {
     async (module) => {
       const { bus, handlers, buildTx, signed, flush } = setup();
       const tx = buildTx(module);
-      receive(signed(tx), { bus });
+      receive(signed(tx), { bus, hubDid: TO_DID });
       await flush();
 
       for (const name of ["P2P", "O2C", "SupplyChain"] as const) {
@@ -88,7 +88,7 @@ describe("ERP-002 — B2B message routing", () => {
       nonce: "aabbccddeeff00112233445566778899",
     };
     expect(() =>
-      receive({ ...tx, _envelope: JSON.stringify(badEnvelope) }, { bus })
+      receive({ ...tx, _envelope: JSON.stringify(badEnvelope) }, { bus, hubDid: TO_DID })
     ).toThrow();
     await flush();
 
@@ -100,14 +100,14 @@ describe("ERP-002 — B2B message routing", () => {
 
   it("never reaches a handler when the message is unsigned", async () => {
     const { bus, handlers, buildTx, flush } = setup();
-    expect(() => receive(buildTx("O2C"), { bus })).toThrow();
+    expect(() => receive(buildTx("O2C"), { bus, hubDid: TO_DID })).toThrow();
     await flush();
     expect(handlers.O2C).not.toHaveBeenCalled();
   });
 
   it("reports a module with no handler through onError", async () => {
     const { bus, handlers, onError, buildTx, signed, flush } = setup();
-    receive(signed(buildTx("BOM")), { bus });
+    receive(signed(buildTx("BOM")), { bus, hubDid: TO_DID });
     await flush();
 
     expect(onError).toHaveBeenCalledTimes(1);
@@ -118,8 +118,8 @@ describe("ERP-002 — B2B message routing", () => {
   it("reports a failing handler through onError and keeps routing", async () => {
     const { bus, handlers, onError, buildTx, signed, flush } = setup();
     handlers.P2P.mockRejectedValueOnce(new Error("boom"));
-    receive(signed(buildTx("P2P")), { bus });
-    receive(signed(buildTx("O2C")), { bus });
+    receive(signed(buildTx("P2P")), { bus, hubDid: TO_DID });
+    receive(signed(buildTx("O2C")), { bus, hubDid: TO_DID });
     await flush();
 
     expect(onError).toHaveBeenCalledTimes(1);

@@ -36,7 +36,7 @@ const receiver = () => {
   const bus = createEventBus();
   const got: unknown[] = [];
   bus.on('B2BMessageReceived', (e) => got.push(e));
-  return { ctx: { bus }, got };
+  return { ctx: { bus, hubDid: RECEIVER }, got };
 };
 
 describe('wire format round trip', () => {

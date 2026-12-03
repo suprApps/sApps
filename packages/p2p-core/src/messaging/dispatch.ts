@@ -82,6 +82,14 @@ export type DispatchContext = {
   drainOptions?: DrainOptions;
 };
 
+/**
+ * What receive() needs. `hubDid` is this Hub's own DID: a message whose `toHub` is anyone
+ * else is refused. It is required, so a caller cannot forget it.
+ */
+export type ReceiveContext = Pick<DispatchContext, 'bus' | 'validateOptions' | 'replayGuard'> & {
+  hubDid: string;
+};
+
 // ── Errors ────────────────────────────────────────────────────────────────────
 
 export class DispatchSendError extends Error {
@@ -164,16 +172,19 @@ export async function send(
  * Returns the validated, signed B2BTransaction on success.
  * Throws DispatchReceiveError on schema failure or invalid DID signature.
  */
-export function receive(
-  rawMessage: unknown,
-  ctx: Pick<DispatchContext, 'bus' | 'validateOptions' | 'replayGuard'>
-): B2BTransaction {
+export function receive(rawMessage: unknown, ctx: ReceiveContext): B2BTransaction {
   // 1. Schema validation
   let parsed: B2BTransaction;
   try {
     parsed = validateB2BMessage(rawMessage, ctx.validateOptions);
   } catch (err) {
     throw new DispatchReceiveError('schema validation failed', err);
+  }
+
+  // 1b. Addressee. A signed message for another Hub is genuine but not ours: it may have been
+  //     misrouted or forwarded by someone hoping we act on it. Nothing is recorded or emitted.
+  if (parsed.toHub !== ctx.hubDid) {
+    throw new DispatchReceiveError('message is not addressed to this Hub');
   }
 
   // 2. DID signature verification
@@ -329,10 +340,7 @@ export const MAX_ENVELOPE_BYTES = 1_048_576;
  * `fromHub`, and that the signed bytes are the message. Anything that fails
  * throws DispatchReceiveError and emits nothing.
  */
-export function receiveEnvelope(
-  envelopeJson: string,
-  ctx: Pick<DispatchContext, 'bus' | 'validateOptions' | 'replayGuard'>
-): B2BTransaction {
+export function receiveEnvelope(envelopeJson: string, ctx: ReceiveContext): B2BTransaction {
   if (typeof envelopeJson !== 'string') {
     throw new DispatchReceiveError('envelope must be a JSON string');
   }

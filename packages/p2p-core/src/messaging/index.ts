@@ -47,6 +47,7 @@ export {
   DispatchReceiveError,
   type TransportFn,
   type DispatchContext,
+  type ReceiveContext,
 } from './dispatch.js';
 
 export {

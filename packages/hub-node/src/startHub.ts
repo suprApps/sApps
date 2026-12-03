@@ -143,7 +143,7 @@ export async function startHub(config: HubConfig): Promise<Hub> {
     commandBus,
     custody: { bus: commandBus, myDid: did, vertical: config.vertical, sign: custodySignerFor(key), newId },
     receive: (envelopeJson) => {
-      receiveEnvelope(envelopeJson, { bus, replayGuard: ctx.replayGuard });
+      receiveEnvelope(envelopeJson, { bus, hubDid: did, replayGuard: ctx.replayGuard });
     },
     drainNow: () => drainNow(ctx),
     stop: () => {
