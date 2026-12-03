@@ -22,7 +22,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 6 | Public API, ERP scaffold, UI stores | 1 of 3 | P2P-040; UI-003 partial |
 | 7 | ERP schemas, BYO scaffold, VerticalGate | 7 of 8 | UI-010 partial |
 | 8 | ERP logic, BYO registry, UI shell | 9 of 11 | UI-002, UI-011 |
-| 9 | ERP hardening, BYO dispatch, UI views | 2 of 12 | see table |
+| 9 | ERP hardening, BYO dispatch, UI views | 3 of 12 | see table |
 | 10 | Gateway, consumer UI, hardening | 0 of 7 | all |
 | 11 | Activity log, UI hardening | 0 of 4 | all |
 | 12 | Final hardening | 0 of 2 | all |
@@ -80,7 +80,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 9 | ERP-060 projection audit | ✅ | `a484f8c`; consumer order, invoice, shipment views |
 | 9 | ERP-061 cross-hub roundtrip | 🟡 | PO round trip in `crossHubPo.test.ts`; O2C and custody round trips not in this suite |
 | 9 | BYO-011 registration lifecycle | ✅ | `registration/agentConfig.ts`: register, update, deregister, status; probe first, key kept only AES-GCM encrypted (store key derived from the Hub key). Activity log purge is a hook until BYO-050. Not wired into `startHub` yet |
-| 9 | BYO-031 dispatcher | ⬜ | |
+| 9 | BYO-031 dispatcher | ✅ | `routing/dispatcher.ts` `createToolDispatcher(domainApi)`: zod check, then the handler gets the parsed params; a thrown domain error becomes `DOMAIN_ERROR` (error name plus one cleaned line), runtime and driver errors become `InternalError`. `tools/catalogue.ts` holds the 11-tool `TOOL_MANIFEST` from the design. Real erp-domain handlers not wired yet (BYO-032) |
 | 9 | UI-012 sync badge + conflict | 🟡 | `SyncBadge.svelte` only; no conflict panel |
 | 9 | UI-013 onboarding wizard | ⬜ | |
 | 9 | UI-020 P2I views | ⬜ | |
@@ -111,4 +111,4 @@ REQ-P2P-013 reconnect watcher and in-order queue drain (node.ts, outboundQueue.t
 
 P2P-001 ✅ → P2P-002 ✅ → P2P-010 ✅ → P2P-011 ✅ / P2P-012 ✅ → P2P-033 ✅ → ERP-001 ✅ → ERP-002 ✅ → ERP-031/051 ✅ → BYO-032 ⬜ → BYO-060 ⬜
 
-The open step on the path is the BYO-Agent gateway (BYO-032), which needs BYO-010, BYO-030 and BYO-031 first.
+The open step on the path is the BYO-Agent gateway (BYO-032), Its inputs BYO-010, BYO-030 and BYO-031 are done.
