@@ -32,6 +32,10 @@ export type BusEvents = {
   DIDRotated: { hubId: string; newDID: string };
   /** All pending outbound messages have been delivered. */
   OutboundQueueDrained: { count: number };
+  /** Transport failed; message was added to the outbound queue. */
+  B2BMessageQueued: { transactionId: string; toHubDID: string; queueId: number };
+  /** A drain pass completed with at least one delivery or dead-letter. */
+  QueueDrainComplete: { delivered: number; retried: number; dead: number };
   /** A listener threw during delivery. The bus caught it and continued. */
   BusError: { event: string; error: unknown };
 };

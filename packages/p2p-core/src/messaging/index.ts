@@ -34,3 +34,14 @@ export {
   type DrainResult,
   type DeliveryFn,
 } from './outboundQueue.js';
+
+export {
+  send,
+  receive,
+  startDrainLoop,
+  drainNow,
+  DispatchSendError,
+  DispatchReceiveError,
+  type TransportFn,
+  type DispatchContext,
+} from './dispatch.js';

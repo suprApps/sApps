@@ -1,0 +1,240 @@
+/**
+ * Send / receive dispatch pipeline (P2P-033).
+ *
+ * Composes: JSON-LD validator → DID signer → transport → outbound queue fallback.
+ *
+ * send(toHubDID, payload, ctx):
+ *   1. validateB2BMessage(payload) — throw InvalidB2BMessage on bad schema
+ *   2. signPayload(payload, privateKey, publicKey) → SignedEnvelope
+ *   3. ctx.transport(toHubDID, envelope) — caller-supplied; throws on failure
+ *   4. On transport throw → enqueue(db, toHubDID, payload) with retry policy
+ *   5. On success → bus.emit('B2BMessageSent', { transactionId })
+ *
+ * receive(rawMessage, ctx):
+ *   1. validateB2BMessage(raw) — throw InvalidB2BMessage on bad schema
+ *   2. verifyEnvelope(env) — throw on invalid DID signature
+ *   3. bus.emit('B2BMessageReceived', payload)
+ *
+ * Drain loop:
+ *   Call startDrainLoop(db, ctx) once at Hub startup.
+ *   Listens for 'PeerReconnected' bus event and flushes retryable queue entries.
+ *
+ * Transport is an injected dependency — the NAT traversal layer (nat.ts, Phase 2)
+ * provides the real implementation; tests inject a stub or a failing function.
+ * This keeps dispatch fully testable today and decoupled from libp2p.
+ *
+ * TASK-P2P-033
+ */
+
+import Database from 'better-sqlite3';
+import type { B2BTransaction } from '@sapps/shared-schemas';
+import { validateB2BMessage, type ValidateOptions } from './schema.js';
+import {
+  enqueue,
+  drain,
+  type EnqueueOptions,
+  type DrainOptions,
+} from './outboundQueue.js';
+import { signPayload, verifyEnvelope } from '../identity/did.js';
+import type { EventBus } from './bus.js';
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+/**
+ * Caller-supplied transport function.
+ * Receives the target Hub DID and the SignedEnvelope JSON string.
+ * Throws on delivery failure (network error, peer unreachable, etc.).
+ * Returns void on success.
+ */
+export type TransportFn = (
+  toHubDID: string,
+  envelopeJson: string
+) => Promise<void>;
+
+/**
+ * Dispatch context — injected dependencies.
+ * Keeps the pipeline testable without spinning up a real libp2p node.
+ */
+export type DispatchContext = {
+  /** Hub's private key (32 bytes). Never stored by this module. */
+  privateKey: Uint8Array;
+  /** Hub's public key (32 bytes). */
+  publicKey: Uint8Array;
+  /** SQLite database for outbound queue persistence. */
+  db: Database.Database;
+  /** Transport implementation. Throws on failure. */
+  transport: TransportFn;
+  /** Internal event bus. */
+  bus: EventBus;
+  /** Options forwarded to validateB2BMessage. */
+  validateOptions?: ValidateOptions;
+  /** Options forwarded to enqueue on transport failure. */
+  enqueueOptions?: EnqueueOptions;
+  /** Options forwarded to drain during the reconnect flush. */
+  drainOptions?: DrainOptions;
+};
+
+// ── Errors ────────────────────────────────────────────────────────────────────
+
+export class DispatchSendError extends Error {
+  constructor(
+    public readonly cause: unknown,
+    public readonly queued: boolean
+  ) {
+    super(
+      queued
+        ? `DispatchSendError: transport failed — message queued for retry`
+        : `DispatchSendError: transport failed and message could NOT be queued`
+    );
+    this.name = 'DispatchSendError';
+  }
+}
+
+export class DispatchReceiveError extends Error {
+  constructor(
+    public readonly reason: string,
+    public readonly cause?: unknown
+  ) {
+    super(`DispatchReceiveError: ${reason}`);
+    this.name = 'DispatchReceiveError';
+  }
+}
+
+// ── Send ──────────────────────────────────────────────────────────────────────
+
+/**
+ * Validate, sign, and send a B2BTransaction to toHubDID.
+ *
+ * Returns `{ delivered: true }` on successful transport.
+ * Returns `{ delivered: false, queueId: number }` when transport failed but
+ * the message was successfully queued for retry.
+ * Throws DispatchSendError if both transport AND enqueue fail.
+ */
+export async function send(
+  toHubDID: string,
+  payload: B2BTransaction,
+  ctx: DispatchContext
+): Promise<{ delivered: true } | { delivered: false; queueId: number }> {
+  // 1. Schema validation (throws InvalidB2BMessage on failure)
+  validateB2BMessage(payload, ctx.validateOptions);
+
+  // 2. Sign the payload with the Hub's key
+  const envelope = signPayload(payload, ctx.privateKey, ctx.publicKey);
+  const envelopeJson = JSON.stringify(envelope);
+
+  // 3. Attempt transport
+  try {
+    await ctx.transport(toHubDID, envelopeJson);
+    // 4. Success
+    ctx.bus.emit('B2BMessageSent', {
+      transactionId: payload.transactionId,
+      toHub: toHubDID,
+    });
+    return { delivered: true };
+  } catch (transportErr) {
+    // 5. Transport failed — enqueue for retry
+    try {
+      const queueId = enqueue(ctx.db, toHubDID, payload, ctx.enqueueOptions);
+      ctx.bus.emit('B2BMessageQueued', {
+        transactionId: payload.transactionId,
+        toHubDID,
+        queueId,
+      });
+      return { delivered: false, queueId };
+    } catch (queueErr) {
+      throw new DispatchSendError(transportErr, false);
+    }
+  }
+}
+
+// ── Receive ───────────────────────────────────────────────────────────────────
+
+/**
+ * Validate and authenticate an inbound B2BTransaction.
+ *
+ * rawMessage: the raw (untrusted) object from the network.
+ * Returns the validated, signed B2BTransaction on success.
+ * Throws DispatchReceiveError on schema failure or invalid DID signature.
+ */
+export function receive(
+  rawMessage: unknown,
+  ctx: Pick<DispatchContext, 'bus' | 'validateOptions'>
+): B2BTransaction {
+  // 1. Schema validation
+  let parsed: B2BTransaction;
+  try {
+    parsed = validateB2BMessage(rawMessage, ctx.validateOptions);
+  } catch (err) {
+    throw new DispatchReceiveError('schema validation failed', err);
+  }
+
+  // 2. DID signature verification
+  //    The inbound message must be wrapped in a SignedEnvelope.
+  //    By convention the top-level rawMessage carries a `_envelope` key when
+  //    it arrives over the wire. If not present, we still validate the payload
+  //    schema but cannot verify the signature — throw to prevent unsigned
+  //    messages from being accepted.
+  const raw = rawMessage as Record<string, unknown>;
+  if (!raw._envelope || typeof raw._envelope !== 'string') {
+    throw new DispatchReceiveError(
+      'missing _envelope field — message was not signed'
+    );
+  }
+  try {
+    // verifyEnvelope throws on invalid signature
+    verifyEnvelope(JSON.parse(raw._envelope));
+  } catch (err) {
+    throw new DispatchReceiveError('DID signature verification failed', err);
+  }
+
+  // 3. Emit on internal bus for ERP domain / other subscribers
+  ctx.bus.emit('B2BMessageReceived', {
+    transactionId: parsed.transactionId,
+    fromHub: parsed.fromHub,
+    payload: parsed.payload,
+  });
+
+  return parsed;
+}
+
+// ── Drain loop ────────────────────────────────────────────────────────────────
+
+/**
+ * Wire the outbound queue drain loop to the event bus.
+ * When the bus emits 'PeerReconnected', flush all pending retryable queue
+ * entries through the transport.
+ *
+ * Returns a cleanup function that removes the listener.
+ */
+export function startDrainLoop(ctx: DispatchContext): () => void {
+  const handler = async () => {
+    const result = await drain(ctx.db, async (_payload) => {
+      // The queue stores the original B2BTransaction JSON.
+      // Re-sign and transmit.
+      const freshEnvelope = signPayload(_payload, ctx.privateKey, ctx.publicKey);
+      await ctx.transport(_payload.toHub, JSON.stringify(freshEnvelope));
+    }, ctx.drainOptions);
+
+    if (result.delivered > 0 || result.dead > 0) {
+      ctx.bus.emit('QueueDrainComplete', result);
+    }
+  };
+
+  ctx.bus.on('PeerReconnected', handler);
+  return () => ctx.bus.off('PeerReconnected', handler);
+}
+
+/**
+ * Manually trigger a drain pass (useful at startup or after manual reconnect).
+ * Does NOT require a 'PeerReconnected' event.
+ */
+export async function drainNow(ctx: DispatchContext): Promise<{
+  delivered: number;
+  retried: number;
+  dead: number;
+}> {
+  return drain(ctx.db, async (_payload) => {
+    const freshEnvelope = signPayload(_payload, ctx.privateKey, ctx.publicKey);
+    await ctx.transport(_payload.toHub, JSON.stringify(freshEnvelope));
+  }, ctx.drainOptions);
+}
