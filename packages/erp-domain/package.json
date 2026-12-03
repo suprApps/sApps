@@ -1,0 +1,70 @@
+{
+  "name": "@sapps/erp-domain",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Business domain logic: P2I, BOM, P2P, O2C, Supply Chain, Real Estate. Pure functions + drizzle-orm SQLite schemas.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./procure-to-pay": {
+      "import": "./dist/procure-to-pay/index.js",
+      "types": "./dist/procure-to-pay/index.d.ts"
+    },
+    "./order-to-cash": {
+      "import": "./dist/order-to-cash/index.js",
+      "types": "./dist/order-to-cash/index.d.ts"
+    },
+    "./plan-to-inventory": {
+      "import": "./dist/plan-to-inventory/index.js",
+      "types": "./dist/plan-to-inventory/index.d.ts"
+    },
+    "./bom": {
+      "import": "./dist/bom/index.js",
+      "types": "./dist/bom/index.d.ts"
+    },
+    "./supply-chain": {
+      "import": "./dist/supply-chain/index.js",
+      "types": "./dist/supply-chain/index.d.ts"
+    },
+    "./real-estate": {
+      "import": "./dist/real-estate/index.js",
+      "types": "./dist/real-estate/index.d.ts"
+    },
+    "./verticals": {
+      "import": "./dist/verticals/index.js",
+      "types": "./dist/verticals/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc --project tsconfig.json",
+    "dev": "tsc --watch --project tsconfig.json",
+    "test": "vitest run",
+    "test:unit": "vitest run --reporter verbose",
+    "typecheck": "tsc --noEmit",
+    "clean": "rimraf dist *.tsbuildinfo",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate"
+  },
+  "dependencies": {
+    "@sapps/shared-schemas": "workspace:*",
+    "better-sqlite3": "^13.2.0",
+    "drizzle-orm": "^0.45.4",
+    "@automerge/automerge": "^3.5.0",
+    "zod": "^3.23.8",
+    "uuid": "^9.0.1"
+  },
+  "devDependencies": {
+    "vitest": "^1.6.0",
+    "typescript": "^5.4.5",
+    "@types/node": "^20.12.12",
+    "@types/better-sqlite3": "^7.6.10",
+    "drizzle-kit": "^0.21.0",
+    "fast-check": "^3.19.0",
+    "rimraf": "^5.0.5"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "name": "@sapps/hub-tenancy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Hub lifecycle, seat roster enforcement, billing events, Seednode trust handshake",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc --project tsconfig.json",
+    "dev": "tsc --watch --project tsconfig.json",
+    "test": "vitest run",
+    "test:unit": "vitest run --reporter verbose",
+    "typecheck": "tsc --noEmit",
+    "clean": "rimraf dist *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@sapps/shared-schemas": "workspace:*",
+    "better-sqlite3": "^13.2.0",
+    "drizzle-orm": "^0.45.4",
+    "zod": "^3.23.8",
+    "uuid": "^9.0.1"
+  },
+  "devDependencies": {
+    "vitest": "^1.6.0",
+    "typescript": "^5.4.5",
+    "@types/node": "^20.12.12",
+    "@types/better-sqlite3": "^7.6.10",
+    "rimraf": "^5.0.5"
+  }
+}

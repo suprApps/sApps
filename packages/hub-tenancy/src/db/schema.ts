@@ -1,0 +1,70 @@
+// Hub Tenancy — drizzle-orm SQLite schema
+// TASK-TEN-010 / TASK-TEN-011 / TASK-TEN-012
+// All state is Hub-local and encrypted at rest. Never synced to Seednode.
+
+import { sqliteTable, text, integer, real } from "drizzle-orm/sqlite-core";
+
+// ── Hub record ────────────────────────────────────────────────────────────────
+
+export const hubs = sqliteTable("hubs", {
+  hubId:              text("hub_id").primaryKey(),           // stable UUID
+  did:                text("did").notNull().unique(),         // did:key or did:hns
+  name:               text("name").notNull(),
+  vertical:           text("vertical").notNull(),             // Vertical enum
+  status:             text("status").notNull().default("draft"), // HubStatus
+  seatBlocksPurchased: integer("seat_blocks_purchased").notNull().default(0),
+  createdAt:          text("created_at").notNull(),
+  updatedAt:          text("updated_at").notNull(),
+});
+
+// ── Seat roster ───────────────────────────────────────────────────────────────
+
+export const hubUsers = sqliteTable("hub_users", {
+  did:            text("did").primaryKey(),                   // user's DID
+  hubId:          text("hub_id").notNull().references(() => hubs.hubId),
+  name:           text("name").notNull(),
+  role:           text("role").notNull(),                     // HubRole
+  status:         text("status").notNull().default("active"), // active | deactivated
+  bootstrap:      integer("bootstrap", { mode: "boolean" }).notNull().default(false),
+  addedAt:        text("added_at").notNull(),
+  deactivatedAt:  text("deactivated_at"),
+});
+
+// ── Billing events (append-only; never mutate past rows) ─────────────────────
+
+export const billingEvents = sqliteTable("billing_events", {
+  id:              text("id").primaryKey(),                   // UUID
+  hubId:           text("hub_id").notNull().references(() => hubs.hubId),
+  eventType:       text("event_type").notNull(),              // e.g. "BillingCycleClose"
+  activeSeatCount: integer("active_seat_count").notNull(),
+  seatBlocksBilled: integer("seat_blocks_billed").notNull(),
+  chargeZAR:       integer("charge_zar").notNull(),           // in rands (not minor)
+  billingMonth:    text("billing_month").notNull(),           // YYYY-MM
+  createdAt:       text("created_at").notNull(),
+  // HARD RULE: NO token_count, model_name, latency, or agent fields ever added here
+});
+
+// ── Seat block purchase events (async; seats unlock only after Seednode ACK) ──
+
+export const seatPurchaseEvents = sqliteTable("seat_purchase_events", {
+  id:            text("id").primaryKey(),
+  hubId:         text("hub_id").notNull().references(() => hubs.hubId),
+  blocksAdded:   integer("blocks_added").notNull(),
+  status:        text("status").notNull().default("pending"), // pending | acked | failed
+  emittedAt:     text("emitted_at").notNull(),
+  ackedAt:       text("acked_at"),                           // null until Seednode ACK
+});
+
+// ── Outbound queue (B2B events awaiting P2P delivery) ────────────────────────
+
+export const outboundQueue = sqliteTable("outbound_queue", {
+  id:             text("id").primaryKey(),
+  hubId:          text("hub_id").notNull().references(() => hubs.hubId),
+  eventType:      text("event_type").notNull(),
+  payload:        text("payload").notNull(),                  // JSON
+  idempotencyKey: text("idempotency_key").notNull().unique(),
+  status:         text("status").notNull().default("pending"), // pending | sent | failed
+  createdAt:      text("created_at").notNull(),
+  sentAt:         text("sent_at"),
+  failReason:     text("fail_reason"),
+});

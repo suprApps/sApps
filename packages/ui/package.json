@@ -1,0 +1,44 @@
+{
+  "name": "@sapps/ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "SvelteKit SPA: Hub dashboard shell, ERP views, consumer-facing routes, offline PWA",
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "typecheck": "svelte-check --tsconfig tsconfig.json",
+    "lint": "eslint src --ext .ts,.svelte",
+    "clean": "rimraf .svelte-kit dist"
+  },
+  "dependencies": {
+    "@sapps/shared-schemas": "workspace:*",
+    "@sapps/erp-domain": "workspace:*",
+    "@sapps/hub-tenancy": "workspace:*",
+    "svelte": "^5.60.0",
+    "@sveltejs/kit": "^3.4.1",
+    "@sveltejs/adapter-static": "^3.0.0",
+    "lucide-svelte": "^0.374.0",
+    "layerchart": "^0.57.0",
+    "idb-keyval": "^6.2.1",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "vite": "^5.2.0",
+    "@sveltejs/vite-plugin-svelte": "^3.1.0",
+    "vite-plugin-pwa": "^0.20.0",
+    "workbox-window": "^7.1.0",
+    "tailwindcss": "^4.0.0",
+    "@tailwindcss/vite": "^4.0.0",
+    "svelte-check": "^3.7.0",
+    "typescript": "^5.4.5",
+    "@types/node": "^20.12.12",
+    "@playwright/test": "^1.44.0",
+    "@axe-core/playwright": "^4.9.0",
+    "vitest": "^1.6.0",
+    "rimraf": "^5.0.5"
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "name": "@sapps/monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "sApps: Local-first P2P SME business platform",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "pnpm -r --stream build",
+    "dev": "pnpm -r --parallel dev",
+    "test": "pnpm -r --stream test",
+    "test:unit": "pnpm -r --stream test:unit",
+    "test:integration": "pnpm -r --stream test:integration",
+    "lint": "pnpm -r --stream lint",
+    "typecheck": "pnpm -r --stream typecheck",
+    "clean": "pnpm -r --parallel clean && rm -rf node_modules .turbo"
+  },
+  "devDependencies": {
+    "@types/node": "^20.12.12",
+    "typescript": "^5.4.5",
+    "vitest": "^1.6.0",
+    "prettier": "^3.2.5",
+    "eslint": "^9.0.0"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=8.0.0"
+  },
+  "packageManager": "pnpm@8.15.5"
+}

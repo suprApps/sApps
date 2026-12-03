@@ -1,0 +1,35 @@
+{
+  "name": "@sapps/byo-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "BYO-Agent integration layer: tool manifest, capability gating, context projection, activity log",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc --project tsconfig.json",
+    "dev": "tsc --watch --project tsconfig.json",
+    "test": "vitest run",
+    "test:unit": "vitest run --reporter verbose",
+    "typecheck": "tsc --noEmit",
+    "clean": "rimraf dist *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@sapps/shared-schemas": "workspace:*",
+    "@sapps/hub-tenancy": "workspace:*",
+    "zod": "^3.23.8",
+    "zod-to-json-schema": "^3.25.2"
+  },
+  "devDependencies": {
+    "vitest": "^1.6.0",
+    "typescript": "^5.4.5",
+    "@types/node": "^20.12.12",
+    "rimraf": "^5.0.5"
+  }
+}

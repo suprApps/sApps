@@ -1,0 +1,156 @@
+// ERP Domain — drizzle-orm SQLite schema
+// Each Hub's ERP state is a PRIVATE SQLite database. No cross-Hub DB access.
+// Cross-Hub data arrives only via signed B2B messages (never overwrites rows directly).
+// TASK-ERP-001
+
+import { sqliteTable, text, integer, real, index } from "drizzle-orm/sqlite-core";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SHARED / FOUNDATION
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Outbound B2B event queue — matches the OutboxEvent pattern from daup-property.
+ *  Idempotency key prevents duplicates on retry. */
+export const outboundB2BQueue = sqliteTable("outbound_b2b_queue", {
+  id:             text("id").primaryKey(),
+  fromHub:        text("from_hub").notNull(),       // sender DID
+  toHub:          text("to_hub").notNull(),          // recipient DID
+  module:         text("module").notNull(),           // P2P | O2C | SupplyChain
+  transactionId:  text("transaction_id").notNull().unique(),
+  payload:        text("payload").notNull(),          // JSON — full B2BTransaction
+  status:         text("status").notNull().default("pending"), // pending | sent | failed
+  idempotencyKey: text("idempotency_key").notNull().unique(),
+  createdAt:      text("created_at").notNull(),
+  sentAt:         text("sent_at"),
+  failReason:     text("fail_reason"),
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ORDER-TO-CASH (O2C)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Sales / purchase orders between two Hubs. */
+export const orders = sqliteTable("orders", {
+  id:            text("id").primaryKey(),             // UUID
+  fromHub:       text("from_hub").notNull(),           // seller DID
+  toHub:         text("to_hub").notNull(),             // buyer DID
+  vertical:      text("vertical").notNull(),
+  status:        text("status").notNull().default("open"), // O2CStatus
+  createdAt:     text("created_at").notNull(),
+  updatedAt:     text("updated_at").notNull(),
+  acceptedAt:    text("accepted_at"),
+  completedAt:   text("completed_at"),
+}, (t) => ({
+  statusIdx: index("orders_status_idx").on(t.status),
+  fromHubIdx: index("orders_from_hub_idx").on(t.fromHub),
+}));
+
+/** Line items — normalized, never stored as a JSON blob. */
+export const orderLines = sqliteTable("order_lines", {
+  id:          text("id").primaryKey(),
+  orderId:     text("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
+  sku:         text("sku").notNull(),
+  description: text("description").notNull(),
+  quantity:    real("quantity").notNull(),
+  /** Unit price in minor units (cents ZAR), captured at order creation — immutable. */
+  unitPriceMinor: integer("unit_price_minor").notNull(),
+  lineTotal:   integer("line_total_minor").notNull(),  // quantity × unitPriceMinor
+});
+
+/** Append-only O2C state transition audit log. */
+export const orderEvents = sqliteTable("order_events", {
+  id:          text("id").primaryKey(),
+  orderId:     text("order_id").notNull().references(() => orders.id),
+  fromStatus:  text("from_status").notNull(),
+  toStatus:    text("to_status").notNull(),
+  actorDid:    text("actor_did").notNull(),
+  actorRole:   text("actor_role").notNull(),           // fromHub | toHub | system
+  note:        text("note"),
+  createdAt:   text("created_at").notNull(),
+}, (t) => ({
+  orderIdx: index("order_events_order_idx").on(t.orderId),
+}));
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PROCURE-TO-PAY (P2P)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const purchaseOrders = sqliteTable("purchase_orders", {
+  id:           text("id").primaryKey(),
+  hubId:        text("hub_id").notNull(),              // owning Hub DID
+  supplierDid:  text("supplier_did").notNull(),
+  status:       text("status").notNull().default("draft"),
+  totalMinor:   integer("total_minor").notNull().default(0),
+  currency:     text("currency").notNull().default("ZAR"),
+  createdAt:    text("created_at").notNull(),
+  updatedAt:    text("updated_at").notNull(),
+});
+
+export const purchaseOrderLines = sqliteTable("purchase_order_lines", {
+  id:             text("id").primaryKey(),
+  poId:           text("po_id").notNull().references(() => purchaseOrders.id, { onDelete: "cascade" }),
+  sku:            text("sku").notNull(),
+  description:    text("description").notNull(),
+  quantity:       real("quantity").notNull(),
+  unitPriceMinor: integer("unit_price_minor").notNull(),
+  lineTotal:      integer("line_total_minor").notNull(),
+});
+
+/** Goods Receipt Note — confirms physical receipt of PO goods. */
+export const grns = sqliteTable("grns", {
+  id:          text("id").primaryKey(),
+  poId:        text("po_id").notNull().references(() => purchaseOrders.id),
+  receivedBy:  text("received_by").notNull(),          // actor DID
+  receivedAt:  text("received_at").notNull(),
+  notes:       text("notes"),
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PLAN-TO-INVENTORY (P2I)
+// Verticals: Manufacturer (full), Farm (full), Eatery (partial)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const inventory = sqliteTable("inventory", {
+  id:          text("id").primaryKey(),
+  hubId:       text("hub_id").notNull(),
+  sku:         text("sku").notNull(),
+  description: text("description").notNull(),
+  /** Quantity on hand — updated by inventory transactions, never mutated directly. */
+  qtyOnHand:   real("qty_on_hand").notNull().default(0),
+  unit:        text("unit").notNull().default("ea"),   // ea, kg, l, m, etc.
+  lotTracked:  integer("lot_tracked", { mode: "boolean" }).notNull().default(false),
+  updatedAt:   text("updated_at").notNull(),
+}, (t) => ({
+  skuIdx: index("inventory_sku_idx").on(t.sku),
+}));
+
+/** Append-only inventory transactions — never update qtyOnHand directly. */
+export const inventoryTransactions = sqliteTable("inventory_transactions", {
+  id:          text("id").primaryKey(),
+  inventoryId: text("inventory_id").notNull().references(() => inventory.id),
+  kind:        text("kind").notNull(),                 // receipt | issue | adjustment | transfer
+  qty:         real("qty").notNull(),                  // positive=in, negative=out
+  lotId:       text("lot_id"),
+  sourceRef:   text("source_ref"),                     // e.g. PO id, production plan id
+  actorDid:    text("actor_did").notNull(),
+  createdAt:   text("created_at").notNull(),
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SUPPLY CHAIN TRACKING
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Cross-Hub shipment chain-of-custody record.
+ *  Each row is an append-only custody event — never updated. */
+export const shipmentEvents = sqliteTable("shipment_events", {
+  id:            text("id").primaryKey(),
+  transactionId: text("transaction_id").notNull(),     // links to outboundB2BQueue
+  fromHub:       text("from_hub").notNull(),
+  toHub:         text("to_hub").notNull(),
+  eventKind:     text("event_kind").notNull(),          // dispatched | in_transit | received | exception
+  location:      text("location"),
+  signedBy:      text("signed_by").notNull(),           // actor DID + signature ref
+  createdAt:     text("created_at").notNull(),
+}, (t) => ({
+  txIdx: index("shipment_events_tx_idx").on(t.transactionId),
+}));

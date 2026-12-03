@@ -1,0 +1,4 @@
+// @sapps/erp-domain — public surface
+export * from "./shared/index.js";
+export * from "./order-to-cash/index.js";
+export * from "./verticals/index.js";
