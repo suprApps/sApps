@@ -3,7 +3,7 @@
 // Cross-Hub data arrives only via signed B2B messages (never overwrites rows directly).
 // TASK-ERP-001
 
-import { sqliteTable, text, integer, real, blob, index, check, uniqueIndex, unique, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, real, blob, index, check, uniqueIndex, unique, primaryKey, foreignKey, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -201,6 +201,41 @@ export const matchExceptions = sqliteTable("match_exceptions", {
   statusValid:   check("match_exceptions_status_valid", sql`${t.status} in ('open','resolved')`),
   resolvedValid: check("match_exceptions_resolved_at_valid", sql`(${t.status} = 'resolved') = (${t.resolvedAt} is not null)`),
 }));
+// ── INBOUND PURCHASE ORDERS (supplier side) ──────────────────────────────────
+// A PO received from another Hub is a signed document, stored as received and
+// never edited. It is keyed by the AUTHENTICATED sender DID plus the PO id, so
+// one Hub cannot collide with or overwrite another Hub's PO ids.
+
+export const inboundPurchaseOrders = sqliteTable("inbound_purchase_orders", {
+  buyerDid:    text("buyer_did").notNull(),       // message.fromHub, verified by signature
+  poId:        text("po_id").notNull(),
+  supplierDid: text("supplier_did").notNull(),    // this Hub
+  currency:    text("currency").notNull(),
+  totalMinor:  integer("total_minor").notNull(),
+  status:      text("status").notNull().default("received"), // received | accepted | rejected
+  issuedAt:    text("issued_at").notNull(),       // PO createdAt, as stated by the buyer
+  receivedAt:  text("received_at").notNull(),
+}, (t) => ({
+  pk:          primaryKey({ columns: [t.buyerDid, t.poId] }),
+  statusValid: check("inbound_po_status_valid", sql`${t.status} in ('received','accepted','rejected')`),
+  totalValid:  check("inbound_po_total_nonneg", sql`${t.totalMinor} >= 0`),
+}));
+
+export const inboundPurchaseOrderLines = sqliteTable("inbound_purchase_order_lines", {
+  buyerDid:       text("buyer_did").notNull(),
+  poId:           text("po_id").notNull(),
+  lineId:         text("line_id").notNull(),
+  sku:            text("sku").notNull(),
+  description:    text("description").notNull(),
+  quantity:       real("quantity").notNull(),
+  unitPriceMinor: integer("unit_price_minor").notNull(),
+  lineTotalMinor: integer("line_total_minor").notNull(),
+}, (t) => ({
+  pk:     primaryKey({ columns: [t.buyerDid, t.poId, t.lineId] }),
+  poFk:   foreignKey({ columns: [t.buyerDid, t.poId], foreignColumns: [inboundPurchaseOrders.buyerDid, inboundPurchaseOrders.poId] }),
+  qtyPos: check("inbound_po_lines_qty_positive", sql`${t.quantity} > 0`),
+}));
+
 /** CRDT change log (Automerge). Local changes start `pending` and are replayed to
  *  peers on reconnect; remote changes are stored as `applied`. Rows are never edited
  *  except pending -> sent. Rebuild a document by applying its rows in `seq` order. */
