@@ -54,7 +54,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 4 | TEN-012 seat roster | ✅ | `1688004` |
 | 5 | P2P-033 dispatch pipeline | ✅ | `84947b6`; replay guard, addressee check added later |
 | 5 | TEN-013 async seat unlock | ✅ | `ff894ad` |
-| 5 | TEN-020 billing cycle | ✅ | `billing/cycle.ts` `closeCycle`: month close, once per month, charge via stubbed processor with idempotency key, retry after failure. Seats release by month (no `seatReleasedAt` column). Nothing calls it on a schedule yet |
+| 5 | TEN-020 billing cycle | ✅ | `billing/cycle.ts` `closeCycle`: month close, once per month, charge via stubbed processor with idempotency key, retry after failure. Seats release by month (no `seatReleasedAt` column). Runs on its own via `startBillingScheduler` (`HubConfig.billing`): hourly, catches up missed months, retries failed charges |
 | 6 | P2P-040 public API | ⬜ | |
 | 6 | ERP-001 erp-domain scaffold | ✅ | `61cf300` |
 | 6 | UI-003 stores + bus subscriber | 🟡 | `stores/hub.ts` only; no bus subscriber |

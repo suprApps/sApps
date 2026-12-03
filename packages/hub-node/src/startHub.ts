@@ -25,7 +25,10 @@ import {
 } from "@sapps/p2p-core";
 import { createErpDb, runMigrations, type ErpDb } from "@sapps/erp-domain/db";
 import { createHubDb, runMigrations as runMigrationsTenancy, type HubDb } from "@sapps/hub-tenancy/db";
-import { failStalePendingPurchases, getHubPublicProfile, onHubStatusChange } from "@sapps/hub-tenancy";
+import {
+  failStalePendingPurchases, getHubPublicProfile, onHubStatusChange, startBillingScheduler,
+  type BillingScheduler, type PaymentProcessor,
+} from "@sapps/hub-tenancy";
 import {
   createP2PHandler, createSupplyChainHandler, startB2BRouter,
   type B2BCommandBus, type LocalDeps,
@@ -89,6 +92,18 @@ export type HubConfig = {
     /** Default 10 minutes. */
     intervalMs?: number;
   };
+  /**
+   * Close and charge each billing month on its own (see hub-tenancy billing/scheduler.ts). At start and
+   * every `intervalMs` it closes any finished month not yet closed, oldest first, and retries any charge
+   * that failed. Problems are reported on the bus as `BusError` with event `billing`; billing never stops the Hub.
+   */
+  billing?: {
+    /** The Hub's id in the tenancy record (hubs.hub_id). */
+    hubId: string;
+    paymentProcessor: PaymentProcessor;
+    /** Default one hour. */
+    intervalMs?: number;
+  };
   /** Delivers a signed envelope to another Hub, for a Hub with no libp2p node (tests, custom transports). */
   transport?: TransportFn;
   newId?: () => string;
@@ -116,6 +131,8 @@ export type Hub = {
   readonly node: HubNode | null;
   /** How the node found the network at startup: `online`, `island` (nobody reachable), or null with no node. */
   readonly networkMode: "online" | "island" | null;
+  /** The monthly billing close. Null unless `billing` was configured. */
+  readonly billing: BillingScheduler | null;
   /** Announces this Hub and remembers peers. Null unless `announce` was configured. */
   readonly presence: Presence | null;
   /** Send everything waiting in the outbound queue now (call on startup once the transport is up). */
@@ -132,6 +149,11 @@ export async function startHub(config: HubConfig): Promise<Hub> {
   }
   if ((config.network === undefined) === (config.transport === undefined)) {
     throw new InvalidHubConfig("give exactly one of `network` (libp2p) or `transport`");
+  }
+  if (config.billing) {
+    if (!PublicHubMetadataSchema.pick({ hubId: true }).safeParse(config.billing).success) throw new InvalidHubConfig("billing.hubId is not valid");
+    if (typeof config.billing.paymentProcessor?.charge !== "function") throw new InvalidHubConfig("billing.paymentProcessor needs a charge() function");
+    if (config.billing.intervalMs !== undefined && !(config.billing.intervalMs >= 1_000)) throw new InvalidHubConfig("billing.intervalMs must be at least 1000");
   }
   if (config.announce) {
     if (!config.network) throw new InvalidHubConfig("`announce` needs `network`");
@@ -271,6 +293,19 @@ async function startWithKey(
     if (networkMode === "online") void drainNow(ctx).catch((error) => bus.emit("BusError", { event: "startup-drain", error }));
   }
 
+  // 6. Billing: last, once everything it might report through is running.
+  let billing: BillingScheduler | null = null;
+  if (config.billing) {
+    billing = startBillingScheduler(tenancyDb, {
+      hubId: config.billing.hubId,
+      paymentProcessor: config.billing.paymentProcessor,
+      ...(config.billing.intervalMs !== undefined ? { intervalMs: config.billing.intervalMs } : {}),
+      onError: (error) => bus.emit("BusError", { event: "billing", error }),
+    });
+    const scheduler = billing;
+    closers.push(() => scheduler.stop()); // stopped before the databases close (closers run in reverse)
+  }
+
   let stopped = false;
   return {
     did,
@@ -287,6 +322,7 @@ async function startWithKey(
     node: network.node ?? null,
     networkMode,
     presence: network.presence ?? null,
+    billing,
     drainNow: () => drainNow(ctx),
     stop: () => {
       if (stopped) return Promise.resolve();
