@@ -346,17 +346,46 @@ export const productionPlans = sqliteTable("production_plans", {
 // SUPPLY CHAIN TRACKING
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Cross-Hub shipment chain-of-custody record.
- *  Each row is an append-only custody event — never updated. */
+/** Cross-Hub chain-of-custody log. APPEND-ONLY: database triggers (migration
+ *  0006) abort every UPDATE and DELETE. Events are numbered per shipment from 1
+ *  with no gaps; an event that arrives early waits in pending_custody_events. */
 export const shipmentEvents = sqliteTable("shipment_events", {
-  id:            text("id").primaryKey(),
-  transactionId: text("transaction_id").notNull(),     // links to outboundB2BQueue
-  fromHub:       text("from_hub").notNull(),
-  toHub:         text("to_hub").notNull(),
-  eventKind:     text("event_kind").notNull(),          // dispatched | in_transit | received | exception
-  location:      text("location"),
-  signedBy:      text("signed_by").notNull(),           // actor DID + signature ref
-  createdAt:     text("created_at").notNull(),
+  id:             text("id").primaryKey(),
+  shipmentId:     text("shipment_id").notNull(),
+  sequenceNumber: integer("sequence_number").notNull(),
+  transactionId:  text("transaction_id").notNull().unique(), // the B2B transaction that carried it
+  fromHub:        text("from_hub").notNull(),
+  toHub:          text("to_hub").notNull(),
+  eventKind:      text("event_kind").notNull(),               // dispatched | in_transit | received | exception
+  location:       text("location"),
+  signedBy:       text("signed_by").notNull(),                // actor key reference
+  occurredAt:     text("occurred_at").notNull(),
+  createdAt:      text("created_at").notNull(),               // when this Hub stored it
 }, (t) => ({
-  txIdx: index("shipment_events_tx_idx").on(t.transactionId),
+  uniqueSeq:   unique("shipment_events_shipment_seq_uq").on(t.shipmentId, t.sequenceNumber),
+  shipmentIdx: index("shipment_events_shipment_idx").on(t.shipmentId),
+  seqValid:    check("shipment_events_seq_positive", sql`${t.sequenceNumber} >= 1`),
+  kindValid:   check("shipment_events_kind_valid", sql`${t.eventKind} in ('dispatched','in_transit','received','exception')`),
+  firstIsDispatch: check("shipment_events_first_is_dispatch", sql`(${t.sequenceNumber} = 1) = (${t.eventKind} = 'dispatched')`),
+}));
+
+/** Custody events received ahead of a gap. Moved into shipment_events (and deleted
+ *  from here) once every earlier sequence number has arrived. */
+export const pendingCustodyEvents = sqliteTable("pending_custody_events", {
+  id:             text("id").primaryKey(),
+  shipmentId:     text("shipment_id").notNull(),
+  sequenceNumber: integer("sequence_number").notNull(),
+  transactionId:  text("transaction_id").notNull().unique(),
+  fromHub:        text("from_hub").notNull(),
+  toHub:          text("to_hub").notNull(),
+  eventKind:      text("event_kind").notNull(),
+  location:       text("location"),
+  signedBy:       text("signed_by").notNull(),
+  occurredAt:     text("occurred_at").notNull(),
+  queuedAt:       text("queued_at").notNull(),
+}, (t) => ({
+  uniqueSeq:   unique("pending_custody_shipment_seq_uq").on(t.shipmentId, t.sequenceNumber),
+  shipmentIdx: index("pending_custody_shipment_idx").on(t.shipmentId),
+  seqValid:    check("pending_custody_seq_positive", sql`${t.sequenceNumber} >= 1`),
+  kindValid:   check("pending_custody_kind_valid", sql`${t.eventKind} in ('dispatched','in_transit','received','exception')`),
 }));
