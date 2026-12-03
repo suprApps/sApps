@@ -1,9 +1,16 @@
 import { defineConfig } from "vitest/config";
 
-// Root config. Test files and aliases live in each package's own vitest.config.ts
-// (listed in vitest.workspace.ts); coverage settings must be set here.
+// Root config. Test files and aliases live in each package's own vitest.config.ts,
+// listed under `projects`; coverage settings must be set here.
 export default defineConfig({
   test: {
+    projects: [
+      "packages/shared-schemas/vitest.config.ts",
+      "packages/hub-tenancy/vitest.config.ts",
+      "packages/erp-domain/vitest.config.ts",
+      "packages/p2p-core/vitest.config.ts",
+      "packages/byo-agent/vitest.config.ts",
+    ],
     coverage: {
       provider: "v8",
       include: ["packages/*/src/**/*.ts"],

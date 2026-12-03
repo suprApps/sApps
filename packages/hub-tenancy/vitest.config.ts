@@ -13,6 +13,5 @@ export default defineConfig({
     include: ["tests/**/*.test.ts"],
     // Allow drizzle/better-sqlite3 native module in tests
     pool: "forks",
-    poolOptions: { forks: { singleFork: true } },
   },
 });

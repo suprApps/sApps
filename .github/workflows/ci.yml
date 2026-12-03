@@ -78,10 +78,7 @@ jobs:
     name: Dependency audit (high and critical)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Not blocking yet: the lockfile has known findings that need dependency upgrades
-    # (zod 3 -> 4, vitest 1 -> 3). Remove this line once `pnpm audit` is clean, so the
-    # job blocks merges as the QA checklist requires.
-    continue-on-error: true
+    # Blocks merges on any high or critical finding. Moderate findings are reported, not blocking.
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

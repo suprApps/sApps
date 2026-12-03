@@ -12,7 +12,7 @@ export const B2BTransactionSchema = z.object({
   toHub: z.string().startsWith("did:"),
   vertical: VerticalSchema,
   module: ErpModuleSchema,
-  payload: z.record(z.unknown()), // validated per-module by ERP domain
+  payload: z.record(z.string(), z.unknown()), // validated per-module by ERP domain
   signedBy: z.string(),
   timestamp: z.string().datetime(),
 });

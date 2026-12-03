@@ -32,12 +32,8 @@ export function toolsForVertical(
   );
 }
 
-/** Returns the OpenAI-compatible JSON Schema for a tool's parameters. */
-import { zodToJsonSchema } from "zod-to-json-schema";
+/** Returns the OpenAI-compatible function definition for a tool (JSON Schema parameters, no `$schema` key). */
 export function toolToJsonSchema(tool: AgentTool): Record<string, unknown> {
-  return {
-    name: tool.name,
-    description: tool.description,
-    parameters: zodToJsonSchema(tool.parameters),
-  };
+  const { $schema: _omit, ...parameters } = z.toJSONSchema(tool.parameters, { target: "draft-7" });
+  return { name: tool.name, description: tool.description, parameters };
 }

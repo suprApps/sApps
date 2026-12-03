@@ -140,7 +140,7 @@ export function validateB2BMessage(
     parsed = B2BTransactionSchema.parse(raw);
   } catch (err) {
     if (err instanceof ZodError) {
-      throw new InvalidB2BMessage('schema validation failed', err.errors);
+      throw new InvalidB2BMessage('schema validation failed', err.issues);
     }
     throw new InvalidB2BMessage('unparseable message', err);
   }

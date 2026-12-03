@@ -24,7 +24,7 @@ export const LotSchema = z
     unit: id,
     producedAt: iso,
     expiresAt: iso.optional(),
-    metadata: z.record(z.string()).optional(),
+    metadata: z.record(z.string(), z.string()).optional(),
   })
   .refine((l) => !l.expiresAt || Date.parse(l.expiresAt) > Date.parse(l.producedAt), {
     message: "expiresAt must be after producedAt",
