@@ -21,7 +21,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 5 | Dispatch + async seats | 3 of 3 | none |
 | 6 | Public API, ERP scaffold, UI stores | 1 of 3 | P2P-040; UI-003 partial |
 | 7 | ERP schemas, BYO scaffold, VerticalGate | 7 of 8 | UI-010 partial |
-| 8 | ERP logic, BYO registry, UI shell | 8 of 11 | BYO-030, UI-002, UI-011 |
+| 8 | ERP logic, BYO registry, UI shell | 9 of 11 | UI-002, UI-011 |
 | 9 | ERP hardening, BYO dispatch, UI views | 1 of 12 | see table |
 | 10 | Gateway, consumer UI, hardening | 0 of 7 | all |
 | 11 | Activity log, UI hardening | 0 of 4 | all |
@@ -74,7 +74,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 8 | BYO-002 tool manifest + filter | ✅ | `manifest.ts`, `manifest.test.ts` |
 | 8 | BYO-010 endpoint validation | ✅ | `registration/validation.ts` `probeEndpoint`: https only, no redirects, 10 s, reply capped at 1 MiB, URL and key never in errors |
 | 8 | BYO-020 assembleAgentContext | ✅ | `assemble.ts`, `contextAudit.test.ts` |
-| 8 | BYO-030 typed errors | ⬜ | |
+| 8 | BYO-030 typed errors | ✅ | `routing/errors.ts`: four plain frozen objects with a literal `code`; compile-time exhaustive switch checked by `tsconfig.test.json`. BYO-010's `AgentEndpointError` moved to this type |
 | 8 | UI-002 PWA shell | ⬜ | |
 | 8 | UI-011 hub shell layout | ⬜ | |
 | 9 | ERP-060 projection audit | ✅ | `a484f8c`; consumer order, invoice, shipment views |
