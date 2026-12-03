@@ -18,7 +18,7 @@ import { randomUUID } from "node:crypto";
 import Database from "better-sqlite3";
 import type { Vertical } from "@sapps/shared-schemas";
 import {
-  NonceRegistry, createEventBus, createKey, drainNow, initOutboundQueue, keystoreExists, loadKey,
+  SqliteReplayGuard, createEventBus, createKey, drainNow, initOutboundQueue, keystoreExists, loadKey,
   receiveEnvelope, startDrainLoop, startSendSubscriber,
   type DispatchContext, type EventBus, type TransportFn,
 } from "@sapps/p2p-core";
@@ -55,6 +55,12 @@ export type HubConfig = {
   passphrase?: string;
   /** Create the key on first start. Off by default: a Hub that loses its key file should stop, not mint a new identity. */
   createKeyIfMissing?: boolean;
+  /**
+   * How old a received message may be, in milliseconds. Older messages are refused, which is what
+   * lets replay records be pruned safely. Default 7 days; keep it longer than the longest time a
+   * peer can stay offline with messages queued for you.
+   */
+  replayWindowMs?: number;
   /** Delivers a signed envelope to another Hub. The real libp2p transport plugs in here. */
   transport: TransportFn;
   newId?: () => string;
@@ -104,14 +110,15 @@ export async function startHub(config: HubConfig): Promise<Hub> {
   queue.pragma("journal_mode = WAL");
   initOutboundQueue(queue);
 
-  // 3. P2P pipeline. The keystore handle signs; replayed transaction ids are rejected.
+  // 3. P2P pipeline. The keystore handle signs; a message received twice is rejected, across restarts.
   const bus = createEventBus();
   const ctx: DispatchContext = {
     signer: key,
     db: queue,
     bus,
     transport: config.transport,
-    validateOptions: { nonceRegistry: new NonceRegistry() },
+    // Stored in queue.db, so a replay is still rejected after a restart.
+    replayGuard: new SqliteReplayGuard(queue, config.replayWindowMs !== undefined ? { maxAgeMs: config.replayWindowMs } : {}),
   };
   const stopSend = startSendSubscriber(ctx);
   const stopDrain = startDrainLoop(ctx);
@@ -136,7 +143,7 @@ export async function startHub(config: HubConfig): Promise<Hub> {
     commandBus,
     custody: { bus: commandBus, myDid: did, vertical: config.vertical, sign: custodySignerFor(key), newId },
     receive: (envelopeJson) => {
-      receiveEnvelope(envelopeJson, { bus, validateOptions: ctx.validateOptions });
+      receiveEnvelope(envelopeJson, { bus, replayGuard: ctx.replayGuard });
     },
     drainNow: () => drainNow(ctx),
     stop: () => {

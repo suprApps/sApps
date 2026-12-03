@@ -48,3 +48,12 @@ export {
   type TransportFn,
   type DispatchContext,
 } from './dispatch.js';
+
+export {
+  MemoryReplayGuard,
+  SqliteReplayGuard,
+  DEFAULT_REPLAY_WINDOW_MS,
+  DEFAULT_REPLAY_MARGIN_MS,
+  type ReplayGuard,
+  type ReplayGuardOptions,
+} from './replayGuard.js';

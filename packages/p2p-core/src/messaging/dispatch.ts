@@ -28,7 +28,8 @@
 
 import Database from 'better-sqlite3';
 import type { B2BTransaction } from '@sapps/shared-schemas';
-import { validateB2BMessage, type ValidateOptions } from './schema.js';
+import { validateB2BMessage, ReplayedB2BMessage, type ValidateOptions } from './schema.js';
+import type { ReplayGuard } from './replayGuard.js';
 import {
   enqueue,
   drain,
@@ -70,6 +71,11 @@ export type DispatchContext = {
   bus: EventBus;
   /** Options forwarded to validateB2BMessage. */
   validateOptions?: ValidateOptions;
+  /**
+   * Rejects a message received twice, and one older than the guard's window. Applied after the
+   * message is verified. Use SqliteReplayGuard so protection survives a restart.
+   */
+  replayGuard?: ReplayGuard;
   /** Options forwarded to enqueue on transport failure. */
   enqueueOptions?: EnqueueOptions;
   /** Options forwarded to drain during the reconnect flush. */
@@ -160,7 +166,7 @@ export async function send(
  */
 export function receive(
   rawMessage: unknown,
-  ctx: Pick<DispatchContext, 'bus' | 'validateOptions'>
+  ctx: Pick<DispatchContext, 'bus' | 'validateOptions' | 'replayGuard'>
 ): B2BTransaction {
   // 1. Schema validation
   let parsed: B2BTransaction;
@@ -206,6 +212,19 @@ export function receive(
     throw new DispatchReceiveError(
       'signed payload does not match message body'
     );
+  }
+
+  // 2c. Replay protection. This runs LAST among the checks: a message that fails any check
+  //     above must not use up its transaction id, or anyone could block a real message by
+  //     sending a forged copy first.
+  if (ctx.replayGuard) {
+    const ageMs = Date.now() - Date.parse(parsed.timestamp);
+    if (ageMs > ctx.replayGuard.maxAgeMs) {
+      throw new DispatchReceiveError('message is older than the replay window');
+    }
+    if (!ctx.replayGuard.claim(parsed.fromHub, parsed.transactionId)) {
+      throw new DispatchReceiveError('replayed message', new ReplayedB2BMessage(parsed.transactionId));
+    }
   }
 
   // 3. Emit on internal bus for ERP domain / other subscribers
@@ -312,7 +331,7 @@ export const MAX_ENVELOPE_BYTES = 1_048_576;
  */
 export function receiveEnvelope(
   envelopeJson: string,
-  ctx: Pick<DispatchContext, 'bus' | 'validateOptions'>
+  ctx: Pick<DispatchContext, 'bus' | 'validateOptions' | 'replayGuard'>
 ): B2BTransaction {
   if (typeof envelopeJson !== 'string') {
     throw new DispatchReceiveError('envelope must be a JSON string');

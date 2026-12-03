@@ -180,6 +180,42 @@ describe("two Hubs with real keys", () => {
   });
 });
 
+describe("replay protection survives a restart", () => {
+  it("a message the maker already accepted is rejected after the maker restarts", async () => {
+    const net = makeNetwork();
+    const farm = await boot(net, dirs(), { hubId: "farm" });
+    const makerDirs = dirs();
+    const maker = await boot(net, makerDirs, { hubId: "maker", vertical: "Manufacturer" });
+    const shipment = randomUUID();
+
+    dispatchShipment(farm.erpDb, shipment, { toHub: maker.did }, farm.custody);
+    await tick();
+    const wire = net.wires.find((w) => w.to === maker.did)!.wire;
+    expect(queryCustodyChain(maker.erpDb, shipment, maker.did).events).toHaveLength(1);
+
+    maker.stop();
+    const makerAgain = await boot(net, makerDirs, { hubId: "maker", vertical: "Manufacturer", createKeyIfMissing: false });
+    expect(makerAgain.did).toBe(maker.did);
+
+    let error: unknown;
+    try { makerAgain.receive(wire); } catch (e) { error = e; }
+    expect(error).toBeInstanceOf(DispatchReceiveError);
+    expect(isReplayedB2BMessage((error as DispatchReceiveError).cause)).toBe(true);
+  });
+
+  it("refuses a message older than the configured window", async () => {
+    const net = makeNetwork();
+    const farm = await boot(net, dirs(), { hubId: "farm" });
+    const maker = await boot(net, dirs(), { hubId: "maker", vertical: "Manufacturer", replayWindowMs: 50 });
+    dispatchShipment(farm.erpDb, randomUUID(), { toHub: maker.did }, farm.custody);
+    await tick();
+    const wire = net.wires.find((w) => w.to === maker.did)!.wire;
+
+    await tick(120); // the message is now older than the maker's 50 ms window
+    expect(() => maker.receive(wire)).toThrow(/older than the replay window/);
+  });
+});
+
 describe("restart with work waiting", () => {
   it("a message queued while the supplier was offline is delivered after the buyer restarts", async () => {
     const net = makeNetwork();
