@@ -52,7 +52,7 @@ export class InvalidRemoteChange extends Error {
   }
 }
 
-type Tx = Parameters<Parameters<ErpDb["transaction"]>[0]>[0];
+export type Tx = Parameters<Parameters<ErpDb["transaction"]>[0]>[0];
 
 function storedChanges(db: ErpDb | Tx, docId: string): Uint8Array[] {
   return db
@@ -116,11 +116,22 @@ export function applyInventoryTransactions(
   transactions: InventoryTransaction[],
   options: ApplyOptions = {}
 ): string[] {
+  return db.transaction((tx) => applyInventoryTransactionsInTx(tx, transactions, options));
+}
+
+/**
+ * Same as applyInventoryTransactions, but joins a transaction the caller already opened
+ * (so other writes, such as a goods receipt, commit or roll back together with stock).
+ */
+export function applyInventoryTransactionsInTx(
+  tx: Tx,
+  transactions: InventoryTransaction[],
+  options: ApplyOptions = {}
+): string[] {
   const parsed = transactions.map((t) => InventoryTransactionSchema.parse(t));
   const parsedLots = (options.lots ?? []).map((l) => LotSchema.parse(l));
   const stamp = (options.now ?? new Date()).toISOString();
-
-  return db.transaction((tx) => {
+  {
     for (const lot of parsedLots) {
       tx.insert(lots)
         .values({
@@ -157,7 +168,7 @@ export function applyInventoryTransactions(
       applied.push(t.id);
     }
     return applied;
-  });
+  }
 }
 
 /**
