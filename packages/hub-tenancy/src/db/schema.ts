@@ -5,7 +5,7 @@
 // Allowed values are enforced twice: by zod and the state machines in code, and by CHECK
 // constraints here, so a bug or a hand-run SQL statement cannot store an impossible state.
 
-import { sqliteTable, text, integer, index, check } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, index, uniqueIndex, check } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 // ── Hub record ────────────────────────────────────────────────────────────────
@@ -51,12 +51,17 @@ export const billingEvents = sqliteTable("billing_events", {
   eventType:       text("event_type").notNull(),              // e.g. "BillingCycleClose"
   activeSeatCount: integer("active_seat_count").notNull(),
   seatBlocksBilled: integer("seat_blocks_billed").notNull(),
+  // Seat blocks the Hub had bought when the event was written (REQ-TEN-021). 0 on rows written before this column.
+  seatBlocksPurchased: integer("seat_blocks_purchased").notNull().default(0),
   chargeZAR:       integer("charge_zar").notNull(),           // in rands (not minor)
   billingMonth:    text("billing_month").notNull(),           // YYYY-MM
   createdAt:       text("created_at").notNull(),
   // HARD RULE: NO token_count, model_name, latency, or agent fields ever added here
 }, (t) => ({
   hubMonthIdx:  index("billing_events_hub_month_idx").on(t.hubId, t.billingMonth),
+  // A month is closed once, and charged successfully at most once, per Hub.
+  oncePerMonth: uniqueIndex("billing_events_once_per_month_uq").on(t.hubId, t.billingMonth, t.eventType)
+    .where(sql`${t.eventType} in ('BillingCycleClose', 'ChargeSubmitted')`),
   amountsValid: check("billing_events_amounts_nonneg", sql`${t.activeSeatCount} >= 0 and ${t.seatBlocksBilled} >= 0 and ${t.chargeZAR} >= 0`),
   monthValid:   check("billing_events_month_format", sql`${t.billingMonth} glob '[0-9][0-9][0-9][0-9]-[0-1][0-9]'`),
 }));

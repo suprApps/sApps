@@ -18,7 +18,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 2 | Identity, network base, DB consumers | 3 of 5 | P2P-003; TEN-021 partial |
 | 3 | Network layer | 4 of 4 | none |
 | 4 | Storage policy + seats | 2 of 3 | P2P-021 partial |
-| 5 | Dispatch + async seats | 2 of 3 | TEN-020 |
+| 5 | Dispatch + async seats | 3 of 3 | none |
 | 6 | Public API, ERP scaffold, UI stores | 1 of 3 | P2P-040; UI-003 partial |
 | 7 | ERP schemas, BYO scaffold, VerticalGate | 7 of 8 | UI-010 partial |
 | 8 | ERP logic, BYO registry, UI shell | 7 of 11 | BYO-010, BYO-030, UI-002, UI-011 |
@@ -54,7 +54,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 4 | TEN-012 seat roster | ✅ | `1688004` |
 | 5 | P2P-033 dispatch pipeline | ✅ | `84947b6`; replay guard, addressee check added later |
 | 5 | TEN-013 async seat unlock | ✅ | `ff894ad` |
-| 5 | TEN-020 billing cycle | ⬜ | no billing-cycle code |
+| 5 | TEN-020 billing cycle | ✅ | `billing/cycle.ts` `closeCycle`: month close, once per month, charge via stubbed processor with idempotency key, retry after failure. Seats release by month (no `seatReleasedAt` column). Nothing calls it on a schedule yet |
 | 6 | P2P-040 public API | ⬜ | |
 | 6 | ERP-001 erp-domain scaffold | ✅ | `61cf300` |
 | 6 | UI-003 stores + bus subscriber | 🟡 | `stores/hub.ts` only; no bus subscriber |

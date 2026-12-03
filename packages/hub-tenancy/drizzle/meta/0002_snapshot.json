@@ -1,0 +1,511 @@
+{
+  "version": "6",
+  "dialect": "sqlite",
+  "id": "4927acae-df34-4345-89f6-c56163672192",
+  "prevId": "7ded5b69-2069-4e35-912e-f2b4ecd5deb1",
+  "tables": {
+    "billing_events": {
+      "name": "billing_events",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "hub_id": {
+          "name": "hub_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "event_type": {
+          "name": "event_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "active_seat_count": {
+          "name": "active_seat_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "seat_blocks_billed": {
+          "name": "seat_blocks_billed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "seat_blocks_purchased": {
+          "name": "seat_blocks_purchased",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "charge_zar": {
+          "name": "charge_zar",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "billing_month": {
+          "name": "billing_month",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "billing_events_hub_month_idx": {
+          "name": "billing_events_hub_month_idx",
+          "columns": [
+            "hub_id",
+            "billing_month"
+          ],
+          "isUnique": false
+        },
+        "billing_events_once_per_month_uq": {
+          "name": "billing_events_once_per_month_uq",
+          "columns": [
+            "hub_id",
+            "billing_month",
+            "event_type"
+          ],
+          "isUnique": true,
+          "where": "\"billing_events\".\"event_type\" in ('BillingCycleClose', 'ChargeSubmitted')"
+        }
+      },
+      "foreignKeys": {
+        "billing_events_hub_id_hubs_hub_id_fk": {
+          "name": "billing_events_hub_id_hubs_hub_id_fk",
+          "tableFrom": "billing_events",
+          "tableTo": "hubs",
+          "columnsFrom": [
+            "hub_id"
+          ],
+          "columnsTo": [
+            "hub_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "billing_events_amounts_nonneg": {
+          "name": "billing_events_amounts_nonneg",
+          "value": "\"billing_events\".\"active_seat_count\" >= 0 and \"billing_events\".\"seat_blocks_billed\" >= 0 and \"billing_events\".\"charge_zar\" >= 0"
+        },
+        "billing_events_month_format": {
+          "name": "billing_events_month_format",
+          "value": "\"billing_events\".\"billing_month\" glob '[0-9][0-9][0-9][0-9]-[0-1][0-9]'"
+        }
+      }
+    },
+    "hub_users": {
+      "name": "hub_users",
+      "columns": {
+        "did": {
+          "name": "did",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "hub_id": {
+          "name": "hub_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'active'"
+        },
+        "bootstrap": {
+          "name": "bootstrap",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "added_at": {
+          "name": "added_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deactivated_at": {
+          "name": "deactivated_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "hub_users_hub_idx": {
+          "name": "hub_users_hub_idx",
+          "columns": [
+            "hub_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "hub_users_hub_id_hubs_hub_id_fk": {
+          "name": "hub_users_hub_id_hubs_hub_id_fk",
+          "tableFrom": "hub_users",
+          "tableTo": "hubs",
+          "columnsFrom": [
+            "hub_id"
+          ],
+          "columnsTo": [
+            "hub_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "hub_users_role_valid": {
+          "name": "hub_users_role_valid",
+          "value": "\"hub_users\".\"role\" in ('owner','admin','staff')"
+        },
+        "hub_users_status_valid": {
+          "name": "hub_users_status_valid",
+          "value": "\"hub_users\".\"status\" in ('active','deactivated')"
+        },
+        "hub_users_deactivated_at_consistent": {
+          "name": "hub_users_deactivated_at_consistent",
+          "value": "(\"hub_users\".\"status\" = 'deactivated') = (\"hub_users\".\"deactivated_at\" is not null)"
+        }
+      }
+    },
+    "hubs": {
+      "name": "hubs",
+      "columns": {
+        "hub_id": {
+          "name": "hub_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "did": {
+          "name": "did",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "vertical": {
+          "name": "vertical",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'draft'"
+        },
+        "seat_blocks_purchased": {
+          "name": "seat_blocks_purchased",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "hubs_did_unique": {
+          "name": "hubs_did_unique",
+          "columns": [
+            "did"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "hubs_status_valid": {
+          "name": "hubs_status_valid",
+          "value": "\"hubs\".\"status\" in ('draft','active','suspended','terminated')"
+        },
+        "hubs_seat_blocks_nonneg": {
+          "name": "hubs_seat_blocks_nonneg",
+          "value": "\"hubs\".\"seat_blocks_purchased\" >= 0"
+        }
+      }
+    },
+    "outbound_queue": {
+      "name": "outbound_queue",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "hub_id": {
+          "name": "hub_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "event_type": {
+          "name": "event_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "payload": {
+          "name": "payload",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'pending'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "fail_reason": {
+          "name": "fail_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "outbound_queue_idempotency_key_unique": {
+          "name": "outbound_queue_idempotency_key_unique",
+          "columns": [
+            "idempotency_key"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "outbound_queue_hub_id_hubs_hub_id_fk": {
+          "name": "outbound_queue_hub_id_hubs_hub_id_fk",
+          "tableFrom": "outbound_queue",
+          "tableTo": "hubs",
+          "columnsFrom": [
+            "hub_id"
+          ],
+          "columnsTo": [
+            "hub_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "outbound_queue_status_valid": {
+          "name": "outbound_queue_status_valid",
+          "value": "\"outbound_queue\".\"status\" in ('pending','sent','failed')"
+        }
+      }
+    },
+    "seat_purchase_events": {
+      "name": "seat_purchase_events",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "hub_id": {
+          "name": "hub_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "blocks_added": {
+          "name": "blocks_added",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'pending'"
+        },
+        "emitted_at": {
+          "name": "emitted_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "acked_at": {
+          "name": "acked_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "seat_purchase_events_hub_idx": {
+          "name": "seat_purchase_events_hub_idx",
+          "columns": [
+            "hub_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "seat_purchase_events_hub_id_hubs_hub_id_fk": {
+          "name": "seat_purchase_events_hub_id_hubs_hub_id_fk",
+          "tableFrom": "seat_purchase_events",
+          "tableTo": "hubs",
+          "columnsFrom": [
+            "hub_id"
+          ],
+          "columnsTo": [
+            "hub_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "seat_purchase_events_blocks_positive": {
+          "name": "seat_purchase_events_blocks_positive",
+          "value": "\"seat_purchase_events\".\"blocks_added\" > 0"
+        },
+        "seat_purchase_events_status_valid": {
+          "name": "seat_purchase_events_status_valid",
+          "value": "\"seat_purchase_events\".\"status\" in ('pending','acked','failed')"
+        },
+        "seat_purchase_events_acked_at_consistent": {
+          "name": "seat_purchase_events_acked_at_consistent",
+          "value": "(\"seat_purchase_events\".\"status\" = 'acked') = (\"seat_purchase_events\".\"acked_at\" is not null)"
+        }
+      }
+    }
+  },
+  "views": {},
+  "enums": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "indexes": {}
+  }
+}

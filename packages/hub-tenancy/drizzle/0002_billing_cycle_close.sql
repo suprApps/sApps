@@ -1,0 +1,2 @@
+ALTER TABLE `billing_events` ADD `seat_blocks_purchased` integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX `billing_events_once_per_month_uq` ON `billing_events` (`hub_id`,`billing_month`,`event_type`) WHERE "billing_events"."event_type" in ('BillingCycleClose', 'ChargeSubmitted');
