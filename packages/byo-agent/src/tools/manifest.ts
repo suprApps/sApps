@@ -21,7 +21,7 @@ export type AgentToolResult = { code: "OK"; content: unknown } | AgentError;
 
 /** Filter the manifest to only the tools permitted for the given vertical. */
 export function toolsForVertical(
-  manifest: AgentTool[],
+  manifest: readonly AgentTool[],
   vertical: Vertical,
   isOnline: boolean
 ): AgentTool[] {

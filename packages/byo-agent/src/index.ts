@@ -1,5 +1,7 @@
 // @sapps/byo-agent — public surface
 export * from "./tools/manifest.js";
+export * from "./tools/catalogue.js";
+export * from "./routing/dispatcher.js";
 export * from "./context/assemble.js";
 export * from "./registration/validation.js";
 export * from "./routing/errors.js";
