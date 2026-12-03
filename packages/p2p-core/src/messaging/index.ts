@@ -16,3 +16,21 @@ export {
   SAPPS_VOCAB_CONTEXT,
   type ValidateOptions,
 } from './schema.js';
+
+export {
+  initOutboundQueue,
+  enqueue,
+  drain,
+  markDelivered,
+  markDead,
+  getQueueItem,
+  getQueueItemsByStatus,
+  pendingCount,
+  DEFAULT_MAX_ATTEMPTS,
+  type QueueRow,
+  type QueueItemStatus,
+  type EnqueueOptions,
+  type DrainOptions,
+  type DrainResult,
+  type DeliveryFn,
+} from './outboundQueue.js';

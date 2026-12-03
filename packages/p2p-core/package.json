@@ -24,29 +24,31 @@
     "clean": "rimraf dist *.tsbuildinfo"
   },
   "dependencies": {
-    "@sapps/shared-schemas": "workspace:*",
-    "libp2p": "^3.5.3",
-    "@libp2p/kad-dht": "^16.4.11",
-    "@libp2p/websockets": "^10.1.27",
-    "@libp2p/webrtc": "^7.0.5",
-    "@libp2p/noise": "^17.0.9",
-    "@libp2p/yamux": "^8.0.9",
-    "@libp2p/identify": "^4.1.20",
     "@libp2p/bootstrap": "^12.0.38",
+    "@libp2p/identify": "^4.1.20",
+    "@libp2p/kad-dht": "^16.4.11",
+    "@libp2p/noise": "^17.0.9",
+    "@libp2p/webrtc": "^7.0.5",
+    "@libp2p/websockets": "^10.1.27",
+    "@libp2p/yamux": "^8.0.9",
     "@noble/curves": "^1.4.0",
     "@noble/hashes": "^1.4.0",
-    "helia": "^7.2.0",
+    "@sapps/shared-schemas": "workspace:*",
+    "better-sqlite3": "^13.2.0",
     "blockstore-fs": "^4.0.1",
     "blockstore-idb": "^4.0.1",
     "did-resolver": "^6.0.0",
-    "zod": "^3.23.8",
+    "helia": "^7.2.0",
+    "libp2p": "^3.5.3",
     "multiformats": "^13.0.0",
-    "uint8arrays": "^5.0.0"
+    "uint8arrays": "^5.0.0",
+    "zod": "^3.23.8"
   },
   "devDependencies": {
-    "vitest": "^1.6.0",
-    "typescript": "^5.4.5",
+    "@types/better-sqlite3": "^7.6.10",
     "@types/node": "^20.12.12",
-    "rimraf": "^5.0.5"
+    "rimraf": "^5.0.5",
+    "typescript": "^5.4.5",
+    "vitest": "^1.6.0"
   }
 }
