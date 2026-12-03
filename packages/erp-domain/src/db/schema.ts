@@ -255,6 +255,122 @@ export const crdtChanges = sqliteTable("crdt_changes", {
   statusValid: check("crdt_changes_status_valid", sql`${t.status} in ('pending','sent','applied')`),
 }));
 
+// ── SALES ORDERS (seller-side fulfilment: order, lease, dispatch, invoice) ────
+// Separate from `orders` above, which holds the cross-Hub negotiation lifecycle.
+// Money is integer minor units (cents).
+
+export const salesOrders = sqliteTable("sales_orders", {
+  id:          text("id").primaryKey(),
+  hubId:       text("hub_id").notNull(),
+  customerRef: text("customer_ref").notNull(),
+  customerDid: text("customer_did"),
+  variant:     text("variant").notNull().default("Standard"),   // Standard | Lease
+  status:      text("status").notNull().default("draft"),
+  currency:    text("currency").notNull(),
+  totalMinor:  integer("total_minor").notNull(),
+  createdAt:   text("created_at").notNull(),
+  updatedAt:   text("updated_at").notNull(),
+}, (t) => ({
+  statusIdx:    index("sales_orders_status_idx").on(t.status),
+  customerIdx:  index("sales_orders_customer_idx").on(t.customerRef),
+  variantValid: check("sales_orders_variant_valid", sql`${t.variant} in ('Standard','Lease')`),
+  statusValid:  check("sales_orders_status_valid", sql`${t.status} in ('draft','confirmed','dispatched','invoiced','paid','cancelled')`),
+  totalValid:   check("sales_orders_total_nonneg", sql`${t.totalMinor} >= 0`),
+}));
+
+export const salesOrderLines = sqliteTable("sales_order_lines", {
+  id:             text("id").primaryKey(),
+  orderId:        text("order_id").notNull().references(() => salesOrders.id),
+  sku:            text("sku").notNull(),
+  description:    text("description").notNull(),
+  quantity:       real("quantity").notNull(),
+  unitPriceMinor: integer("unit_price_minor").notNull(),
+  lineTotalMinor: integer("line_total_minor").notNull(),
+}, (t) => ({
+  orderIdx:   index("sales_order_lines_order_idx").on(t.orderId),
+  qtyPos:     check("sales_order_lines_qty_positive", sql`${t.quantity} > 0`),
+  priceValid: check("sales_order_lines_price_nonneg", sql`${t.unitPriceMinor} >= 0 and ${t.lineTotalMinor} >= 0`),
+}));
+
+/** Lease terms for a sales order whose variant is 'Lease' (Real Estate). */
+export const leases = sqliteTable("leases", {
+  orderId:        text("order_id").primaryKey().references(() => salesOrders.id),
+  leaseStartDate: text("lease_start_date").notNull(),           // YYYY-MM-DD
+  leaseEndDate:   text("lease_end_date").notNull(),
+  monthlyRentZAR: integer("monthly_rent_zar").notNull(),         // minor units
+}, (t) => ({
+  datesValid: check("leases_end_after_start", sql`${t.leaseEndDate} > ${t.leaseStartDate}`),
+  rentValid:  check("leases_rent_nonneg", sql`${t.monthlyRentZAR} >= 0`),
+}));
+
+export const dispatchRecords = sqliteTable("dispatch_records", {
+  id:           text("id").primaryKey(),
+  orderId:      text("order_id").notNull().references(() => salesOrders.id),
+  dispatchedBy: text("dispatched_by").notNull(),
+  dispatchedAt: text("dispatched_at").notNull(),
+  shipmentId:   text("shipment_id"),
+}, (t) => ({
+  orderIdx: index("dispatch_records_order_idx").on(t.orderId),
+}));
+
+export const dispatchLines = sqliteTable("dispatch_lines", {
+  id:          text("id").primaryKey(),
+  dispatchId:  text("dispatch_id").notNull().references(() => dispatchRecords.id),
+  orderLineId: text("order_line_id").notNull().references(() => salesOrderLines.id),
+  quantity:    real("quantity").notNull(),
+  lotId:       text("lot_id"),
+}, (t) => ({
+  dispatchIdx: index("dispatch_lines_dispatch_idx").on(t.dispatchId),
+  uniqueLine:  unique("dispatch_lines_dispatch_order_line_uq").on(t.dispatchId, t.orderLineId),
+  qtyPos:      check("dispatch_lines_qty_positive", sql`${t.quantity} > 0`),
+}));
+
+export const customerInvoices = sqliteTable("customer_invoices", {
+  id:            text("id").primaryKey(),
+  orderId:       text("order_id").notNull().references(() => salesOrders.id),
+  invoiceNumber: text("invoice_number").notNull().unique(),
+  currency:      text("currency").notNull(),
+  status:        text("status").notNull().default("issued"),
+  totalMinor:    integer("total_minor").notNull(),
+  issuedAt:      text("issued_at").notNull(),
+  dueAt:         text("due_at"),
+}, (t) => ({
+  orderIdx:    index("customer_invoices_order_idx").on(t.orderId),
+  statusValid: check("customer_invoices_status_valid", sql`${t.status} in ('issued','paid','void')`),
+  totalValid:  check("customer_invoices_total_nonneg", sql`${t.totalMinor} >= 0`),
+}));
+
+export const customerInvoiceLines = sqliteTable("customer_invoice_lines", {
+  id:             text("id").primaryKey(),
+  invoiceId:      text("invoice_id").notNull().references(() => customerInvoices.id),
+  orderLineId:    text("order_line_id").notNull().references(() => salesOrderLines.id),
+  quantity:       real("quantity").notNull(),
+  unitPriceMinor: integer("unit_price_minor").notNull(),
+  lineTotalMinor: integer("line_total_minor").notNull(),
+}, (t) => ({
+  invoiceIdx:  index("customer_invoice_lines_invoice_idx").on(t.invoiceId),
+  uniqueLine:  unique("customer_invoice_lines_invoice_order_line_uq").on(t.invoiceId, t.orderLineId),
+  qtyPos:      check("customer_invoice_lines_qty_positive", sql`${t.quantity} > 0`),
+  amountValid: check("customer_invoice_lines_amount_nonneg", sql`${t.unitPriceMinor} >= 0 and ${t.lineTotalMinor} >= 0`),
+}));
+
+/** Audit log of manual invoice changes. APPEND-ONLY: triggers (migration 0010) abort UPDATE and DELETE. */
+export const invoiceAmendments = sqliteTable("invoice_amendments", {
+  id:            text("id").primaryKey(),
+  invoiceId:     text("invoice_id").notNull().references(() => customerInvoices.id),
+  invoiceLineId: text("invoice_line_id").notNull().references(() => customerInvoiceLines.id),
+  field:         text("field").notNull(),                 // price | quantity
+  oldValue:      real("old_value").notNull(),
+  newValue:      real("new_value").notNull(),
+  reason:        text("reason").notNull(),
+  amendedBy:     text("amended_by").notNull(),
+  amendedAt:     text("amended_at").notNull(),
+}, (t) => ({
+  invoiceIdx:  index("invoice_amendments_invoice_idx").on(t.invoiceId),
+  fieldValid:  check("invoice_amendments_field_valid", sql`${t.field} in ('price','quantity')`),
+  reasonValid: check("invoice_amendments_reason_present", sql`length(trim(${t.reason})) > 0`),
+  changed:     check("invoice_amendments_value_changed", sql`${t.oldValue} <> ${t.newValue}`),
+}));
 // ── BILL OF MATERIALS (BOM) ──────────────────────────────────────────────────
 // Adjacency list: one row per node, parent_node_id points at the parent
 // (NULL for the single root). `position` keeps child order.
