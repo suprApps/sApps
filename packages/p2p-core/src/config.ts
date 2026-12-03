@@ -20,6 +20,10 @@ export const P2PCoreConfigSchema = z.strictObject({
   /** Seednode relay multiaddrs. */
   seednodeEndpoints: z.array(z.string().min(1)),
   dhtMode: z.enum(["client", "server"]),
+  /** How long startNode waits for a bootstrap peer (then for each cached peer) before giving up on it. */
+  bootstrapTimeoutMs: z.number().int().positive(),
+  /** How long a DHT announce or lookup may take. */
+  dhtQueryTimeoutMs: z.number().int().positive(),
   peerCacheTTLHours: z.number().positive(),
   outboundRetry: z.strictObject({
     initialDelayMs: z.number().int().positive(),

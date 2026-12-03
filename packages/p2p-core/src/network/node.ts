@@ -22,8 +22,21 @@ import type { Ed25519PrivateKey, PrivateKey } from "@libp2p/interface";
 import { parseP2PConfig, type P2PCoreConfig } from "../config.js";
 import type { Signer } from "../identity/did.js";
 import type { EventBus } from "../messaging/bus.js";
+import { multiaddr } from "@multiformats/multiaddr";
+import type Database from "better-sqlite3";
+import { peerRecordSelectors, peerRecordValidators } from "./discovery.js";
+import { getRecent } from "./peerCache.js";
 
 export type HubNode = Libp2p<any>;
+
+/** Each node remembers the config it was built from, so startNode needs no second copy. */
+const settings = new WeakMap<object, P2PCoreConfig>();
+
+/**
+ * sApps hubs speak their own DHT protocol, not the public IPFS one, so a hub never joins
+ * (or gets queried by) the public IPFS network.
+ */
+export const SAPPS_DHT_PROTOCOL = "/sapps/kad/1.0.0";
 
 /**
  * Make a libp2p identity from a hub Signer (for example the keystore handle). The private key is
@@ -54,7 +67,7 @@ export async function createNode(config: P2PCoreConfig, options: CreateNodeOptio
   const cfg = parseP2PConfig(config);
   const privateKey = options.identity ? libp2pKeyFromSigner(options.identity) : await generateKeyPair("Ed25519");
 
-  return createLibp2p({
+  const node = await createLibp2p({
     privateKey,
     start: false,
     addresses: { listen: cfg.listenAddrs },
@@ -71,18 +84,62 @@ export async function createNode(config: P2PCoreConfig, options: CreateNodeOptio
       identify: identify(),
       ping: ping(),
       dht: kadDHT({
+        protocol: SAPPS_DHT_PROTOCOL,
         clientMode: cfg.dhtMode === "client",
+        validators: peerRecordValidators,
+        selectors: peerRecordSelectors,
         peerInfoMapper: passthroughMapper,
       }),
     },
-  }) as Promise<HubNode>;
+  }) as HubNode;
+  settings.set(node, cfg);
+  return node;
 }
 
-/** Start listening and announce `NodeReady`. Calling it on a running node does nothing. */
-export async function startNode(node: HubNode, bus: EventBus): Promise<void> {
+export type StartOptions = {
+  /** Open peer cache database (see peerCache.ts). Without one, island mode has no fallback peers to try. */
+  peerCache?: Database.Database;
+  now?: number;
+};
+
+/** Dial all addresses at once. True if at least one connects within the timeout. A bad address counts as a failed dial. */
+async function dialAny(node: HubNode, addrs: readonly string[], timeoutMs: number): Promise<boolean> {
+  if (addrs.length === 0) return false;
+  const signal = AbortSignal.timeout(timeoutMs);
+  const attempts = addrs.map(async (a) => {
+    await node.dial(multiaddr(a), { signal });
+  });
+  return Promise.any(attempts).then(() => true, () => false);
+}
+
+/**
+ * Start listening, then find the network and announce `NodeReady`.
+ *  1. Dial the configured bootstrap peers, waiting up to `bootstrapTimeoutMs`. Reached: mode `online`.
+ *  2. Otherwise dial peers from the peer cache seen within `peerCacheTTLHours`. Any one reached: `online`.
+ *  3. Otherwise `island`: the node keeps running with no peers and local work is never held up.
+ * A failure to reach peers never makes this throw. Calling it on a running node does nothing.
+ */
+export async function startNode(node: HubNode, bus: EventBus, opts: StartOptions = {}): Promise<void> {
   if (node.status === "started") return;
+  const cfg = settings.get(node);
   await node.start();
-  bus.emit("NodeReady", { mode: "online" });
+
+  let online = false;
+  if (cfg) {
+    online = await dialAny(node, cfg.bootstrapPeers, cfg.bootstrapTimeoutMs);
+
+    if (!online && opts.peerCache) {
+      const cached = getRecent(opts.peerCache, cfg.peerCacheTTLHours, opts.now ?? Date.now());
+      for (const entry of cached) {
+        if ((node.status as string) !== "started") break;
+        if (await dialAny(node, [entry.multiaddr], cfg.bootstrapTimeoutMs)) {
+          online = true;
+          break;
+        }
+      }
+    }
+  }
+  bus.emit("NodeReady", { mode: online ? "online" : "island" });
 }
 
 /** Close every connection and stream, then stop. Calling it on a stopped node does nothing. */

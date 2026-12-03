@@ -14,6 +14,8 @@ const config = (over: Partial<P2PCoreConfig> = {}): P2PCoreConfig => ({
   iceServers: [],
   seednodeEndpoints: [],
   dhtMode: "server",
+  bootstrapTimeoutMs: 400,
+  dhtQueryTimeoutMs: 3_000,
   peerCacheTTLHours: 72,
   outboundRetry: { initialDelayMs: 5_000, maxDelayMs: 3_600_000, maxAttempts: 48 },
   ...over,
@@ -69,7 +71,7 @@ describe("P2PCoreConfig", () => {
 });
 
 describe("node lifecycle", () => {
-  it("startNode listens and emits NodeReady once", async () => {
+  it("startNode listens and emits NodeReady once (island, because there is nobody to reach)", async () => {
     const bus = createEventBus();
     const ready = vi.fn();
     bus.on("NodeReady", ready);
@@ -81,7 +83,7 @@ describe("node lifecycle", () => {
     expect(node.status).toBe("started");
     expect(node.getMultiaddrs().length).toBeGreaterThan(0);
     expect(ready).toHaveBeenCalledTimes(1);
-    expect(ready).toHaveBeenCalledWith({ mode: "online" });
+    expect(ready).toHaveBeenCalledWith({ mode: "island" });
 
     await startNode(node, bus); // second call changes nothing
     expect(ready).toHaveBeenCalledTimes(1);
