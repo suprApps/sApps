@@ -168,15 +168,33 @@ importers:
       '@libp2p/bootstrap':
         specifier: ^12.0.38
         version: 12.0.38
+      '@libp2p/circuit-relay-v2':
+        specifier: ^4.2.19
+        version: 4.2.19
+      '@libp2p/crypto':
+        specifier: 5.2.1
+        version: 5.2.1
       '@libp2p/identify':
         specifier: ^4.1.20
         version: 4.1.20
+      '@libp2p/interface':
+        specifier: 3.4.0
+        version: 3.4.0
       '@libp2p/kad-dht':
         specifier: ^16.4.11
         version: 16.4.11
       '@libp2p/noise':
         specifier: ^17.0.9
         version: 17.0.9
+      '@libp2p/peer-id':
+        specifier: ^6.0.19
+        version: 6.0.19
+      '@libp2p/ping':
+        specifier: ^3.1.19
+        version: 3.1.19
+      '@libp2p/tcp':
+        specifier: 11.0.34
+        version: 11.0.34
       '@libp2p/webrtc':
         specifier: ^7.0.5
         version: 7.0.5
@@ -186,6 +204,9 @@ importers:
       '@libp2p/yamux':
         specifier: ^8.0.9
         version: 8.0.9
+      '@multiformats/multiaddr':
+        specifier: ^13.0.3
+        version: 13.0.3
       '@noble/curves':
         specifier: ^1.4.0
         version: 1.9.7
