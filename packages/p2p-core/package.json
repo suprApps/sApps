@@ -24,6 +24,7 @@
     "clean": "rimraf dist *.tsbuildinfo"
   },
   "dependencies": {
+    "@sapps/shared-schemas": "workspace:*",
     "libp2p": "^3.5.3",
     "@libp2p/kad-dht": "^16.4.11",
     "@libp2p/websockets": "^10.1.27",
