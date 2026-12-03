@@ -5,3 +5,4 @@ export * from "./dates.js";
 export * from "./types.js";
 export * from "./crdt.js";
 export * from "./projection.js";
+export * from "./b2bHandler.js";

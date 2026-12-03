@@ -25,7 +25,7 @@ export type BusEvents = {
   /** A B2B message was successfully dispatched. */
   B2BMessageSent: { transactionId: string; toHub: string };
   /** A validated, signature-verified B2B message was received from a remote Hub. */
-  B2BMessageReceived: { transactionId: string; fromHub: string; payload: unknown };
+  B2BMessageReceived: { transactionId: string; fromHub: string; vertical: string; module: string; payload: unknown };
   /** NAT traversal failed; message has been queued for retry. */
   NATTraversalFailed: { toHub: string; reason: string };
   /** Hub DID rotation completed. */

@@ -191,6 +191,8 @@ export function receive(
   ctx.bus.emit('B2BMessageReceived', {
     transactionId: parsed.transactionId,
     fromHub: parsed.fromHub,
+    vertical: parsed.vertical,
+    module: parsed.module,
     payload: parsed.payload,
   });
 
