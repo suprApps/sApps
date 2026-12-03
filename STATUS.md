@@ -15,14 +15,14 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 |---|---|---|---|
 | 0 | Scaffolds | 3 of 3 | none |
 | 1 | Core primitives | 5 of 6 | UI-004 partial |
-| 2 | Identity, network base, DB consumers | 3 of 5 | P2P-003; TEN-021 partial |
+| 2 | Identity, network base, DB consumers | 4 of 5 | P2P-003 |
 | 3 | Network layer | 4 of 4 | none |
 | 4 | Storage policy + seats | 2 of 3 | P2P-021 partial |
 | 5 | Dispatch + async seats | 3 of 3 | none |
 | 6 | Public API, ERP scaffold, UI stores | 1 of 3 | P2P-040; UI-003 partial |
 | 7 | ERP schemas, BYO scaffold, VerticalGate | 7 of 8 | UI-010 partial |
 | 8 | ERP logic, BYO registry, UI shell | 9 of 11 | UI-002, UI-011 |
-| 9 | ERP hardening, BYO dispatch, UI views | 1 of 12 | see table |
+| 9 | ERP hardening, BYO dispatch, UI views | 2 of 12 | see table |
 | 10 | Gateway, consumer UI, hardening | 0 of 7 | all |
 | 11 | Activity log, UI hardening | 0 of 4 | all |
 | 12 | Final hardening | 0 of 2 | all |
@@ -44,7 +44,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 2 | P2P-010 libp2p node | ✅ | `1e50b3e` |
 | 2 | P2P-032 outbound queue | ✅ | `9a1cd7d` |
 | 2 | TEN-010 lifecycle FSM | ✅ | `ac5acc7` |
-| 2 | TEN-021 agentConfig storage | 🟡 | `agent/agentConfig.ts` exists; no test mentions it |
+| 2 | TEN-021 agentConfig storage | ✅ | `agent_config` and `agent_secrets` tables (migration 0003), encrypted secret store `agent/secrets.ts`, tested |
 | 3 | P2P-011 DHT discovery | ✅ | `fc37d58`: signed records on a private DHT, peer cache, island mode |
 | 3 | P2P-012 NAT traversal | ✅ | `fc21a0d`: direct/STUN, TURN, Seednode relay with config time limits. The TURN step cannot force relay-only (libp2p limit); no real TURN server tested |
 | 3 | P2P-020 Helia storage | ✅ | blockstore-fs on Node, tested. Browser (IndexedDB) path written, not tested. Storage only: Helia 7 cannot attach to our libp2p node |
@@ -79,7 +79,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 8 | UI-011 hub shell layout | ⬜ | |
 | 9 | ERP-060 projection audit | ✅ | `a484f8c`; consumer order, invoice, shipment views |
 | 9 | ERP-061 cross-hub roundtrip | 🟡 | PO round trip in `crossHubPo.test.ts`; O2C and custody round trips not in this suite |
-| 9 | BYO-011 registration lifecycle | ⬜ | |
+| 9 | BYO-011 registration lifecycle | ✅ | `registration/agentConfig.ts`: register, update, deregister, status; probe first, key kept only AES-GCM encrypted (store key derived from the Hub key). Activity log purge is a hook until BYO-050. Not wired into `startHub` yet |
 | 9 | BYO-031 dispatcher | ⬜ | |
 | 9 | UI-012 sync badge + conflict | 🟡 | `SyncBadge.svelte` only; no conflict panel |
 | 9 | UI-013 onboarding wizard | ⬜ | |

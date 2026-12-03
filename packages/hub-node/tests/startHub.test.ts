@@ -103,7 +103,9 @@ describe("key and identity", () => {
   it("nothing on the Hub object exposes a private key, yet the Hub can sign", async () => {
     const hub = await boot(makeNetwork(), dirs());
     const names: string[] = [];
-    const seen = new Set<object>();
+    // The database handles carry table and column names (such as `agentSecrets`, which holds only
+    // ciphertext), not key material. What those tables store is tested in hub-tenancy.
+    const seen = new Set<object>([hub.erpDb, hub.tenancyDb]);
     const walk = (o: unknown, depth: number) => {
       if (depth > 3 || o === null || typeof o !== "object" || seen.has(o) || ArrayBuffer.isView(o)) return;
       seen.add(o);

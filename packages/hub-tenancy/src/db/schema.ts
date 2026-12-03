@@ -5,7 +5,7 @@
 // Allowed values are enforced twice: by zod and the state machines in code, and by CHECK
 // constraints here, so a bug or a hand-run SQL statement cannot store an impossible state.
 
-import { sqliteTable, text, integer, index, uniqueIndex, check } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, blob, index, uniqueIndex, check } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 // ── Hub record ────────────────────────────────────────────────────────────────
@@ -97,4 +97,37 @@ export const outboundQueue = sqliteTable("outbound_queue", {
   failReason:     text("fail_reason"),
 }, (t) => ({
   statusValid: check("outbound_queue_status_valid", sql`${t.status} in ('pending','sent','failed')`),
+}));
+
+// ── BYO-Agent (Hub-local only; never on the DHT, in billing, or in B2B messages) ──
+
+/** Encrypted secrets, such as the Hub owner's agent API key. Only ciphertext is stored. */
+export const agentSecrets = sqliteTable("agent_secrets", {
+  ref:        text("ref").primaryKey(),                      // random id; this is the "key reference"
+  hubId:      text("hub_id").notNull().references(() => hubs.hubId),
+  iv:         blob("iv", { mode: "buffer" }).notNull(),      // 12 bytes, AES-256-GCM nonce
+  ciphertext: blob("ciphertext", { mode: "buffer" }).notNull(), // ciphertext followed by the 16-byte tag
+  createdAt:  text("created_at").notNull(),
+}, (t) => ({
+  hubIdx:  index("agent_secrets_hub_idx").on(t.hubId),
+  ivValid: check("agent_secrets_iv_length", sql`length(${t.iv}) = 12`),
+}));
+
+/**
+ * One row per Hub that has tried to register an agent. No row means unregistered.
+ * A `validation-failed` row has no key: the probe failed, so nothing usable was stored.
+ */
+export const agentConfig = sqliteTable("agent_config", {
+  hubId:            text("hub_id").primaryKey().references(() => hubs.hubId),
+  endpointUrl:      text("endpoint_url").notNull(),
+  keyRef:           text("key_ref").references(() => agentSecrets.ref),
+  telemetryEnabled: integer("telemetry_enabled", { mode: "boolean" }).notNull().default(false),
+  status:           text("status").notNull(),                // registered | validation-failed
+  registeredAt:     text("registered_at"),                   // when it was last registered successfully
+  updatedAt:        text("updated_at").notNull(),
+}, (t) => ({
+  statusValid:  check("agent_config_status_valid", sql`${t.status} in ('registered','validation-failed')`),
+  // A registered agent always has a key; a failed one never does.
+  keyMatches:   check("agent_config_key_matches_status", sql`(${t.status} = 'registered') = (${t.keyRef} is not null)`),
+  httpsOnly:    check("agent_config_https_only", sql`${t.endpointUrl} like 'https://%'`),
 }));

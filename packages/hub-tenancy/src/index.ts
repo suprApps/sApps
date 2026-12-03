@@ -11,3 +11,4 @@ export * from "./billing/seats.js";
 export * from "./agent/agentConfig.js";
 export * from "./billing/cycle.js";
 export * from "./billing/scheduler.js";
+export * from "./agent/secrets.js";
