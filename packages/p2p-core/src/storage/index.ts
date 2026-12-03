@@ -1,4 +1,2 @@
-// Storage: Helia IPFS block store, block visibility policy (PUBLIC/SHARED/PRIVATE)
-// Replaces: js-ipfs (deprecated) → Helia
-// TASK-P2P-020 / TASK-P2P-021
-export {};
+// Storage: Helia block store (P2P-020). The block visibility policy (PUBLIC/SHARED/PRIVATE) follows in P2P-021.
+export * from "./helia.js";
