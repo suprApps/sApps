@@ -15,6 +15,13 @@
       "when": 1796292776226,
       "tag": "0001_billing_events_append_only",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796303433497,
+      "tag": "0002_billing_cycle_close",
+      "breakpoints": true
     }
   ]
 }

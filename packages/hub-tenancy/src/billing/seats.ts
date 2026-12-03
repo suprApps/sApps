@@ -9,7 +9,7 @@ export function seatBlocksBilled(activeSeatCount: number): number {
   return Math.ceil(activeSeatCount / 5);
 }
 
-/** Monthly charge in ZAR (minor units = cents). */
+/** Monthly charge in whole rands (R100 per 5-seat block). */
 export function monthlyChargeZAR(activeSeatCount: number): number {
   return seatBlocksBilled(activeSeatCount) * 100;
 }
