@@ -1,22 +1,26 @@
 /**
- * Base consumer projection filter.
+ * Consumer projection: the one gate between private Hub state and anything shown to a
+ * consumer, a peer, or an agent prompt.
  *
- * Strips all private / cost / PII fields from a domain object before it is
- * exposed to consumer-facing APIs or assembled into an agent context.
- *
- * Rules (from steering/erp-domain-engineer.md and byo-agent-engineer.md):
+ * Rules (steering/erp-domain-engineer.md, byo-agent-engineer.md):
  *   MUST NOT include: cost of goods, supplier margins, raw seat roster,
- *                     billing history, other users' PII.
+ *                     billing history, other users' PII, agent keys.
  *   MAY include:      inventory levels, order status, public catalogue,
- *                     requesting user's own records.
+ *                     the requesting user's own records.
  *
- * Usage:
- *   const publicOrder = applyConsumerProjection(internalOrder, PRIVATE_ORDER_FIELDS);
+ * Two layers, because each covers the other's weak point:
+ *   1. An ALLOWLIST where the public shape is known (`projectInventoryItem`): a field added
+ *      to the table later is hidden until someone decides to expose it.
+ *   2. A DENYLIST applied to everything, at every depth and in any spelling (`cost_of_goods`,
+ *      `CostOfGoods` and `costOfGoods` are the same name). It catches what the allowlist is
+ *      not asked about, such as the lines inside an order.
  *
- * TASK-ERP-001
+ * The output is always a fresh plain-data copy: no prototypes, methods, cycles or typed arrays.
+ *
+ * TASK-ERP-001 (first version), TASK-ERP-060 (audit fixes: depth, spelling, allowlist, hostile input)
  */
 
-/** Fields that must never appear in consumer-facing or agent-facing projections. */
+/** Names that must never appear in a consumer-facing or agent-facing projection. */
 export const PRIVATE_ORDER_FIELDS = [
   'unitPriceMinor',
   'lineTotal',
@@ -26,62 +30,100 @@ export const PRIVATE_ORDER_FIELDS = [
   'margin',
   'netCost',
   'grossCost',
+  'unitCost',
+  'totalCost',
+  'costPrice',
   'supplierId',
   'supplierDid',
   'billingHistory',
+  'seatRoster',
+  'agentConfig',
+  'keyRef',
   'actorDid',   // internal actors
   'actorRole',
 ] as const;
 
 export type PrivateField = typeof PRIVATE_ORDER_FIELDS[number];
 
-/**
- * Recursively remove a set of field names from an object.
- * Returns a new plain object with those fields stripped.
- * Does NOT mutate the input.
- *
- * @param obj    The domain object to project.
- * @param fields Field names to strip (top-level only).
- */
-export function applyConsumerProjection<T extends Record<string, unknown>>(
-  obj: T,
-  fields: readonly string[]
-): Omit<T, string> {
-  const result: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(obj)) {
-    if (!fields.includes(key)) {
-      result[key] = value;
-    }
+/** Deepest nesting a projection will read. Deeper input is refused, not truncated. */
+export const MAX_PROJECTION_DEPTH = 64;
+
+/** "costOfGoods", "cost_of_goods", "Cost-Of-Goods" and "COSTOFGOODS" all become "costofgoods". */
+const normalise = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+const OMIT = Symbol('omit');
+
+function strip(value: unknown, blocked: ReadonlySet<string>, depth: number, ancestors: Set<object>): unknown {
+  if (value === null || value === undefined) return value;
+  switch (typeof value) {
+    case 'string': case 'number': case 'boolean': case 'bigint':
+      return value;
+    case 'function': case 'symbol':
+      return OMIT;
   }
-  return result as Omit<T, string>;
+
+  const obj = value as object;
+  if (obj instanceof Date) return new Date(obj.getTime());
+  // Binary data, maps and sets are not consumer data. Drop them rather than guess.
+  if (ArrayBuffer.isView(obj) || obj instanceof ArrayBuffer || obj instanceof Map || obj instanceof Set) return OMIT;
+  if (ancestors.has(obj)) return OMIT; // a cycle: leave it out
+  if (depth >= MAX_PROJECTION_DEPTH) throw new RangeError(`projection input is nested deeper than ${MAX_PROJECTION_DEPTH} levels`);
+
+  ancestors.add(obj);
+  try {
+    if (Array.isArray(obj)) {
+      return obj.map((item) => strip(item, blocked, depth + 1, ancestors)).filter((item) => item !== OMIT);
+    }
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(obj)) {
+      if (key === '__proto__') continue; // from parsed JSON; never copy it
+      if (blocked.has(normalise(key))) continue;
+      const clean = strip(item, blocked, depth + 1, ancestors);
+      if (clean !== OMIT) out[key] = clean;
+    }
+    return out;
+  } finally {
+    ancestors.delete(obj);
+  }
+}
+
+/**
+ * Copy `obj` without any field named in `fields`, at every depth and in any spelling.
+ * Does not change the input. Throws RangeError for input nested deeper than
+ * MAX_PROJECTION_DEPTH, and TypeError if `obj` is not an object.
+ */
+export function applyConsumerProjection(
+  obj: Record<string, unknown>,
+  fields: readonly string[]
+): Record<string, unknown> {
+  if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) {
+    throw new TypeError('applyConsumerProjection expects an object');
+  }
+  return strip(obj, new Set(fields.map(normalise)), 0, new Set()) as Record<string, unknown>;
 }
 
 /**
  * Project an order object for consumer display.
- * Removes all cost, PII, and internal DID fields.
+ * Removes all cost, PII, and internal DID fields, including inside its lines.
  */
-export function projectOrder<T extends Record<string, unknown>>(
-  order: T
-): Omit<T, PrivateField> {
+export function projectOrder<T extends Record<string, unknown>>(order: T): Omit<T, PrivateField> {
   return applyConsumerProjection(order, PRIVATE_ORDER_FIELDS) as Omit<T, PrivateField>;
 }
 
-/**
- * Project an inventory item for consumer display.
- * Preserves: id, sku, description, qtyOnHand, unit, updatedAt.
- * Strips:    hubId, lotTracked, costPrice, supplierId, and anything private.
- */
-const PRIVATE_INVENTORY_FIELDS = [
-  ...PRIVATE_ORDER_FIELDS,
-  'hubId',
-  'lotTracked',
-  'costPrice',
-  'reorderLevel',
-  'leadTimeDays',
-] as const;
+/** The only inventory fields a consumer is shown. Anything else is hidden until added here. */
+export const PUBLIC_INVENTORY_FIELDS = ['id', 'sku', 'description', 'qtyOnHand', 'unit', 'updatedAt'] as const;
 
-export function projectInventoryItem<T extends Record<string, unknown>>(
-  item: T
-): Omit<T, string> {
-  return applyConsumerProjection(item, PRIVATE_INVENTORY_FIELDS);
+/**
+ * Project an inventory item for consumer display: an allowlist of PUBLIC_INVENTORY_FIELDS,
+ * then the private-name filter over what remains.
+ */
+export function projectInventoryItem(item: Record<string, unknown>): Record<string, unknown> {
+  if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+    throw new TypeError('projectInventoryItem expects an object');
+  }
+  const picked: Record<string, unknown> = {};
+  for (const field of PUBLIC_INVENTORY_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(item, field)) picked[field] = item[field];
+  }
+  return applyConsumerProjection(picked, PRIVATE_ORDER_FIELDS);
 }
