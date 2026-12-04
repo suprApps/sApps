@@ -131,14 +131,38 @@ describe("handleToolCall: projection", () => {
   });
 });
 
-describe("handleToolCall: roll_up_bom_cost under the no-cost rule", () => {
-  it("returns the BOM shape but no cost figures (open decision, see STATUS.md)", async () => {
-    const raw = { bomId: poId, totalCost: 120, components: [{ componentId: "c1", quantity: 2, unitCost: 60, extendedCost: 120 }] };
+describe("handleToolCall: roll_up_bom_cost keeps costs (owner decision)", () => {
+  const raw = {
+    bomId: poId,
+    totalCost: 120,
+    components: [{ componentId: "c1", quantity: 2, unitCost: 60, extendedCost: 120, supplierMargin: 0.3, supplierKeyRef: "vault:abc" }],
+    seatRoster: [{ name: "x" }],
+  };
+
+  it("returns cost fields, but still removes margins, keys and roster", async () => {
     const { gateway } = setup({ overrides: { roll_up_bom_cost: () => raw } });
     const s = gateway.init("hub-1", "Manufacturer", "online");
     expect(await gateway.handleToolCall(s, { toolName: "roll_up_bom_cost", params: { bomId: poId } })).toEqual({
-      code: "OK", content: { bomId: poId, components: [{ componentId: "c1", quantity: 2 }] },
+      code: "OK",
+      content: { bomId: poId, totalCost: 120, components: [{ componentId: "c1", quantity: 2, unitCost: 60, extendedCost: 120 }] },
     });
+  });
+
+  it("is the only manifest tool allowed to return costs", () => {
+    expect(TOOL_MANIFEST.filter((t) => (t as { resultAllows?: readonly string[] }).resultAllows?.length).map((t) => t.name)).toEqual(["roll_up_bom_cost"]);
+  });
+
+  it("every other tool still has costs removed", async () => {
+    const { gateway } = setup({ overrides: { get_inventory_levels: () => raw } });
+    const s = gateway.init("hub-1", "Manufacturer", "online");
+    const r = await gateway.handleToolCall(s, { toolName: "get_inventory_levels", params: {} });
+    expect(JSON.stringify(r)).not.toMatch(/cost/i);
+  });
+
+  it("stays not permitted for a Reseller", async () => {
+    const { gateway } = setup({ overrides: { roll_up_bom_cost: () => raw } });
+    const s = gateway.init("hub-1", "Reseller", "online");
+    expect(await gateway.handleToolCall(s, { toolName: "roll_up_bom_cost", params: { bomId: poId } })).toMatchObject({ reason: "not_permitted" });
   });
 });
 
@@ -211,6 +235,12 @@ describe("stripPrivateFields", () => {
       expect(isPrivateKey(k)).toBe(true);
     }
     for (const k of ["productId", "qtyOnHand", "status", "name", "poId", "lines"]) expect(isPrivateKey(k)).toBe(false);
+  });
+
+  it("allow cost keeps only cost fields", () => {
+    const allow = { allow: ["cost"] as const };
+    for (const k of ["unitCost", "totalCost", "COGS"]) expect(isPrivateKey(k, allow)).toBe(false);
+    for (const k of ["supplierMargin", "keyRef", "apiKey", "email", "seatRoster", "billingHistory", "tokenCount"]) expect(isPrivateKey(k, allow)).toBe(true);
   });
 
   it("makes a JSON-safe copy", () => {

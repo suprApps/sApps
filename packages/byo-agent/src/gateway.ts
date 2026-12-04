@@ -138,7 +138,7 @@ export function createAgentGateway(config: AgentGatewayConfig): AgentGateway {
       if (result.code !== "OK") return finish(result);
 
       // 5. Projection.
-      return finish({ code: "OK", content: stripPrivateFields(result.content) });
+      return finish({ code: "OK", content: stripPrivateFields(result.content, { allow: tool.resultAllows ?? [] }) });
     },
   };
 }

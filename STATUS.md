@@ -89,7 +89,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 9 | UI-023 O2C views | ⬜ | |
 | 9 | UI-024 supply chain timeline | ⬜ | |
 | 9 | UI-030 consumer shell | ⬜ | |
-| 10 | BYO-032 full gateway | ✅ | `gateway.ts` `createAgentGateway`: init (tools by vertical and network mode), handleToolCall (permission, island guard, validate, dispatch, strip private fields, opt-in log). Only sessions it made are accepted. Gaps: activity log is a port until BYO-050; real erp-domain handlers and `startHub` not wired. Open decision: the no-cost rule strips every cost figure, so `roll_up_bom_cost` returns no costs |
+| 10 | BYO-032 full gateway | ✅ | `gateway.ts` `createAgentGateway`: init (tools by vertical and network mode), handleToolCall (permission, island guard, validate, dispatch, strip private fields, opt-in log). Only sessions it made are accepted. Gaps: activity log is a port until BYO-050; real erp-domain handlers and `startHub` not wired. Owner decision: `roll_up_bom_cost` (Manufacturer, Farm) may return cost fields (`resultAllows: ["cost"]`); every other tool has costs removed, and margins, keys and roster are always removed |
 | 10 | BYO-040 HTTPS client | ⬜ | |
 | 10 | UI-031 EatOut app | ⬜ | |
 | 10 | UI-032 catalogue | ⬜ | |
