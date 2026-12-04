@@ -1,0 +1,139 @@
+/**
+ * Start a Hub and its UI from one config file: the code behind `pnpm -F @sapps/hub-node start`.
+ *
+ *   SAPPS_KS_PASS=... pnpm -F @sapps/hub-node start -- --config ./hub.config.json
+ *
+ * Steps:
+ *   1. Read and check the config (strict; paths are relative to the config file).
+ *   2. Start the Hub (keystore, databases, P2P). Without `network`, the Hub runs offline: messages
+ *      are queued, nothing is sent.
+ *   3. Make the Hub's tenancy record as a draft if it does not exist yet (the UI then shows onboarding).
+ *   4. Start the UI server on 127.0.0.1 and print the URL to open. The URL holds the access token.
+ *
+ * The keystore passphrase comes only from SAPPS_KS_PASS, never from the config file.
+ */
+import { readFileSync } from "node:fs";
+import { dirname, isAbsolute, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { z } from "zod";
+import { VerticalSchema } from "@sapps/shared-schemas";
+import { P2PCoreConfigSchema } from "@sapps/p2p-core";
+import { createHub, getHubPublicProfile } from "@sapps/hub-tenancy";
+import { startHub, type Hub } from "./startHub.js";
+import { startUiServer, type UiServer } from "./uiServer.js";
+
+export const HubRunConfigSchema = z.strictObject({
+  /** Names the keystore entry: letters, digits, '.', '-', '_'. */
+  hubId: z.string().min(1).max(64),
+  /** The Hub's id in the tenancy record. */
+  tenancyHubId: z.uuid(),
+  name: z.string().trim().min(1).max(100),
+  vertical: VerticalSchema,
+  dataDir: z.string().min(1),
+  keystoreDir: z.string().min(1),
+  /** Who uses the UI. Must be an active Hub user to chat with the agent. */
+  userDid: z.string().startsWith("did:"),
+  /** Make the Hub key on the first start. Default false: a lost key file should stop the Hub. */
+  createKeyIfMissing: z.boolean().default(false),
+  ui: z.strictObject({
+    /** The UI build. Default: packages/ui/build next to this package. */
+    dir: z.string().min(1).optional(),
+    /** Default 0: any free port. */
+    port: z.number().int().min(0).max(65_535).default(0),
+  }).default({ port: 0 }),
+  /** libp2p settings. Without them the Hub runs offline. */
+  network: P2PCoreConfigSchema.optional(),
+  /** Announce the Hub on the DHT (needs `network`). */
+  announce: z.boolean().default(false),
+});
+export type HubRunConfig = z.infer<typeof HubRunConfigSchema>;
+
+export class InvalidRunConfig extends Error {
+  constructor(detail: string) {
+    super(`InvalidRunConfig: ${detail}`);
+    this.name = "InvalidRunConfig";
+  }
+}
+
+export type RunningHub = { hub: Hub; ui: UiServer; stop(): Promise<void> };
+
+/** `--config <path>` from the command line. */
+export function parseArgs(argv: readonly string[]): { configPath: string } {
+  const args = argv.filter((a) => a !== "--");
+  const i = args.indexOf("--config");
+  const path = i >= 0 ? args[i + 1] : undefined;
+  if (!path || path.startsWith("--")) throw new InvalidRunConfig("usage: start --config <path to hub config JSON>");
+  return { configPath: path };
+}
+
+const DEFAULT_UI_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../ui/build");
+
+/** Read and check a config file. Paths in it are taken relative to the file. */
+export function loadRunConfig(configPath: string): HubRunConfig {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(configPath, "utf8"));
+  } catch {
+    throw new InvalidRunConfig(`cannot read JSON from ${configPath}`);
+  }
+  const parsed = HubRunConfigSchema.safeParse(raw);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]!;
+    throw new InvalidRunConfig(`${issue.path.join(".") || "(root)"}: ${issue.message}`);
+  }
+  if (parsed.data.announce && !parsed.data.network) throw new InvalidRunConfig("announce needs network");
+  const base = dirname(resolve(configPath));
+  const at = (p: string) => (isAbsolute(p) ? p : resolve(base, p));
+  const c = parsed.data;
+  return { ...c, dataDir: at(c.dataDir), keystoreDir: at(c.keystoreDir), ui: { ...c.ui, ...(c.ui.dir ? { dir: at(c.ui.dir) } : {}) } };
+}
+
+export async function runHub(config: HubRunConfig, env: { SAPPS_KS_PASS?: string | undefined }): Promise<RunningHub> {
+  const passphrase = env.SAPPS_KS_PASS;
+  if (!passphrase) throw new InvalidRunConfig("set SAPPS_KS_PASS to the keystore passphrase");
+
+  const hub = await startHub({
+    hubId: config.hubId,
+    vertical: config.vertical,
+    dataDir: config.dataDir,
+    keystoreDir: config.keystoreDir,
+    passphrase,
+    createKeyIfMissing: config.createKeyIfMissing,
+    ...(config.network
+      ? { network: config.network, ...(config.announce ? { announce: { hubId: config.tenancyHubId } } : {}) }
+      : { transport: async () => { throw new Error("offline: no network configured"); } }),
+    agent: { hubId: config.tenancyHubId },
+  });
+
+  // No network: say so, so the UI shows the offline banner and the agent drops online-only tools.
+  if (!config.network) hub.bus.emit("PeerDisconnected", { peerId: "no-network-configured" });
+
+  try {
+    const record = getHubPublicProfile(hub.tenancyDb, config.tenancyHubId);
+    if (!record) {
+      createHub(hub.tenancyDb, { name: config.name, vertical: config.vertical }, { issueDid: () => ({ did: hub.did }), newId: () => config.tenancyHubId });
+    } else if (record.did !== hub.did || record.vertical !== config.vertical) {
+      throw new InvalidRunConfig("the tenancy record does not match this Hub's key or vertical");
+    }
+    const ui = await startUiServer(hub, {
+      hubId: config.tenancyHubId,
+      userDid: config.userDid,
+      staticDir: config.ui.dir ?? DEFAULT_UI_DIR,
+      port: config.ui.port,
+    });
+    let stopped = false;
+    return {
+      hub,
+      ui,
+      async stop() {
+        if (stopped) return;
+        stopped = true;
+        await ui.close();
+        await hub.stop();
+      },
+    };
+  } catch (error) {
+    await hub.stop();
+    throw error;
+  }
+}

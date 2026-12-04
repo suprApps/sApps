@@ -8,6 +8,9 @@ dist/
 build/
 .next/
 .svelte-kit/
+# Local Hub data and keys made by `pnpm -F @sapps/hub-node start`
+.hub/
+hub.config.json
 # Playwright output
 test-results/
 playwright-report/

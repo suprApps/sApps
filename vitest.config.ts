@@ -17,7 +17,8 @@ export default defineConfig({
       provider: "v8",
       include: ["packages/*/src/**/*.ts"],
       // The service worker runs only in a browser; ui/e2e/pwa.spec.ts (Playwright) covers it.
-      exclude: ["**/*.d.ts", "packages/ui/src/service-worker.ts"],
+      // cli.ts is the process entry point (a few lines over run.ts, which is tested).
+      exclude: ["**/*.d.ts", "packages/ui/src/service-worker.ts", "packages/hub-node/src/cli.ts"],
       reporter: ["text-summary", "lcov", "json-summary"],
       reportsDirectory: "./coverage",
       // Floors a little under the current numbers (about 94%), so a drop fails CI
