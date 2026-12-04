@@ -21,11 +21,11 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 5 | Dispatch + async seats | 3 of 3 | none |
 | 6 | Public API, ERP scaffold, UI stores | 1 of 3 | P2P-040; UI-003 partial |
 | 7 | ERP schemas, BYO scaffold, VerticalGate | 7 of 8 | UI-010 partial |
-| 8 | ERP logic, BYO registry, UI shell | 9 of 11 | UI-002, UI-011 |
+| 8 | ERP logic, BYO registry, UI shell | 8 of 11 | UI-002, UI-011; BYO-020 partial |
 | 9 | ERP hardening, BYO dispatch, UI views | 3 of 12 | see table |
 | 10 | Gateway, consumer UI, hardening | 2 of 7 | see table |
 | 11 | Activity log, UI hardening | 1 of 4 | UI-050, UI-051, UI-052 |
-| 12 | Final hardening | 0 of 2 | all |
+| 12 | Final hardening | 1 of 2 | BYO-061 |
 
 ## Tasks
 
@@ -73,7 +73,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 8 | ERP-051 supply chain logic | ✅ | `353df59`, `dc2e031` |
 | 8 | BYO-002 tool manifest + filter | ✅ | `manifest.ts`, `manifest.test.ts` |
 | 8 | BYO-010 endpoint validation | ✅ | `registration/validation.ts` `probeEndpoint`: https only, no redirects, 10 s, reply capped at 1 MiB, URL and key never in errors |
-| 8 | BYO-020 assembleAgentContext | ✅ | `assemble.ts`, `contextAudit.test.ts` |
+| 8 | BYO-020 assembleAgentContext | 🟡 | `assemble.ts`, `contextAudit.test.ts`: the no-private-field rule is tested, but the function is a stub that returns no Hub data (no per-tool projection, no fuzz test) |
 | 8 | BYO-030 typed errors | ✅ | `routing/errors.ts`: four plain frozen objects with a literal `code`; compile-time exhaustive switch checked by `tsconfig.test.json`. BYO-010's `AgentEndpointError` moved to this type |
 | 8 | UI-002 PWA shell | ⬜ | |
 | 8 | UI-011 hub shell layout | ⬜ | |
@@ -100,7 +100,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 11 | UI-050 accessibility audit | ⬜ | |
 | 11 | UI-051 type safety check | ⬜ | |
 | 11 | UI-052 consumer privacy suite | ⬜ | |
-| 12 | BYO-060 BYO-Agent hardening | ⬜ | |
+| 12 | BYO-060 BYO-Agent hardening | ✅ | `byo-agent/tests/hardening.test.ts` runs the checklist on every PR: no plaintext key in `agent_config`, no endpoint error built from a URL or key variable, no database driver in `byo-agent/src`, no agent field in `billing_events` or the DHT record, `activity_log` UPDATE/DELETE refused, zero rows after 10 calls with default telemetry. Timed checks: context assembly (10 000 records) < 50 ms, validation < 5 ms per call; `pnpm -F @sapps/byo-agent bench` measured 0.0001 ms and 0.022 ms. Audit: no high or critical (3 moderate). Gitleaks runs in CI (not installed locally). Note: `assembleAgentContext` is still a stub returning no Hub data, so its benchmark proves little |
 | 12 | BYO-061 vertical gating suite | ⬜ | |
 
 ## Work outside the wave list
@@ -109,6 +109,6 @@ BYO-Agent in `startHub` (`HubConfig.agent`, `hub.agent`, `hub-node/src/agentWiri
 
 ## Critical path
 
-P2P-001 ✅ → P2P-002 ✅ → P2P-010 ✅ → P2P-011 ✅ / P2P-012 ✅ → P2P-033 ✅ → ERP-001 ✅ → ERP-002 ✅ → ERP-031/051 ✅ → BYO-032 ✅ → BYO-060 ⬜
+P2P-001 ✅ → P2P-002 ✅ → P2P-010 ✅ → P2P-011 ✅ / P2P-012 ✅ → P2P-033 ✅ → ERP-001 ✅ → ERP-002 ✅ → ERP-031/051 ✅ → BYO-032 ✅ → BYO-060 ✅
 
-The open step on the path is BYO-060 hardening. Its BYO inputs are all done.
+The critical path is done. Open: BYO-061, the UI waves, P2P-003, P2P-040, and a real `assembleAgentContext` (BYO-020 is still a stub).
