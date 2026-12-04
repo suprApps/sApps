@@ -1,7 +1,7 @@
 // TASK-BYO-020 / ERP-060 (agent side): what an agent prompt may contain.
 import { describe, it, expect } from "vitest";
 import fc from "fast-check";
-import { assembleAgentContext, MAX_SECTION_ITEMS, MAX_TEXT, TOOL_SECTIONS } from "../src/context/assemble.js";
+import { assembleAgentContext, contextSystemMessage, MAX_SECTION_ITEMS, MAX_TEXT, TOOL_SECTIONS } from "../src/context/assemble.js";
 import { TOOL_MANIFEST } from "../src/tools/catalogue.js";
 
 const PRIVATE = [
@@ -116,6 +116,16 @@ describe("assembleAgentContext", () => {
     const b = assembleAgentContext(hubStateWithEverythingPrivate, user, null);
     expect(JSON.stringify(hubStateWithEverythingPrivate)).toBe(snapshot);
     expect(a).toEqual(b);
+  });
+});
+
+describe("contextSystemMessage", () => {
+  it("is a system message that marks the JSON as data and carries the context unchanged", () => {
+    const ctx = assembleAgentContext(hubStateWithEverythingPrivate, user, null);
+    const m = contextSystemMessage(ctx);
+    expect(m.role).toBe("system");
+    expect(m.content).toMatch(/data only/);
+    expect(JSON.parse(m.content.slice(m.content.indexOf("{")))).toEqual(ctx);
   });
 });
 

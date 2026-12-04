@@ -10,13 +10,13 @@
  * - No timers or open handles: nothing to stop.
  */
 import {
-  activityLogKeyFromSigner, createActivityLogStore, createSecretStore, secretKeyFromSigner,
+  activityLogKeyFromSigner, createActivityLogStore, createSecretStore, getActiveHubUser, secretKeyFromSigner,
   type ActivityRecord, type HubSigner,
 } from "@sapps/hub-tenancy";
 import type { HubDb } from "@sapps/hub-tenancy/db";
 import type { Vertical } from "@sapps/shared-schemas";
 import {
-  createActivityLog, createAgentClient, createAgentGateway, createAgentRegistry,
+  assembleAgentContext, contextSystemMessage, createActivityLog, createAgentClient, createAgentGateway, createAgentRegistry,
   type AgentEndpointError, type AgentMessage, type AgentRegistrationView, type AgentResponse,
   type AgentSession, type AgentToolResult, type DomainApi, type NetworkMode,
   type ProbeOptions, type RegistrationResult,
@@ -45,15 +45,32 @@ export type HubAgent = {
   session(): AgentSession;
   /** Run one tool call the agent asked for. */
   handleToolCall(session: AgentSession, call: { toolName: string; params: unknown }): Promise<AgentToolResult>;
-  /** Send a chat request to the Hub owner's agent. */
+  /**
+   * Chat for one Hub user. The user must be an active roster member; their role comes from the
+   * roster, not the caller. The first message is the Hub context (assembleAgentContext: Hub name and
+   * vertical, inventory levels, the user's own orders), added here. Callers may not add system
+   * messages. Throws AgentUserNotAllowed or TypeError; agent errors are returned.
+   */
+  chat(session: AgentSession, input: { userDid: string; messages: readonly AgentMessage[] }): Promise<AgentResponse | AgentEndpointError>;
+  /** Low-level: send messages exactly as given, with no Hub context. Prefer `chat`. */
   send(session: AgentSession, messages: readonly AgentMessage[]): Promise<AgentResponse | AgentEndpointError>;
   /** The Hub owner's view of the activity log (decrypted). Empty while telemetry is off. */
   activity(): ActivityRecord[];
 };
 
+/** The chat user is not an active member of this Hub's roster. */
+export class AgentUserNotAllowed extends Error {
+  constructor() {
+    super("AgentUserNotAllowed: only an active user of this Hub can chat with its agent");
+    this.name = "AgentUserNotAllowed";
+  }
+}
+
 export function createHubAgent(deps: {
   config: HubAgentConfig;
   domainApi: DomainApi;
+  /** Hub data for one user's chat; filtered again by assembleAgentContext. */
+  hubState: (userDid: string) => Record<string, unknown>;
   vertical: Vertical;
   db: HubDb;
   signer: HubSigner;
@@ -82,6 +99,15 @@ export function createHubAgent(deps: {
     view: () => registry.view(hubId),
     session: () => gateway.init(hubId, deps.vertical, deps.networkMode()),
     handleToolCall: (session, call) => gateway.handleToolCall(session, call),
+    async chat(session, { userDid, messages }) {
+      const user = typeof userDid === "string" ? getActiveHubUser(db, hubId, userDid) : null;
+      if (!user) throw new AgentUserNotAllowed();
+      if (!Array.isArray(messages) || messages.some((m) => m?.role === "system")) {
+        throw new TypeError("messages must be a list without system messages; the Hub adds its own");
+      }
+      const context = assembleAgentContext(deps.hubState(user.did), { userId: user.did, role: user.role }, null);
+      return client.send(session, [contextSystemMessage(context), ...messages]);
+    },
     send: (session, messages) => client.send(session, messages),
     activity: () => store.list(hubId),
   };
