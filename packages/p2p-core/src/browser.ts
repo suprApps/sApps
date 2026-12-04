@@ -1,0 +1,53 @@
+// @sapps/p2p-core/browser: the parts of the P2P layer that run in a browser (TASK-P2P-040).
+//
+// Pure code only: DID keys and signatures, the event bus, B2B message validation, the in-memory
+// replay guard and config parsing. Nothing here imports better-sqlite3, Node built-ins
+// (fs, path, crypto, util) or the TCP transport; tests/browserBundle.test.ts bundles this file for
+// the browser and fails if any of them gets in.
+//
+// Not here yet: the libp2p node, the outbound queue and Helia. They need a browser storage
+// backend (OPFS / IndexedDB) in place of SQLite and files.
+
+export {
+  generateKeyPair,
+  publicKeyToDID,
+  didToPublicKey,
+  buildDIDDocument,
+  signPayload,
+  verifyEnvelope,
+  signPayloadWith,
+  signDetached,
+  signDetachedWith,
+  verifyDetached,
+  keyPairSigner,
+  type Signer,
+  DIDDocumentSchema,
+  SignedEnvelopeSchema,
+  VerificationMethodSchema,
+  type DIDDocument,
+  type SignedEnvelope,
+  type KeyPair,
+} from "./identity/did.js";
+
+export { EventBus, createEventBus, type BusEvents, type BusEventName } from "./messaging/bus.js";
+
+export {
+  validateB2BMessage,
+  isInvalidB2BMessage,
+  isReplayedB2BMessage,
+  NonceRegistry,
+  InvalidB2BMessage,
+  ReplayedB2BMessage,
+  SAPPS_VOCAB_CONTEXT,
+  type ValidateOptions,
+} from "./messaging/schema.js";
+
+export {
+  MemoryReplayGuard,
+  DEFAULT_REPLAY_WINDOW_MS,
+  DEFAULT_REPLAY_MARGIN_MS,
+  type ReplayGuard,
+  type ReplayGuardOptions,
+} from "./messaging/replayGuard.js";
+
+export * from "./config.js";

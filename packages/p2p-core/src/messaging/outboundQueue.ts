@@ -23,7 +23,7 @@
  * TASK-P2P-032
  */
 
-import Database from 'better-sqlite3';
+import type Database from 'better-sqlite3';
 import type { B2BTransaction } from '@sapps/shared-schemas';
 
 // ── Constants ─────────────────────────────────────────────────────────────────

@@ -19,7 +19,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 3 | Network layer | 4 of 4 | none |
 | 4 | Storage policy + seats | 2 of 3 | P2P-021 partial |
 | 5 | Dispatch + async seats | 3 of 3 | none |
-| 6 | Public API, ERP scaffold, UI stores | 1 of 3 | P2P-040; UI-003 partial |
+| 6 | Public API, ERP scaffold, UI stores | 2 of 3 | UI-003 partial |
 | 7 | ERP schemas, BYO scaffold, VerticalGate | 7 of 8 | UI-010 partial |
 | 8 | ERP logic, BYO registry, UI shell | 9 of 11 | UI-002, UI-011 |
 | 9 | ERP hardening, BYO dispatch, UI views | 3 of 12 | see table |
@@ -55,7 +55,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 5 | P2P-033 dispatch pipeline | ✅ | `84947b6`; replay guard, addressee check added later |
 | 5 | TEN-013 async seat unlock | ✅ | `ff894ad` |
 | 5 | TEN-020 billing cycle | ✅ | `billing/cycle.ts` `closeCycle`: month close, once per month, charge via stubbed processor with idempotency key, retry after failure. Seats release by month (no `seatReleasedAt` column). Runs on its own via `startBillingScheduler` (`HubConfig.billing`): hourly, catches up missed months, retries failed charges |
-| 6 | P2P-040 public API | ⬜ | |
+| 6 | P2P-040 public API | ✅ | `core.ts` `createP2PCore({ signer, db, network \| transport, storage? })` returns `{ did, bus, node, helia, dispatch, start, stop }`; `startHub` now builds its P2P layer with it. Browser entry `@sapps/p2p-core/browser` (DID, bus, message validation, memory replay guard, config); `tests/browserBundle.test.ts` bundles it for the browser with esbuild and fails on better-sqlite3, Node built-ins, fs stores or TCP. The node, queue and Helia are Node-only until a browser storage backend exists. Named exports kept for single parts; only `.` and `./browser` paths are exported |
 | 6 | ERP-001 erp-domain scaffold | ✅ | `61cf300` |
 | 6 | UI-003 stores + bus subscriber | 🟡 | `stores/hub.ts` only; no bus subscriber |
 | 7 | ERP-002 B2B routing | ✅ | `a30734e` |
@@ -111,4 +111,4 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 
 P2P-001 ✅ → P2P-002 ✅ → P2P-010 ✅ → P2P-011 ✅ / P2P-012 ✅ → P2P-033 ✅ → ERP-001 ✅ → ERP-002 ✅ → ERP-031/051 ✅ → BYO-032 ✅ → BYO-060 ✅
 
-The critical path is done. Open: the UI waves, P2P-003, P2P-040. No product catalogue exists in the ERP yet, so the chat context has none.
+The critical path is done. Open: the UI waves, P2P-003, P2P-041. No product catalogue exists in the ERP yet, so the chat context has none.

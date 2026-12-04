@@ -18,10 +18,8 @@ import { randomUUID } from "node:crypto";
 import Database from "better-sqlite3";
 import { PublicHubMetadataSchema, VERTICAL_MODULES, type ErpModule, type Vertical } from "@sapps/shared-schemas";
 import {
-  SqliteReplayGuard, createEventBus, createKey, drainNow, initOutboundQueue, keystoreExists, loadKey,
-  receiveEnvelope, startDrainLoop, startSendSubscriber, createNode, startNode, stopNode, initPeerCache,
-  createLibp2pTransport, registerB2BHandler, startPresence,
-  type DispatchContext, type HubProfile, type Presence, type EventBus, type HubNode, type KeystoreHandle, type P2PCoreConfig, type TransportFn,
+  createKey, createP2PCore, drainNow, keystoreExists, loadKey, startPresence,
+  type HubProfile, type Presence, type EventBus, type HubNode, type KeystoreHandle, type P2PCore, type P2PCoreConfig, type TransportFn,
 } from "@sapps/p2p-core";
 import { createErpDb, runMigrations, type ErpDb } from "@sapps/erp-domain/db";
 import { createHubDb, runMigrations as runMigrationsTenancy, type HubDb } from "@sapps/hub-tenancy/db";
@@ -204,13 +202,12 @@ export async function startHub(config: HubConfig): Promise<Hub> {
   }
 }
 
-type NetworkParts = { node?: HubNode; stopHandler?: () => Promise<void>; presence?: Presence; unsubscribeStatus?: () => void };
+type NetworkParts = { core?: P2PCore; presence?: Presence; unsubscribeStatus?: () => void };
 
 async function stopNetwork(network: NetworkParts): Promise<void> {
   network.unsubscribeStatus?.();
   network.presence?.stop();
-  try { await network.stopHandler?.(); } catch { /* the node is stopping anyway */ }
-  try { if (network.node) await stopNode(network.node); } catch { /* nothing more to do */ }
+  try { await network.core?.stop(); } catch { /* nothing more to do */ }
 }
 
 async function startWithKey(
@@ -235,30 +232,19 @@ async function startWithKey(
   const queue = new Database(join(config.dataDir, "queue.db"));
   closers.push(() => queue.close());
   queue.pragma("journal_mode = WAL");
-  initOutboundQueue(queue);
 
-  // 3. P2P pipeline. The keystore handle signs; a message received twice is rejected, across restarts.
-  const bus = createEventBus();
-  // With a network config, the Hub's libp2p node carries the traffic. It is built here and started
-  // only after the ERP is ready for inbound messages (step 5).
-  let networkMode: "online" | "island" | null = null;
-  if (config.network) {
-    initPeerCache(queue);
-    network.node = await createNode(config.network, { identity: key });
-  }
-  const transport: TransportFn = network.node && config.network
-    ? createLibp2pTransport(network.node, config.network, bus, { peerCache: queue })
-    : config.transport!;
-  const ctx: DispatchContext = {
+  // 3. P2P pipeline (p2p-core createP2PCore). The keystore handle signs and is the node identity;
+  // queue.db holds the outbound queue, replay records (a replay is refused across restarts) and the
+  // peer cache. Nothing listens until step 5, after the ERP is ready for inbound messages.
+  const p2p = await createP2PCore({
     signer: key,
     db: queue,
-    bus,
-    transport,
-    // Stored in queue.db, so a replay is still rejected after a restart.
-    replayGuard: new SqliteReplayGuard(queue, config.replayWindowMs !== undefined ? { maxAgeMs: config.replayWindowMs } : {}),
-  };
-  const stopSend = startSendSubscriber(ctx);
-  const stopDrain = startDrainLoop(ctx);
+    ...(config.network ? { network: config.network } : { transport: config.transport! }),
+    ...(config.replayWindowMs !== undefined ? { replayWindowMs: config.replayWindowMs } : {}),
+  });
+  network.core = p2p;
+  const bus = p2p.bus;
+  let networkMode: "online" | "island" | null = null;
 
   // 4. Route inbound messages into the ERP.
   const commandBus: B2BCommandBus = { emit: (event, payload) => bus.emit(event, payload) };
@@ -274,12 +260,10 @@ async function startWithKey(
   // 5. Network. Listen for B2B messages, then start the node: it dials its bootstrap peers (or the peer
   // cache) and reports `online` or `island`. Island is normal: the Hub works, messages queue, and the
   // drain loop sends them when a peer comes back.
-  if (network.node && config.network) {
-    const replayGuard = ctx.replayGuard!;
-    network.stopHandler = await registerB2BHandler(network.node, { bus, hubDid: did, replayGuard });
-    bus.once("NodeReady", (e) => { networkMode = e.mode; });
-    await startNode(network.node, bus, { peerCache: queue });
-    // Whatever queued while the node was down: try it now if a peer was reached.
+  // createP2PCore.start also tries the outbound queue at once when a peer was reached.
+  networkMode = await p2p.start();
+  const node = p2p.node;
+  if (node && config.network) {
     if (config.announce) {
       const announce = config.announce;
       const profileOf = (): HubProfile | null => {
@@ -297,7 +281,7 @@ async function startWithKey(
         };
       };
       network.presence = startPresence({
-        node: network.node, bus, signer: key, config: config.network, peerCache: queue,
+        node, bus, signer: key, config: config.network, peerCache: queue,
         intervalMs: announce.intervalMs ?? 600_000,
         profile: profileOf,
       });
@@ -308,14 +292,13 @@ async function startWithKey(
       });
       if (networkMode === "online") void network.presence.run();
     }
-    if (networkMode === "online") void drainNow(ctx).catch((error) => bus.emit("BusError", { event: "startup-drain", error }));
   }
 
   // 6. Agent. Its sessions follow the node: island after the last peer goes, online when one comes back.
   // A Hub with a custom transport starts online; its transport layer reports changes on the same events.
   let agent: HubAgent | null = null;
   if (config.agent) {
-    let liveMode: "online" | "island" = network.node ? (networkMode ?? "island") : "online";
+    let liveMode: "online" | "island" = p2p.node ? (networkMode ?? "island") : "online";
     bus.on("PeerReconnected", () => { liveMode = "online"; });
     bus.on("PeerDisconnected", () => { liveMode = "island"; });
     try {
@@ -356,27 +339,26 @@ async function startWithKey(
     commandBus,
     custody: { bus: commandBus, myDid: did, vertical: config.vertical, sign: custodySignerFor(key), newId },
     receive: (envelopeJson) => {
-      receiveEnvelope(envelopeJson, { bus, hubDid: did, replayGuard: ctx.replayGuard });
+      p2p.dispatch.receive(envelopeJson);
     },
-    node: network.node ?? null,
+    node: p2p.node,
     networkMode,
     presence: network.presence ?? null,
     agent,
     billing,
-    drainNow: () => drainNow(ctx),
+    drainNow: () => p2p.dispatch.drainNow(),
     stop: () => {
       if (stopped) return Promise.resolve();
       stopped = true;
       stopRouter();
-      stopDrain();
-      stopSend();
       const closeDatabases = () => { for (const close of closers.reverse()) close(); };
-      if (!network.node) {
+      const stopping = stopNetwork(network); // send subscriber and drain loop stop at once, before any await
+      if (!p2p.node) {
         closeDatabases(); // no node: close at once, as before
-        return Promise.resolve();
+        return stopping;
       }
       // The node stops first so nothing arrives while the databases close.
-      return stopNetwork(network).finally(closeDatabases);
+      return stopping.finally(closeDatabases);
     },
   };
 }

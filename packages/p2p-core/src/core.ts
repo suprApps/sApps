@@ -1,0 +1,163 @@
+/**
+ * createP2PCore: the one way to assemble the P2P layer (TASK-P2P-040).
+ *
+ *   const core = await createP2PCore({ signer, db, network })   // or { signer, db, transport }
+ *   startB2BRouter(core.bus, ...)                                // wire inbound handlers
+ *   const mode = await core.start()                              // listen, find peers
+ *   ...
+ *   await core.stop()
+ *
+ * What it builds:
+ *   - the event bus (or uses the one given);
+ *   - the outbound queue, the replay guard and, with a network, the peer cache, all in `db`;
+ *   - with `network`: a libp2p node whose identity is the Hub key (the private key is never read),
+ *     the libp2p transport, and on `start()` the B2B stream handler;
+ *     with `transport`: no node; messages go through the given function;
+ *   - optional Helia block storage (`storage`);
+ *   - the send subscriber (B2BSendRequested on the bus) and the reconnect drain loop.
+ *
+ * Nothing listens until `start()`, so inbound handlers can be wired first. `start()` reports
+ * `online`, `island` (no peer reached; the Hub keeps working and messages queue), or `null` for a
+ * custom transport. `stop()` is safe to call twice and stops everything this made.
+ */
+import type Database from "better-sqlite3";
+import type { Helia } from "helia";
+import { publicKeyToDID, type Signer } from "./identity/did.js";
+import { createEventBus, type EventBus } from "./messaging/bus.js";
+import { initOutboundQueue } from "./messaging/outboundQueue.js";
+import { SqliteReplayGuard } from "./messaging/replayGuard.js";
+import { drainNow, receiveEnvelope, send, startDrainLoop, startSendSubscriber, type DispatchContext, type TransportFn } from "./messaging/dispatch.js";
+import type { B2BTransaction } from "@sapps/shared-schemas";
+import type { P2PCoreConfig } from "./config.js";
+import { createNode, startNode, stopNode, type HubNode } from "./network/node.js";
+import { initPeerCache } from "./network/peerCache.js";
+import { createLibp2pTransport, registerB2BHandler } from "./network/b2bTransport.js";
+import { closeHelia, initHelia, type StorageEnv } from "./storage/helia.js";
+
+export type P2PCoreOptions = {
+  /** Signs for the Hub: pass the keystore handle. */
+  signer: Signer;
+  /** Open SQLite database for the outbound queue, replay records and peer cache. Not closed by `stop()`. */
+  db: Database.Database;
+  /** libp2p settings. Give this or `transport`, not both. */
+  network?: P2PCoreConfig;
+  /** Custom delivery for a Hub without a libp2p node (tests, other transports). */
+  transport?: TransportFn;
+  /** How old a received message may be (ms). Default: the replay guard's default (7 days). */
+  replayWindowMs?: number;
+  /** Open Helia block storage. Default: none. */
+  storage?: { env: StorageEnv; basePath: string };
+  bus?: EventBus;
+};
+
+export type P2PCore = {
+  /** The Hub's did:key, from the signer's public key. */
+  readonly did: string;
+  readonly bus: EventBus;
+  /** The libp2p node, or null with a custom transport. */
+  readonly node: HubNode | null;
+  /** Helia block storage, or null when `storage` was not given. */
+  readonly helia: Helia | null;
+  readonly dispatch: {
+    /** Validate, sign and send now; queued for retry if delivery fails. */
+    send(toHubDid: string, message: B2BTransaction): ReturnType<typeof send>;
+    /** Verify an inbound wire string and put it on the bus. Throws if it is rejected. */
+    receive(envelopeJson: string): B2BTransaction;
+    /** Try everything waiting in the outbound queue now. */
+    drainNow(): ReturnType<typeof drainNow>;
+  };
+  /** How the node found the network at start: online, island, or null (custom transport or not started). */
+  readonly networkMode: "online" | "island" | null;
+  start(): Promise<"online" | "island" | null>;
+  stop(): Promise<void>;
+};
+
+export class InvalidP2PCoreOptions extends Error {
+  constructor(detail: string) {
+    super(`InvalidP2PCoreOptions: ${detail}`);
+    this.name = "InvalidP2PCoreOptions";
+  }
+}
+
+export async function createP2PCore(options: P2PCoreOptions): Promise<P2PCore> {
+  if ((options.network === undefined) === (options.transport === undefined)) {
+    throw new InvalidP2PCoreOptions("give exactly one of `network` or `transport`");
+  }
+  if (typeof options.signer?.sign !== "function" || !(options.signer.publicKey instanceof Uint8Array)) {
+    throw new InvalidP2PCoreOptions("signer needs publicKey and sign()");
+  }
+  const { signer, db } = options;
+  const did = publicKeyToDID(signer.publicKey);
+  const bus = options.bus ?? createEventBus();
+
+  initOutboundQueue(db);
+  let node: HubNode | null = null;
+  let helia: Helia | null = null;
+  try {
+    if (options.network) {
+      initPeerCache(db);
+      node = await createNode(options.network, { identity: signer });
+    }
+    if (options.storage) helia = await initHelia(options.storage.env, options.storage.basePath);
+  } catch (error) {
+    if (helia) await closeHelia(helia).catch(() => {});
+    if (node) await stopNode(node).catch(() => {});
+    throw error;
+  }
+
+  const transport: TransportFn = node && options.network
+    ? createLibp2pTransport(node, options.network, bus, { peerCache: db })
+    : options.transport!;
+  const ctx: DispatchContext = {
+    signer, db, bus, transport,
+    // Stored in `db`, so a replay is still refused after a restart.
+    replayGuard: new SqliteReplayGuard(db, options.replayWindowMs !== undefined ? { maxAgeMs: options.replayWindowMs } : {}),
+  };
+  const stopSend = startSendSubscriber(ctx);
+  const stopDrain = startDrainLoop(ctx);
+
+  let networkMode: "online" | "island" | null = null;
+  let stopHandler: (() => Promise<void>) | null = null;
+  let started = false;
+  let stopped = false;
+
+  const core: P2PCore = {
+    did,
+    bus,
+    node,
+    helia,
+    dispatch: {
+      send: (toHubDid, message) => send(toHubDid, message, ctx),
+      receive: (envelopeJson) => receiveEnvelope(envelopeJson, { bus, hubDid: did, replayGuard: ctx.replayGuard }),
+      drainNow: () => drainNow(ctx),
+    },
+    get networkMode() {
+      return networkMode;
+    },
+
+    async start() {
+      if (stopped) throw new InvalidP2PCoreOptions("this core was stopped");
+      if (started) return networkMode;
+      started = true;
+      if (!node || !options.network) return null;
+      stopHandler = await registerB2BHandler(node, { bus, hubDid: did, replayGuard: ctx.replayGuard! });
+      const onReady = (e: { mode: "online" | "island" }) => { networkMode = e.mode; };
+      bus.once("NodeReady", onReady);
+      await startNode(node, bus, { peerCache: db });
+      // Whatever queued while the node was down: try it now if a peer was reached.
+      if (networkMode === "online") void drainNow(ctx).catch((error) => bus.emit("BusError", { event: "startup-drain", error }));
+      return networkMode;
+    },
+
+    async stop() {
+      if (stopped) return;
+      stopped = true;
+      stopSend();
+      stopDrain();
+      try { await stopHandler?.(); } catch { /* the node is stopping anyway */ }
+      try { if (node) await stopNode(node); } catch { /* nothing more to do */ }
+      try { if (helia) await closeHelia(helia); } catch { /* nothing more to do */ }
+    },
+  };
+  return core;
+}

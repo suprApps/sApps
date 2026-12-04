@@ -8,8 +8,13 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "browser": "./dist/browser.js",
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
+    },
+    "./browser": {
+      "import": "./dist/browser.js",
+      "types": "./dist/browser.d.ts"
     }
   },
   "scripts": {
@@ -57,6 +62,7 @@
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.10",
     "@types/node": "^20.12.12",
+    "esbuild": "^0.28.2",
     "fast-check": "^3.19.0",
     "rimraf": "^6.1.4",
     "typescript": "^5.4.5",
