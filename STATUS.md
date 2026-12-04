@@ -23,7 +23,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 7 | ERP schemas, BYO scaffold, VerticalGate | 7 of 8 | UI-010 partial |
 | 8 | ERP logic, BYO registry, UI shell | 9 of 11 | UI-002, UI-011 |
 | 9 | ERP hardening, BYO dispatch, UI views | 3 of 12 | see table |
-| 10 | Gateway, consumer UI, hardening | 2 of 7 | see table |
+| 10 | Gateway, consumer UI, hardening | 3 of 7 | see table |
 | 11 | Activity log, UI hardening | 1 of 4 | UI-050, UI-051, UI-052 |
 | 12 | Final hardening | 2 of 2 | none |
 
@@ -94,7 +94,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 10 | UI-031 EatOut app | ⬜ | |
 | 10 | UI-032 catalogue | ⬜ | |
 | 10 | UI-040 agent chat panel | ⬜ | |
-| 10 | P2P-041 P2P hardening | ⬜ | |
+| 10 | P2P-041 P2P hardening | ✅ | `p2p-core/tests/hardening.test.ts` runs on every PR: PRIVATE block refused to anonymous and other peers, same answer as a missing block; B2B refused on a tampered or forged signature and on schema failure (before send and on receipt), nothing reaches the bus; the private key is in no keystore handle, keystore file, console output or bus event (key captured at creation); no `console.*` in `src`. Timed on localhost: B2B round trip < 500 ms (median of 5), DHT announce-then-find < 2 s. `pnpm -F @sapps/p2p-core bench`: validate 0.001 ms, sign 0.47 ms, verify 1.7 ms. Audit: no high or critical. Gitleaks in CI |
 | 10 | TEN-030 tenancy hardening | ⬜ | |
 | 11 | BYO-050 activity log | ✅ | `activity_log` table (migrations 0004, 0005): tool name, outcome and duration AES-256-GCM encrypted (own key from the Hub signer); UPDATE always refused, DELETE refused except inside `purge`. `hub-tenancy` `agent/activityLog.ts` stores; `byo-agent` `logging/activityLog.ts` writes only when `telemetry_enabled` is on, and plugs into the gateway and the registry (deregister purges) |
 | 11 | UI-050 accessibility audit | ⬜ | |
@@ -111,4 +111,4 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 
 P2P-001 ✅ → P2P-002 ✅ → P2P-010 ✅ → P2P-011 ✅ / P2P-012 ✅ → P2P-033 ✅ → ERP-001 ✅ → ERP-002 ✅ → ERP-031/051 ✅ → BYO-032 ✅ → BYO-060 ✅
 
-The critical path is done. Open: the UI waves, P2P-003, P2P-041. No product catalogue exists in the ERP yet, so the chat context has none.
+The critical path is done. Open: the UI waves, P2P-003, TEN-030. No product catalogue exists in the ERP yet, so the chat context has none.
