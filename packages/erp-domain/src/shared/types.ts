@@ -7,7 +7,8 @@
  * TASK-ERP-001
  */
 
-export { Vertical, ErpModule } from '@sapps/shared-schemas';
+// Type-only: both are types in shared-schemas, so a plain re-export fails when run as plain ESM.
+export type { Vertical, ErpModule } from '@sapps/shared-schemas';
 
 /** O2CStatus lives in order-to-cash/fsm.ts (canonical). */
 

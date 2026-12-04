@@ -4,3 +4,4 @@ export * from "./custodyCrypto.js";
 export * from "./agentWiring.js";
 export * from "./agentDomainApi.js";
 export * from "./uiServer.js";
+export * from "./run.js";

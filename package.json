@@ -15,6 +15,7 @@
     "test:integration": "pnpm -r --stream test:integration",
     "lint": "pnpm -r --stream lint",
     "typecheck": "pnpm -r --stream typecheck",
+    "hub": "pnpm --filter @sapps/ui build && pnpm --filter @sapps/hub-node start --",
     "clean": "pnpm -r --parallel clean && rm -rf node_modules .turbo"
   },
   "devDependencies": {
