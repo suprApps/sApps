@@ -2,3 +2,4 @@
 export * from "./startHub.js";
 export * from "./custodyCrypto.js";
 export * from "./agentWiring.js";
+export * from "./agentDomainApi.js";

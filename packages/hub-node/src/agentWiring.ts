@@ -25,8 +25,8 @@ import {
 export type HubAgentConfig = {
   /** The Hub's id in the tenancy record (hubs.hub_id). */
   hubId: string;
-  /** One handler per agent tool: the Hub's domain API. */
-  domainApi: DomainApi;
+  /** One handler per agent tool. Default: the erp-domain handler set (agentDomainApi.ts). */
+  domainApi?: DomainApi;
   /** Endpoint probe settings (model name, time limit). */
   probeOptions?: ProbeOptions;
   /** Time limit for one chat call. Default 60 s. */
@@ -53,6 +53,7 @@ export type HubAgent = {
 
 export function createHubAgent(deps: {
   config: HubAgentConfig;
+  domainApi: DomainApi;
   vertical: Vertical;
   db: HubDb;
   signer: HubSigner;
@@ -66,7 +67,7 @@ export function createHubAgent(deps: {
   const activityLog = createActivityLog({ db, store });
   const probeOptions: ProbeOptions = { ...config.probeOptions, ...(config.fetch ? { fetch: config.fetch } : {}) };
   const registry = createAgentRegistry({ db, secrets, activityLog, probeOptions });
-  const gateway = createAgentGateway({ domainApi: config.domainApi, isTelemetryEnabled: activityLog.isEnabled, activityLog });
+  const gateway = createAgentGateway({ domainApi: deps.domainApi, isTelemetryEnabled: activityLog.isEnabled, activityLog });
   const client = createAgentClient({
     // The session's Hub id is checked, so a session for another Hub never gets this Hub's key.
     credentials: (sessionHubId) => (sessionHubId === hubId ? registry.getCredentials(hubId) : null),
