@@ -8,6 +8,8 @@ export const HubSnapshotSchema = z.strictObject({
   name: z.string().min(1).max(200),
   vertical: VerticalSchema,
   status: HubStatusSchema,
+  /** The Hub's live network mode, when the Hub reports it. */
+  networkMode: z.enum(["online", "island"]).optional(),
 });
 export type HubSnapshot = z.infer<typeof HubSnapshotSchema>;
 

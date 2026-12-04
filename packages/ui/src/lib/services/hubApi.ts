@@ -1,0 +1,84 @@
+// Hub-to-UI connection (browser side). Talks to the Hub's local API (hub-node uiServer.ts).
+//
+// The Hub prints a URL like http://127.0.0.1:PORT/#token=...  The token is read from the fragment
+// once, kept in sessionStorage (this tab only, gone when it closes), and removed from the address
+// bar. Every /api/ call sends it as a bearer token, to this same origin only.
+//
+// connectHub plugs the Hub in: the Tenancy API (Hub name, vertical, status, network mode) and the
+// agent chat. Without a token the app stays "not connected".
+import { setTenancyPort, loadHubSnapshot, type TenancyPort } from "./tenancyApi.js";
+import { agentChat, type AgentPort } from "../stores/agent.js";
+import { hubStatus, networkMode } from "../stores/hub.js";
+
+const TOKEN_KEY = "sapps.hubToken";
+const TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/;
+
+type Env = {
+  location: Pick<Location, "hash" | "pathname" | "search">;
+  storage: Pick<Storage, "getItem" | "setItem">;
+  replaceUrl: (url: string) => void;
+};
+
+/** The token from #token=..., saved for this tab and removed from the URL; else the saved one; else null. */
+export function takeToken(env: Env): string | null {
+  const match = /(?:^#|&)token=([^&]+)/.exec(env.location.hash);
+  if (match) {
+    const token = decodeURIComponent(match[1]!);
+    env.replaceUrl(env.location.pathname + env.location.search); // never leave the token in the address bar
+    if (TOKEN_RE.test(token)) {
+      env.storage.setItem(TOKEN_KEY, token);
+      return token;
+    }
+    return null;
+  }
+  const saved = env.storage.getItem(TOKEN_KEY);
+  return saved && TOKEN_RE.test(saved) ? saved : null;
+}
+
+export class HubApiError extends Error {
+  constructor(readonly status: number) {
+    super(`HubApiError: the Hub answered ${status}`);
+    this.name = "HubApiError";
+  }
+}
+
+/** The two ports, on top of a fetch that adds the token. Same-origin paths only. */
+export function hubPorts(token: string, doFetch: typeof fetch = fetch): { tenancy: TenancyPort; agent: AgentPort } {
+  const call = async (path: "/api/hub" | "/api/agent/chat", init: RequestInit = {}) => {
+    const res = await doFetch(path, {
+      ...init,
+      credentials: "omit",
+      headers: { ...(init.headers as Record<string, string> | undefined), authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new HubApiError(res.status);
+    return res.json() as Promise<unknown>;
+  };
+  return {
+    tenancy: { getHubSnapshot: () => call("/api/hub") },
+    agent: {
+      chat: (messages) => call("/api/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages }) }),
+    },
+  };
+}
+
+/** Plug the Hub in. Returns false when there is no token (the app stays "not connected"). */
+export function connectHub(env: Env, doFetch: typeof fetch = fetch): boolean {
+  const token = takeToken(env);
+  if (!token) return false;
+  const ports = hubPorts(token, doFetch);
+  setTenancyPort(ports.tenancy);
+  agentChat.setPort(ports.agent);
+  return true;
+}
+
+/** Re-read status and network mode every `intervalMs`. Returns a stop function. */
+export function pollHubStatus(intervalMs = 15_000): () => void {
+  const timer = setInterval(() => {
+    void loadHubSnapshot().then((s) => {
+      if (!s) return;
+      hubStatus.set(s.status);
+      if (s.networkMode) networkMode.set(s.networkMode);
+    });
+  }, intervalMs);
+  return () => clearInterval(timer);
+}

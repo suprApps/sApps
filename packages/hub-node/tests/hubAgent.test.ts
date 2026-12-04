@@ -203,7 +203,7 @@ describe("startHub agent", () => {
   it("nothing on hub.agent hands out the key", async () => {
     const hub = await start(config(dirs(), domainApi(), agentEndpoint()));
     await hub.agent!.register({ endpointUrl: URL_A, plaintextKey: KEY });
-    expect(Object.keys(hub.agent!).sort()).toEqual(["activity", "chat", "deregister", "handleToolCall", "register", "send", "session", "update", "view"]);
+    expect(Object.keys(hub.agent!).sort()).toEqual(["activity", "chat", "converse", "deregister", "handleToolCall", "register", "send", "session", "update", "view"]);
     expect(JSON.stringify(hub.agent!.view())).not.toMatch(/agent-a|fake-key|sec_/);
     expect("getCredentials" in hub.agent!).toBe(false);
   });

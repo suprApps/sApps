@@ -52,11 +52,25 @@ export type HubAgent = {
    * messages. Throws AgentUserNotAllowed or TypeError; agent errors are returned.
    */
   chat(session: AgentSession, input: { userDid: string; messages: readonly AgentMessage[] }): Promise<AgentResponse | AgentEndpointError>;
+  /**
+   * One user turn with tools: `chat`, then run every tool call the agent asks for through the
+   * gateway (permission, island guard, validation, private-field stripping), hand the results back,
+   * and repeat until the agent answers without tool calls or `maxRounds` (default 4) is reached.
+   * `toolResults` lists the successful tool results, already stripped, for the UI.
+   */
+  converse(session: AgentSession, input: { userDid: string; messages: readonly AgentMessage[]; maxRounds?: number }): Promise<ConverseResult>;
   /** Low-level: send messages exactly as given, with no Hub context. Prefer `chat`. */
   send(session: AgentSession, messages: readonly AgentMessage[]): Promise<AgentResponse | AgentEndpointError>;
   /** The Hub owner's view of the activity log (decrypted). Empty while telemetry is off. */
   activity(): ActivityRecord[];
 };
+
+export type ConverseResult =
+  | { code: "OK"; content: string | null; toolResults: Array<{ toolName: string; content: unknown }>; stoppedEarly: boolean }
+  | AgentEndpointError;
+
+/** Longest tool result text handed back to the agent. */
+const MAX_TOOL_RESULT_CHARS = 8_000;
 
 /** The chat user is not an active member of this Hub's roster. */
 export class AgentUserNotAllowed extends Error {
@@ -92,7 +106,7 @@ export function createHubAgent(deps: {
     ...(config.fetch ? { fetch: config.fetch } : {}),
   });
 
-  return {
+  const hubAgent: HubAgent = {
     register: (input) => registry.register(hubId, input),
     update: (change) => registry.update(hubId, change),
     deregister: () => registry.deregister(hubId),
@@ -108,7 +122,29 @@ export function createHubAgent(deps: {
       const context = assembleAgentContext(deps.hubState(user.did), { userId: user.did, role: user.role }, null);
       return client.send(session, [contextSystemMessage(context), ...messages]);
     },
+    async converse(session, { userDid, messages, maxRounds = 4 }) {
+      const rounds = Math.min(Math.max(Math.trunc(maxRounds) || 1, 1), 8);
+      const conversation: AgentMessage[] = [...messages];
+      const toolResults: Array<{ toolName: string; content: unknown }> = [];
+      for (let round = 0; round < rounds; round++) {
+        const reply = await hubAgent.chat(session, { userDid, messages: conversation });
+        if (reply.code !== "OK") return reply;
+        if (reply.toolCalls.length === 0) return { code: "OK", content: reply.content, toolResults, stoppedEarly: false };
+        conversation.push({
+          role: "assistant",
+          content: reply.content,
+          tool_calls: reply.toolCalls.map((c) => ({ id: c.id, type: "function" as const, function: { name: c.name, arguments: JSON.stringify(c.params ?? null) } })),
+        });
+        for (const call of reply.toolCalls) {
+          const result = await gateway.handleToolCall(session, { toolName: call.name, params: call.params });
+          if (result.code === "OK") toolResults.push({ toolName: call.name, content: result.content });
+          conversation.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(result).slice(0, MAX_TOOL_RESULT_CHARS) });
+        }
+      }
+      return { code: "OK", content: null, toolResults, stoppedEarly: true };
+    },
     send: (session, messages) => client.send(session, messages),
     activity: () => store.list(hubId),
   };
+  return hubAgent;
 }
