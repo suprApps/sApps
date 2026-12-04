@@ -11,6 +11,7 @@ export default defineConfig({
       "packages/p2p-core/vitest.config.ts",
       "packages/byo-agent/vitest.config.ts",
       "packages/hub-node/vitest.config.ts",
+      "packages/ui/vitest.config.ts",
     ],
     coverage: {
       provider: "v8",
