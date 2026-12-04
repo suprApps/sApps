@@ -20,6 +20,7 @@
     "build": "tsc --project tsconfig.json",
     "dev": "tsc --watch --project tsconfig.json",
     "test": "vitest run",
+    "bench": "vitest bench --run",
     "test:unit": "vitest run --reporter verbose",
     "typecheck": "tsc --noEmit",
     "clean": "rimraf dist *.tsbuildinfo",
