@@ -7,7 +7,8 @@
  *   1. Read and check the config (strict; paths are relative to the config file).
  *   2. Start the Hub (keystore, databases, P2P). Without `network`, the Hub runs offline: messages
  *      are queued, nothing is sent.
- *   3. Make the Hub's tenancy record as a draft if it does not exist yet (the UI then shows onboarding).
+ *   3. Make the Hub's tenancy record as a draft if it does not exist yet (the UI then shows onboarding),
+ *      and, on a Hub with no users yet, make `userDid` its first owner (write-once).
  *   4. Start the UI server on 127.0.0.1 and print the URL to open. The URL holds the access token.
  *
  * The keystore passphrase comes only from SAPPS_KS_PASS, never from the config file.
@@ -18,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { VerticalSchema } from "@sapps/shared-schemas";
 import { P2PCoreConfigSchema } from "@sapps/p2p-core";
-import { createHub, getHubPublicProfile } from "@sapps/hub-tenancy";
+import { bootstrapOwner, createHub, getActiveHubUser, getHubPublicProfile, OwnerAlreadySet } from "@sapps/hub-tenancy";
 import { startHub, type Hub } from "./startHub.js";
 import { startUiServer, type UiServer } from "./uiServer.js";
 
@@ -33,6 +34,8 @@ export const HubRunConfigSchema = z.strictObject({
   keystoreDir: z.string().min(1),
   /** Who uses the UI. Must be an active Hub user to chat with the agent. */
   userDid: z.string().startsWith("did:"),
+  /** The owner's display name. On a Hub with no users yet, `userDid` becomes its owner (once). */
+  ownerName: z.string().trim().min(1).max(100).default("Owner"),
   /** Make the Hub key on the first start. Default false: a lost key file should stop the Hub. */
   createKeyIfMissing: z.boolean().default(false),
   ui: z.strictObject({
@@ -55,7 +58,15 @@ export class InvalidRunConfig extends Error {
   }
 }
 
-export type RunningHub = { hub: Hub; ui: UiServer; stop(): Promise<void> };
+export type RunningHub = {
+  hub: Hub;
+  ui: UiServer;
+  /** True when this start made `userDid` the Hub's first owner. */
+  ownerCreated: boolean;
+  /** False when `userDid` is not an active Hub user: the UI works, the agent chat refuses. */
+  userActive: boolean;
+  stop(): Promise<void>;
+};
 
 /** `--config <path>` from the command line. */
 export function parseArgs(argv: readonly string[]): { configPath: string } {
@@ -115,6 +126,18 @@ export async function runHub(config: HubRunConfig, env: { SAPPS_KS_PASS?: string
     } else if (record.did !== hub.did || record.vertical !== config.vertical) {
       throw new InvalidRunConfig("the tenancy record does not match this Hub's key or vertical");
     }
+    // First start: the UI user becomes the owner. Write-once; later starts change nothing.
+    let ownerCreated = false;
+    if (!getActiveHubUser(hub.tenancyDb, config.tenancyHubId, config.userDid)) {
+      try {
+        bootstrapOwner(hub.tenancyDb, config.tenancyHubId, { did: config.userDid, name: config.ownerName });
+        ownerCreated = true;
+      } catch (error) {
+        if (!(error instanceof OwnerAlreadySet)) throw error;
+        // The Hub already has users and this DID is not an active one: it can use the UI, not chat.
+      }
+    }
+    const userActive = getActiveHubUser(hub.tenancyDb, config.tenancyHubId, config.userDid) !== null;
     const ui = await startUiServer(hub, {
       hubId: config.tenancyHubId,
       userDid: config.userDid,
@@ -125,6 +148,8 @@ export async function runHub(config: HubRunConfig, env: { SAPPS_KS_PASS?: string
     return {
       hub,
       ui,
+      ownerCreated,
+      userActive,
       async stop() {
         if (stopped) return;
         stopped = true;

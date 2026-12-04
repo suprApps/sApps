@@ -6,6 +6,7 @@
   "dataDir": "./.hub/data",
   "keystoreDir": "./.hub/keys",
   "userDid": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+  "ownerName": "Me",
   "createKeyIfMissing": true,
   "ui": { "port": 4180 }
 }

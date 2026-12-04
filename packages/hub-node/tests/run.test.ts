@@ -97,6 +97,25 @@ describe("runHub", () => {
     expect(JSON.parse(hub.body)).toEqual({ name: "Mill", vertical: "Manufacturer", status: "draft", networkMode: "island" });
     expect((await get(r.ui.url, "/hub", "")).body).toContain("<title>shell</title>");
     expect(r.hub.agent).not.toBeNull();
+    // The UI user is now the owner, so the agent chat accepts them.
+    expect(r.ownerCreated).toBe(true);
+    expect(r.userActive).toBe(true);
+    expect(r.hub.tenancyDb.$client.prepare("SELECT did, role, bootstrap FROM hub_users").all()).toEqual([{ did: USER, role: "owner", bootstrap: 1 }]);
+  });
+
+  it("owner setup happens once: a restart, or another DID later, makes no new owner", async () => {
+    const dir = tmp();
+    const config = loadRunConfig(writeConfig(dir));
+    await (await runHub(config, { SAPPS_KS_PASS: PASS })).stop();
+    const again = await runHub(config, { SAPPS_KS_PASS: PASS });
+    expect(again.ownerCreated).toBe(false);
+    expect(again.userActive).toBe(true);
+    await again.stop();
+    const stranger = await runHub({ ...config, userDid: "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH" }, { SAPPS_KS_PASS: PASS });
+    running.push(stranger);
+    expect(stranger.ownerCreated).toBe(false);
+    expect(stranger.userActive).toBe(false);
+    expect(stranger.hub.tenancyDb.$client.prepare("SELECT did FROM hub_users").all()).toEqual([{ did: USER }]);
   });
 
   it("restart: same key and record, a new token each time; stop is safe twice", async () => {
