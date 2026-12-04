@@ -7,7 +7,7 @@ import { createToolDispatcher, type DomainApi } from "../src/routing/dispatcher.
 import { TOOL_MANIFEST } from "../src/tools/catalogue.js";
 
 const hubState = { inventory: Array.from({ length: 10_000 }, (_, i) => ({ sku: `S${i}`, qtyOnHand: i, unitCost: 1 })) };
-const user = { did: "did:key:z6MkMe", role: "staff" };
+const user = { userId: "did:key:z6MkMe", role: "staff" };
 const api = Object.fromEntries(TOOL_MANIFEST.map((t) => [t.name, () => null])) as unknown as DomainApi;
 const dispatcher = createToolDispatcher(api);
 const params = { supplierDID: "did:key:z6MkS", lines: Array.from({ length: 50 }, (_, i) => ({ productId: `P${i}`, quantity: 1, unitPrice: 2 })) };

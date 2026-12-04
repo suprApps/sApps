@@ -8,6 +8,7 @@ export default defineConfig({
     // Workspace packages resolve to their source, so tests do not need a build.
     alias: [
       { find: /^@sapps\/shared-schemas$/, replacement: src("shared-schemas") },
+      { find: /^@sapps\/erp-domain\/projection$/, replacement: src("erp-domain", "shared/projection.ts") },
       { find: /^@sapps\/hub-tenancy\/db$/, replacement: src("hub-tenancy", "db/index.ts") },
       { find: /^@sapps\/hub-tenancy$/, replacement: src("hub-tenancy") },
       // Test-only: real Ed25519 keys for the secret store key.

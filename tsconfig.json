@@ -26,6 +26,7 @@
       "@sapps/shared-schemas": ["./packages/shared-schemas/src/index.ts"],
       "@sapps/p2p-core": ["./packages/p2p-core/src/index.ts"],
       "@sapps/erp-domain/db": ["./packages/erp-domain/src/db/index.ts"],
+      "@sapps/erp-domain/projection": ["./packages/erp-domain/src/shared/projection.ts"],
       "@sapps/erp-domain": ["./packages/erp-domain/src/index.ts"],
       "@sapps/hub-tenancy/db": ["./packages/hub-tenancy/src/db/index.ts"],
       "@sapps/hub-tenancy": ["./packages/hub-tenancy/src/index.ts"],

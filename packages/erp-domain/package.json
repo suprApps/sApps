@@ -11,6 +11,10 @@
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
     },
+    "./projection": {
+      "import": "./dist/shared/projection.js",
+      "types": "./dist/shared/projection.d.ts"
+    },
     "./procure-to-pay": {
       "import": "./dist/procure-to-pay/index.js",
       "types": "./dist/procure-to-pay/index.d.ts"

@@ -32,6 +32,9 @@ importers:
 
   packages/byo-agent:
     dependencies:
+      '@sapps/erp-domain':
+        specifier: workspace:*
+        version: link:../erp-domain
       '@sapps/hub-tenancy':
         specifier: workspace:*
         version: link:../hub-tenancy
@@ -45,6 +48,9 @@ importers:
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.43
+      fast-check:
+        specifier: ^3.19.0
+        version: 3.23.2
       rimraf:
         specifier: ^6.1.4
         version: 6.1.4
