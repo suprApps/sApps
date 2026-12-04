@@ -4,6 +4,6 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["src/**/*", "tests/errors.test.ts", "tests/dispatcher.test.ts", "tests/gateway.test.ts"],
+  "include": ["src/**/*", "tests/errors.test.ts", "tests/dispatcher.test.ts", "tests/gateway.test.ts", "tests/agentClient.test.ts"],
   "exclude": ["node_modules", "dist"]
 }
