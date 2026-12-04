@@ -97,6 +97,9 @@ importers:
 
   packages/hub-node:
     dependencies:
+      '@sapps/byo-agent':
+        specifier: workspace:*
+        version: link:../byo-agent
       '@sapps/erp-domain':
         specifier: workspace:*
         version: link:../erp-domain

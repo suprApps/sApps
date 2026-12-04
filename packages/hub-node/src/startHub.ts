@@ -34,6 +34,7 @@ import {
   type B2BCommandBus, type LocalDeps,
 } from "@sapps/erp-domain";
 import { custodySignerFor, verifyCustodySignature } from "./custodyCrypto.js";
+import { createHubAgent, type HubAgent, type HubAgentConfig } from "./agentWiring.js";
 
 export class InvalidHubConfig extends Error {
   constructor(detail: string) {
@@ -104,6 +105,12 @@ export type HubConfig = {
     /** Default one hour. */
     intervalMs?: number;
   };
+  /**
+   * The Hub owner's own AI agent (BYO-Agent). Builds the registry, gateway, encrypted activity log
+   * and HTTPS client on this Hub's key and hub.db. The agent's tools run through `domainApi`.
+   * Nothing about the agent reaches billing, B2B messages or the DHT.
+   */
+  agent?: HubAgentConfig;
   /** Delivers a signed envelope to another Hub, for a Hub with no libp2p node (tests, custom transports). */
   transport?: TransportFn;
   newId?: () => string;
@@ -135,6 +142,8 @@ export type Hub = {
   readonly billing: BillingScheduler | null;
   /** Announces this Hub and remembers peers. Null unless `announce` was configured. */
   readonly presence: Presence | null;
+  /** The Hub owner's agent: register, sessions, tool calls, chat. Null unless `agent` was configured. */
+  readonly agent: HubAgent | null;
   /** Send everything waiting in the outbound queue now (call on startup once the transport is up). */
   drainNow(): ReturnType<typeof drainNow>;
   /** Stop the node, stop listening, and close the databases. Safe to call twice. */
@@ -160,6 +169,10 @@ export async function startHub(config: HubConfig): Promise<Hub> {
     const ok = PublicHubMetadataSchema.pick({ hubId: true }).safeParse(config.announce);
     if (!ok.success) throw new InvalidHubConfig(`announce: ${ok.error.issues[0]?.path.join(".") || "(root)"} is not valid`);
     if (config.announce.intervalMs !== undefined && !(config.announce.intervalMs >= 100)) throw new InvalidHubConfig("announce.intervalMs must be at least 100");
+  }
+  if (config.agent) {
+    if (!PublicHubMetadataSchema.pick({ hubId: true }).safeParse(config.agent).success) throw new InvalidHubConfig("agent.hubId is not valid");
+    if (typeof config.agent.domainApi !== "object" || config.agent.domainApi === null) throw new InvalidHubConfig("agent.domainApi is required");
   }
 
   // 1. Keystore first. Wrong passphrase => loadKey throws, and nothing has been created yet.
@@ -293,7 +306,21 @@ async function startWithKey(
     if (networkMode === "online") void drainNow(ctx).catch((error) => bus.emit("BusError", { event: "startup-drain", error }));
   }
 
-  // 6. Billing: last, once everything it might report through is running.
+  // 6. Agent. Its sessions follow the node: island after the last peer goes, online when one comes back.
+  // A Hub with a custom transport starts online; its transport layer reports changes on the same events.
+  let agent: HubAgent | null = null;
+  if (config.agent) {
+    let liveMode: "online" | "island" = network.node ? (networkMode ?? "island") : "online";
+    bus.on("PeerReconnected", () => { liveMode = "online"; });
+    bus.on("PeerDisconnected", () => { liveMode = "island"; });
+    try {
+      agent = createHubAgent({ config: config.agent, vertical: config.vertical, db: tenancyDb, signer: key, networkMode: () => liveMode });
+    } catch (error) {
+      throw new InvalidHubConfig(`agent: ${error instanceof Error ? error.message : "could not be set up"}`);
+    }
+  }
+
+  // 7. Billing: last, once everything it might report through is running.
   let billing: BillingScheduler | null = null;
   if (config.billing) {
     billing = startBillingScheduler(tenancyDb, {
@@ -322,6 +349,7 @@ async function startWithKey(
     node: network.node ?? null,
     networkMode,
     presence: network.presence ?? null,
+    agent,
     billing,
     drainNow: () => drainNow(ctx),
     stop: () => {

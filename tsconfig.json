@@ -28,7 +28,8 @@
       "@sapps/erp-domain/db": ["./packages/erp-domain/src/db/index.ts"],
       "@sapps/erp-domain": ["./packages/erp-domain/src/index.ts"],
       "@sapps/hub-tenancy/db": ["./packages/hub-tenancy/src/db/index.ts"],
-      "@sapps/hub-tenancy": ["./packages/hub-tenancy/src/index.ts"]
+      "@sapps/hub-tenancy": ["./packages/hub-tenancy/src/index.ts"],
+      "@sapps/byo-agent": ["./packages/byo-agent/src/index.ts"]
     }
   },
   "exclude": [
