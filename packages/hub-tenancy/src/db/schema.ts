@@ -131,3 +131,28 @@ export const agentConfig = sqliteTable("agent_config", {
   keyMatches:   check("agent_config_key_matches_status", sql`(${t.status} = 'registered') = (${t.keyRef} is not null)`),
   httpsOnly:    check("agent_config_https_only", sql`${t.endpointUrl} like 'https://%'`),
 }));
+
+// ── Agent activity log (BYO-050; APPEND-ONLY: triggers in migration 0005) ────
+//
+// Opt-in telemetry for the Hub owner. Tool name, outcome and duration are AES-256-GCM encrypted in
+// `ciphertext`; only the Hub id and time are in clear, for ordering and purge.
+// HARD RULE: no token count, model name, prompt, response or cost column is ever added here.
+
+export const activityLog = sqliteTable("activity_log", {
+  logId:      text("log_id").primaryKey(),                   // UUID
+  hubId:      text("hub_id").notNull().references(() => hubs.hubId),
+  createdAt:  integer("created_at").notNull(),               // Unix ms
+  iv:         blob("iv", { mode: "buffer" }).notNull(),      // 12 bytes
+  ciphertext: blob("ciphertext", { mode: "buffer" }).notNull(), // JSON { toolName, status, durationMs } + 16-byte tag
+}, (t) => ({
+  hubTimeIdx: index("activity_log_hub_time_idx").on(t.hubId, t.createdAt),
+  ivValid:    check("activity_log_iv_length", sql`length(${t.iv}) = 12`),
+}));
+
+/**
+ * A row here, for the length of one transaction, is what lets the DELETE trigger on activity_log
+ * pass for that Hub. Only `purge` (deregister, Hub purge) writes it.
+ */
+export const activityLogPurge = sqliteTable("activity_log_purge", {
+  hubId: text("hub_id").primaryKey(),
+});

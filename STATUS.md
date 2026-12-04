@@ -24,7 +24,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 8 | ERP logic, BYO registry, UI shell | 9 of 11 | UI-002, UI-011 |
 | 9 | ERP hardening, BYO dispatch, UI views | 3 of 12 | see table |
 | 10 | Gateway, consumer UI, hardening | 1 of 7 | see table |
-| 11 | Activity log, UI hardening | 0 of 4 | all |
+| 11 | Activity log, UI hardening | 1 of 4 | UI-050, UI-051, UI-052 |
 | 12 | Final hardening | 0 of 2 | all |
 
 ## Tasks
@@ -79,7 +79,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 8 | UI-011 hub shell layout | ⬜ | |
 | 9 | ERP-060 projection audit | ✅ | `a484f8c`; consumer order, invoice, shipment views |
 | 9 | ERP-061 cross-hub roundtrip | 🟡 | PO round trip in `crossHubPo.test.ts`; O2C and custody round trips not in this suite |
-| 9 | BYO-011 registration lifecycle | ✅ | `registration/agentConfig.ts`: register, update, deregister, status; probe first, key kept only AES-GCM encrypted (store key derived from the Hub key). Activity log purge is a hook until BYO-050. Not wired into `startHub` yet |
+| 9 | BYO-011 registration lifecycle | ✅ | `registration/agentConfig.ts`: register, update, deregister, status; probe first, key kept only AES-GCM encrypted (store key derived from the Hub key). Deregister purges the activity log (BYO-050). Not wired into `startHub` yet |
 | 9 | BYO-031 dispatcher | ✅ | `routing/dispatcher.ts` `createToolDispatcher(domainApi)`: zod check, then the handler gets the parsed params; a thrown domain error becomes `DOMAIN_ERROR` (error name plus one cleaned line), runtime and driver errors become `InternalError`. `tools/catalogue.ts` holds the 11-tool `TOOL_MANIFEST` from the design. Real erp-domain handlers not wired yet (BYO-032) |
 | 9 | UI-012 sync badge + conflict | 🟡 | `SyncBadge.svelte` only; no conflict panel |
 | 9 | UI-013 onboarding wizard | ⬜ | |
@@ -89,14 +89,14 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 9 | UI-023 O2C views | ⬜ | |
 | 9 | UI-024 supply chain timeline | ⬜ | |
 | 9 | UI-030 consumer shell | ⬜ | |
-| 10 | BYO-032 full gateway | ✅ | `gateway.ts` `createAgentGateway`: init (tools by vertical and network mode), handleToolCall (permission, island guard, validate, dispatch, strip private fields, opt-in log). Only sessions it made are accepted. Gaps: activity log is a port until BYO-050; real erp-domain handlers and `startHub` not wired. Owner decision: `roll_up_bom_cost` (Manufacturer, Farm) may return cost fields (`resultAllows: ["cost"]`); every other tool has costs removed, and margins, keys and roster are always removed |
+| 10 | BYO-032 full gateway | ✅ | `gateway.ts` `createAgentGateway`: init (tools by vertical and network mode), handleToolCall (permission, island guard, validate, dispatch, strip private fields, opt-in log). Only sessions it made are accepted. Gaps: real erp-domain handlers and `startHub` not wired. Owner decision: `roll_up_bom_cost` (Manufacturer, Farm) may return cost fields (`resultAllows: ["cost"]`); every other tool has costs removed, and margins, keys and roster are always removed |
 | 10 | BYO-040 HTTPS client | ⬜ | |
 | 10 | UI-031 EatOut app | ⬜ | |
 | 10 | UI-032 catalogue | ⬜ | |
 | 10 | UI-040 agent chat panel | ⬜ | |
 | 10 | P2P-041 P2P hardening | ⬜ | |
 | 10 | TEN-030 tenancy hardening | ⬜ | |
-| 11 | BYO-050 activity log | ⬜ | |
+| 11 | BYO-050 activity log | ✅ | `activity_log` table (migrations 0004, 0005): tool name, outcome and duration AES-256-GCM encrypted (own key from the Hub signer); UPDATE always refused, DELETE refused except inside `purge`. `hub-tenancy` `agent/activityLog.ts` stores; `byo-agent` `logging/activityLog.ts` writes only when `telemetry_enabled` is on, and plugs into the gateway and the registry (deregister purges) |
 | 11 | UI-050 accessibility audit | ⬜ | |
 | 11 | UI-051 type safety check | ⬜ | |
 | 11 | UI-052 consumer privacy suite | ⬜ | |
@@ -111,4 +111,4 @@ REQ-P2P-013 reconnect watcher and in-order queue drain (node.ts, outboundQueue.t
 
 P2P-001 ✅ → P2P-002 ✅ → P2P-010 ✅ → P2P-011 ✅ / P2P-012 ✅ → P2P-033 ✅ → ERP-001 ✅ → ERP-002 ✅ → ERP-031/051 ✅ → BYO-032 ✅ → BYO-060 ⬜
 
-The open step on the path is BYO-060 hardening, which needs BYO-040 and BYO-050 first.
+The open step on the path is BYO-060 hardening, which needs BYO-040 first.
