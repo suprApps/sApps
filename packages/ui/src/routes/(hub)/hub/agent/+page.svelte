@@ -3,7 +3,7 @@
   // agent in with `agentChat.setPort(...)`.
   import ChatThread from "$components/agent/ChatThread.svelte";
   import { agentChat } from "$stores/agent.js";
-  import { isOnline } from "$stores/hub.js";
+  import { isOnline, readOnly } from "$stores/hub.js";
 </script>
 
-<ChatThread agent={agentChat} offline={!$isOnline} />
+<ChatThread agent={agentChat} offline={!$isOnline} readOnly={$readOnly} />

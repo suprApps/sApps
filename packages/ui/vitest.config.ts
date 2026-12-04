@@ -13,6 +13,7 @@ export default defineConfig({
       { find: /^\$components\/(.*)$/, replacement: src("lib/components/$1") },
       { find: /^\$lib\/(.*)$/, replacement: src("lib/$1") },
       { find: /^@sapps\/shared-schemas$/, replacement: path.resolve(__dirname, "../shared-schemas/src/index.ts") },
+      { find: /^@sapps\/erp-domain\/verticals$/, replacement: path.resolve(__dirname, "../erp-domain/src/verticals/index.ts") },
     ],
   },
   test: {
