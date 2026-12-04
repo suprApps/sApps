@@ -10,6 +10,7 @@ export default defineConfig({
       { find: /^@sapps\/shared-schemas$/, replacement: src("shared-schemas") },
       { find: /^@sapps\/p2p-core$/, replacement: src("p2p-core") },
       { find: /^@sapps\/erp-domain\/db$/, replacement: src("erp-domain", "db/index.ts") },
+      { find: /^@sapps\/erp-domain\/projection$/, replacement: src("erp-domain", "shared/projection.ts") },
       { find: /^@sapps\/erp-domain$/, replacement: src("erp-domain") },
       { find: /^@sapps\/hub-tenancy\/db$/, replacement: src("hub-tenancy", "db/index.ts") },
       { find: /^@sapps\/hub-tenancy$/, replacement: src("hub-tenancy") },

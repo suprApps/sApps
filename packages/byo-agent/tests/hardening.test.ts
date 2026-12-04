@@ -110,7 +110,7 @@ describe("BYO-060 checklist", () => {
 describe("BYO-060 performance (timed; vitest bench gives the detail)", () => {
   it("assembleAgentContext with 10 000 inventory records takes under 50 ms", () => {
     const hubState = { inventory: Array.from({ length: 10_000 }, (_, i) => ({ sku: `S${i}`, qtyOnHand: i, unitCost: 1 })) };
-    const user = { did: "did:key:z6MkMe", role: "staff" };
+    const user = { userId: "did:key:z6MkMe", role: "staff" };
     assembleAgentContext(hubState, user, "get_inventory_levels"); // warm up
     const runs = Array.from({ length: 5 }, () => {
       const t = performance.now();
