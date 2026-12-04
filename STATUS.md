@@ -21,7 +21,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 5 | Dispatch + async seats | 3 of 3 | none |
 | 6 | Public API, ERP scaffold, UI stores | 2 of 3 | UI-003 partial |
 | 7 | ERP schemas, BYO scaffold, VerticalGate | 7 of 8 | UI-010 partial |
-| 8 | ERP logic, BYO registry, UI shell | 10 of 11 | UI-002 |
+| 8 | ERP logic, BYO registry, UI shell | 11 of 11 | none |
 | 9 | ERP hardening, BYO dispatch, UI views | 3 of 12 | see table |
 | 10 | Gateway, consumer UI, hardening | 5 of 7 | UI-031, UI-032 |
 | 11 | Activity log, UI hardening | 1 of 4 | UI-050, UI-051, UI-052 |
@@ -75,7 +75,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 8 | BYO-010 endpoint validation | ✅ | `registration/validation.ts` `probeEndpoint`: https only, no redirects, 10 s, reply capped at 1 MiB, URL and key never in errors |
 | 8 | BYO-020 assembleAgentContext | ✅ | `context/assemble.ts`: pure; hub name and vertical, the user's id and role, and per-tool sections (`TOOL_SECTIONS`; plain chat gets all). Allowlist per section (inventory, the user's own orders, catalogue), plain values only, 200 items and 500 characters max, then erp-domain's consumer denylist (`@sapps/erp-domain/projection`). `contextAudit.test.ts` incl. a 500-case fast-check fuzz; 10 000 records in 0.25 ms (bench) |
 | 8 | BYO-030 typed errors | ✅ | `routing/errors.ts`: four plain frozen objects with a literal `code`; compile-time exhaustive switch checked by `tsconfig.test.json`. BYO-010's `AgentEndpointError` moved to this type |
-| 8 | UI-002 PWA shell | ⬜ | |
+| 8 | UI-002 PWA shell | ✅ | `src/service-worker.ts` (SvelteKit's own service worker): precaches every build and static file plus the shell page, serves pages from the network with the cached shell as fallback, `/api/` network-first, old caches removed. `static/manifest.webmanifest` + icon. `lib/services/offlineQueue.ts`: actions taken offline kept in IndexedDB (idb-keyval, strict schema, max 500), counted in the queue counter. Playwright `ui/e2e/pwa.spec.ts`: offline first open of a nested route from the service worker in < 1.5 s; a queued action is still in IndexedDB after an offline reload; manifest served. Deviation: vite-plugin-pwa was dropped (it runs outside SvelteKit 3's client build and saw none of the app's files); asset URLs set to absolute so the shell works on nested routes. No UI action queues itself yet (the test enqueues through the e2e hook) |
 | 8 | UI-011 hub shell layout | ✅ | App setup: `vite.config.ts` (SvelteKit 3 config, static SPA, Tailwind), `app.html`, root layout (no SSR). `(hub)/+layout` with `AppShell`: header (name, `SyncBadge`, `QueueCounter`), `OfflineBanner` on island, suspension banner, not-connected notice, `NavRail` from `lib/nav.ts` `navItemsFor` (rule pack decides). `+layout.ts` seeds stores from `tenancyApi` (strict schema, injected port) and sends draft to `/onboarding`, terminated to `/closed`. Tests: `ui/tests/shell.test.ts` (13, server-rendered) and Playwright `ui/e2e/shell.spec.ts` (4: offline banner, suspended disables agent input, BOM nav by vertical, agent panel island/online with history) in a new CI job. The e2e build alone (`--mode e2e`) exposes the stores to Playwright |
 | 9 | ERP-060 projection audit | ✅ | `a484f8c`; consumer order, invoice, shipment views |
 | 9 | ERP-061 cross-hub roundtrip | 🟡 | PO round trip in `crossHubPo.test.ts`; O2C and custody round trips not in this suite |
