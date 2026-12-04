@@ -68,6 +68,16 @@ export function getActiveCount(db: HubDb, hubId: string, now: Date = new Date())
   return row?.n ?? 0;
 }
 
+/** An active roster member of the Hub, or null (not on the roster, another Hub's user, or deactivated). */
+export function getActiveHubUser(db: HubDb, hubId: string, did: string): { did: string; role: HubRole } | null {
+  const row = db
+    .select({ did: hubUsers.did, role: hubUsers.role })
+    .from(hubUsers)
+    .where(and(eq(hubUsers.did, did), eq(hubUsers.hubId, hubId), eq(hubUsers.status, "active")))
+    .get();
+  return row ? { did: row.did, role: HubRoleSchema.parse(row.role) } : null;
+}
+
 /**
  * Add a business user. Throws HubNotFound, HubNotWritable, SeatLimitExceeded,
  * or UserAlreadyOnRoster. Nothing is written on failure.

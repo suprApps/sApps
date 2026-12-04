@@ -36,6 +36,7 @@ import {
 import { custodySignerFor, verifyCustodySignature } from "./custodyCrypto.js";
 import { createHubAgent, type HubAgent, type HubAgentConfig } from "./agentWiring.js";
 import { createErpAgentDomainApi } from "./agentDomainApi.js";
+import { buildAgentHubState } from "./agentHubState.js";
 
 export class InvalidHubConfig extends Error {
   constructor(detail: string) {
@@ -320,7 +321,12 @@ async function startWithKey(
     try {
       const domainApi = config.agent.domainApi
         ?? createErpAgentDomainApi({ erpDb, hubId: config.agent.hubId, did, vertical: config.vertical, commandBus, newId });
-      agent = createHubAgent({ config: config.agent, domainApi, vertical: config.vertical, db: tenancyDb, signer: key, networkMode: () => liveMode });
+      const agentHubId = config.agent.hubId;
+      agent = createHubAgent({
+        config: config.agent, domainApi, vertical: config.vertical,
+        hubState: (userDid) => buildAgentHubState({ tenancyDb, erpDb, hubId: agentHubId }, userDid),
+        db: tenancyDb, signer: key, networkMode: () => liveMode,
+      });
     } catch (error) {
       throw new InvalidHubConfig(`agent: ${error instanceof Error ? error.message : "could not be set up"}`);
     }
