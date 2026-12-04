@@ -37,6 +37,10 @@ export const hubUsers = sqliteTable("hub_users", {
   deactivatedAt:  text("deactivated_at"),
 }, (t) => ({
   hubIdx:      index("hub_users_hub_idx").on(t.hubId),
+  // Owner bootstrap is write-once: at most one bootstrap user per Hub, ever (rows are never deleted).
+  oneBootstrap: uniqueIndex("hub_users_one_bootstrap_uq").on(t.hubId).where(sql`${t.bootstrap} = 1`),
+  // Only an owner can be the bootstrap user.
+  bootstrapIsOwner: check("hub_users_bootstrap_is_owner", sql`${t.bootstrap} = 0 or ${t.role} = 'owner'`),
   roleValid:   check("hub_users_role_valid", sql`${t.role} in ('owner','admin','staff')`),
   statusValid: check("hub_users_status_valid", sql`${t.status} in ('active','deactivated')`),
   // A user is deactivated exactly when it has a deactivation time.

@@ -78,6 +78,33 @@ export function getActiveHubUser(db: HubDb, hubId: string, did: string): { did: 
   return row ? { did: row.did, role: HubRoleSchema.parse(row.role) } : null;
 }
 
+export class OwnerAlreadySet extends Error {
+  constructor(public readonly hubId: string) {
+    super(`OwnerAlreadySet: hub ${hubId} already has users; the first owner is set only once`);
+    this.name = "OwnerAlreadySet";
+  }
+}
+
+const OwnerParamsSchema = z.object({ did: HubUserSchema.shape.did, name: HubUserSchema.shape.name });
+
+/**
+ * Make the first owner of a Hub. Write-once: only while the Hub has no users at all, and at most one
+ * bootstrap user per Hub ever (also a unique index in the database). Allowed for a `draft` or
+ * `active` Hub. No seat check: a draft Hub is not billed, and activation needs a seat block, which
+ * covers the owner. Throws HubNotFound, HubNotWritable, OwnerAlreadySet. Nothing is written on failure.
+ */
+export function bootstrapOwner(db: HubDb, hubId: string, params: { did: string; name: string }, now: Date = new Date()): void {
+  const { did, name } = OwnerParamsSchema.parse(params);
+  db.transaction((tx) => {
+    const hub = tx.select().from(hubs).where(eq(hubs.hubId, hubId)).get();
+    if (!hub) throw new HubNotFound(hubId);
+    if (hub.status !== "draft" && hub.status !== "active") throw new HubNotWritable(hubId, hub.status);
+    if (tx.select({ did: hubUsers.did }).from(hubUsers).where(eq(hubUsers.hubId, hubId)).get()) throw new OwnerAlreadySet(hubId);
+    if (tx.select({ did: hubUsers.did }).from(hubUsers).where(eq(hubUsers.did, did)).get()) throw new UserAlreadyOnRoster(did);
+    tx.insert(hubUsers).values({ did, hubId, name, role: "owner", status: "active", bootstrap: true, addedAt: now.toISOString() }).run();
+  });
+}
+
 /**
  * Add a business user. Throws HubNotFound, HubNotWritable, SeatLimitExceeded,
  * or UserAlreadyOnRoster. Nothing is written on failure.
