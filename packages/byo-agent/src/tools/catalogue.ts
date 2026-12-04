@@ -65,6 +65,9 @@ export const TOOL_MANIFEST = [
     parameters: z.object({ bomId: z.uuid() }),
     allowedVerticals: ["Manufacturer", "Farm"],
     requiresOnline: false,
+    // Owner decision (PR #9): the cost roll-up is the point of this tool, so its result keeps cost
+    // fields. Every other tool still has all cost figures removed.
+    resultAllows: ["cost"],
   }),
   defineTool({
     name: "create_production_plan",

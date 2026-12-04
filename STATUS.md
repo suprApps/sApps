@@ -23,7 +23,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 7 | ERP schemas, BYO scaffold, VerticalGate | 7 of 8 | UI-010 partial |
 | 8 | ERP logic, BYO registry, UI shell | 9 of 11 | UI-002, UI-011 |
 | 9 | ERP hardening, BYO dispatch, UI views | 3 of 12 | see table |
-| 10 | Gateway, consumer UI, hardening | 0 of 7 | all |
+| 10 | Gateway, consumer UI, hardening | 1 of 7 | see table |
 | 11 | Activity log, UI hardening | 0 of 4 | all |
 | 12 | Final hardening | 0 of 2 | all |
 
@@ -89,7 +89,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 9 | UI-023 O2C views | ⬜ | |
 | 9 | UI-024 supply chain timeline | ⬜ | |
 | 9 | UI-030 consumer shell | ⬜ | |
-| 10 | BYO-032 full gateway | ⬜ | |
+| 10 | BYO-032 full gateway | ✅ | `gateway.ts` `createAgentGateway`: init (tools by vertical and network mode), handleToolCall (permission, island guard, validate, dispatch, strip private fields, opt-in log). Only sessions it made are accepted. Gaps: activity log is a port until BYO-050; real erp-domain handlers and `startHub` not wired. Owner decision: `roll_up_bom_cost` (Manufacturer, Farm) may return cost fields (`resultAllows: ["cost"]`); every other tool has costs removed, and margins, keys and roster are always removed |
 | 10 | BYO-040 HTTPS client | ⬜ | |
 | 10 | UI-031 EatOut app | ⬜ | |
 | 10 | UI-032 catalogue | ⬜ | |
@@ -109,6 +109,6 @@ REQ-P2P-013 reconnect watcher and in-order queue drain (node.ts, outboundQueue.t
 
 ## Critical path
 
-P2P-001 ✅ → P2P-002 ✅ → P2P-010 ✅ → P2P-011 ✅ / P2P-012 ✅ → P2P-033 ✅ → ERP-001 ✅ → ERP-002 ✅ → ERP-031/051 ✅ → BYO-032 ⬜ → BYO-060 ⬜
+P2P-001 ✅ → P2P-002 ✅ → P2P-010 ✅ → P2P-011 ✅ / P2P-012 ✅ → P2P-033 ✅ → ERP-001 ✅ → ERP-002 ✅ → ERP-031/051 ✅ → BYO-032 ✅ → BYO-060 ⬜
 
-The open step on the path is the BYO-Agent gateway (BYO-032), Its inputs BYO-010, BYO-030 and BYO-031 are done.
+The open step on the path is BYO-060 hardening, which needs BYO-040 and BYO-050 first.

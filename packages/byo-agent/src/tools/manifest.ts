@@ -14,6 +14,12 @@ export type AgentTool = {
   allowedVerticals: Vertical[];
   /** When true, tool is disabled in island mode (offline). Returns AgentToolUnavailable. */
   requiresOnline: boolean;
+  /**
+   * Private field groups this tool's result may keep. Default: none.
+   * "cost" keeps cost fields only; margins, keys, secrets, contact details, roster and billing
+   * are still removed. Set only where the Hub owner decided the tool needs it.
+   */
+  resultAllows?: readonly "cost"[];
 };
 
 /** What a tool call gives back: a success, or one of the typed errors in routing/errors.ts. */
