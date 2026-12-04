@@ -90,3 +90,29 @@ jobs:
           node-version: 22
       - name: Audit
         run: pnpm audit --audit-level high
+
+  e2e:
+    name: UI end-to-end (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install (lockfile must be up to date)
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium for Playwright
+        run: pnpm --filter @sapps/ui exec playwright install --with-deps chromium
+      # Builds the app in e2e mode and serves it on 127.0.0.1 (see packages/ui/playwright.config.ts).
+      - name: Run Playwright
+        run: pnpm --filter @sapps/ui exec playwright test --reporter=line
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-results
+          path: packages/ui/test-results/
+          if-no-files-found: ignore
+          retention-days: 7

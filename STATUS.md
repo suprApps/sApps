@@ -21,9 +21,9 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 5 | Dispatch + async seats | 3 of 3 | none |
 | 6 | Public API, ERP scaffold, UI stores | 2 of 3 | UI-003 partial |
 | 7 | ERP schemas, BYO scaffold, VerticalGate | 7 of 8 | UI-010 partial |
-| 8 | ERP logic, BYO registry, UI shell | 9 of 11 | UI-002, UI-011 |
+| 8 | ERP logic, BYO registry, UI shell | 10 of 11 | UI-002 |
 | 9 | ERP hardening, BYO dispatch, UI views | 3 of 12 | see table |
-| 10 | Gateway, consumer UI, hardening | 4 of 7 | UI-031, UI-032, UI-040 |
+| 10 | Gateway, consumer UI, hardening | 5 of 7 | UI-031, UI-032 |
 | 11 | Activity log, UI hardening | 1 of 4 | UI-050, UI-051, UI-052 |
 | 12 | Final hardening | 2 of 2 | none |
 
@@ -65,7 +65,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 7 | ERP-040 O2C schemas | ✅ | `c261e3b` |
 | 7 | ERP-050 supply chain schemas | ✅ | `b889041` |
 | 7 | BYO-001 scaffold | ✅ | `packages/byo-agent` |
-| 7 | UI-010 VerticalGate | 🟡 | component exists; Playwright gating test missing |
+| 7 | UI-010 VerticalGate | 🟡 | component exists; nav gating (`lib/nav.ts`) has a Playwright test (BOM item for Manufacturer, not Reseller). Missing: `canAccess(vertical, module, minAccess)` with partial levels, and `VerticalGate` is still Svelte 4 syntax with no test |
 | 8 | ERP-011 P2I logic | ✅ | `dbeb66e`, `44eeed2` |
 | 8 | ERP-021 BOM cost roll-up | ✅ | `3369bd2` |
 | 8 | ERP-031 P2P workflow | ✅ | `db3ff0c` |
@@ -76,7 +76,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 8 | BYO-020 assembleAgentContext | ✅ | `context/assemble.ts`: pure; hub name and vertical, the user's id and role, and per-tool sections (`TOOL_SECTIONS`; plain chat gets all). Allowlist per section (inventory, the user's own orders, catalogue), plain values only, 200 items and 500 characters max, then erp-domain's consumer denylist (`@sapps/erp-domain/projection`). `contextAudit.test.ts` incl. a 500-case fast-check fuzz; 10 000 records in 0.25 ms (bench) |
 | 8 | BYO-030 typed errors | ✅ | `routing/errors.ts`: four plain frozen objects with a literal `code`; compile-time exhaustive switch checked by `tsconfig.test.json`. BYO-010's `AgentEndpointError` moved to this type |
 | 8 | UI-002 PWA shell | ⬜ | |
-| 8 | UI-011 hub shell layout | ⬜ | |
+| 8 | UI-011 hub shell layout | ✅ | App setup: `vite.config.ts` (SvelteKit 3 config, static SPA, Tailwind), `app.html`, root layout (no SSR). `(hub)/+layout` with `AppShell`: header (name, `SyncBadge`, `QueueCounter`), `OfflineBanner` on island, suspension banner, not-connected notice, `NavRail` from `lib/nav.ts` `navItemsFor` (rule pack decides). `+layout.ts` seeds stores from `tenancyApi` (strict schema, injected port) and sends draft to `/onboarding`, terminated to `/closed`. Tests: `ui/tests/shell.test.ts` (13, server-rendered) and Playwright `ui/e2e/shell.spec.ts` (4: offline banner, suspended disables agent input, BOM nav by vertical, agent panel island/online with history) in a new CI job. The e2e build alone (`--mode e2e`) exposes the stores to Playwright |
 | 9 | ERP-060 projection audit | ✅ | `a484f8c`; consumer order, invoice, shipment views |
 | 9 | ERP-061 cross-hub roundtrip | 🟡 | PO round trip in `crossHubPo.test.ts`; O2C and custody round trips not in this suite |
 | 9 | BYO-011 registration lifecycle | ✅ | `registration/agentConfig.ts`: register, update, deregister, status; probe first, key kept only AES-GCM encrypted (store key derived from the Hub key). Deregister purges the activity log (BYO-050). Wired into `startHub` (`HubConfig.agent`) |
@@ -93,7 +93,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 10 | BYO-040 HTTPS client | ✅ | `outbound/agentClient.ts` `createAgentClient({ credentials })`: key read fresh per call (registry `getCredentials`), used only for that request; no `model` sent; session tools in OpenAI function shape; tool calls parsed; usage figures ignored. HTTP rules shared with the probe in `outbound/http.ts` (https only, no redirects, 60 s, 1 MiB, URL and key never in errors) |
 | 10 | UI-031 EatOut app | ⬜ | |
 | 10 | UI-032 catalogue | ⬜ | |
-| 10 | UI-040 agent chat panel | 🟡 | Route `(hub)/hub/agent/+page.svelte`; `ChatThread`, `ChatMessage`, `DomainRecordCard`; store `stores/agent.ts` (injected `AgentPort`, no fetch; strict reply schema; text plus record cards only; links built locally; offline keeps history). `ui/tests/agentChat.test.ts` (12, rendered with `svelte/server`): offline message and disabled input, back online with history, record cards, privacy snapshot (no endpoint, key or key reference; text escaped). Gap: the Playwright test needs a runnable app (no Vite app config or hub shell yet, UI-011), and nothing calls `agentChat.setPort` yet |
+| 10 | UI-040 agent chat panel | ✅ | Route `(hub)/hub/agent/+page.svelte`; `ChatThread`, `ChatMessage`, `DomainRecordCard`; store `stores/agent.ts` (injected `AgentPort`, no fetch; strict reply schema; text plus record cards only; links built locally; offline keeps history). `ui/tests/agentChat.test.ts` (12, rendered with `svelte/server`): offline message and disabled input, back online with history, record cards, privacy snapshot (no endpoint, key or key reference; text escaped). Playwright island/online test with history in `ui/e2e/shell.spec.ts`. Gap: nothing calls `agentChat.setPort` yet (no Hub-to-UI API) |
 | 10 | P2P-041 P2P hardening | ✅ | `p2p-core/tests/hardening.test.ts` runs on every PR: PRIVATE block refused to anonymous and other peers, same answer as a missing block; B2B refused on a tampered or forged signature and on schema failure (before send and on receipt), nothing reaches the bus; the private key is in no keystore handle, keystore file, console output or bus event (key captured at creation); no `console.*` in `src`. Timed on localhost: B2B round trip < 500 ms (median of 5), DHT announce-then-find < 2 s. `pnpm -F @sapps/p2p-core bench`: validate 0.001 ms, sign 0.47 ms, verify 1.7 ms. Audit: no high or critical. Gitleaks in CI |
 | 10 | TEN-030 tenancy hardening | ✅ | `hub-tenancy/tests/hardening.test.ts` runs on every PR: invite N+1 refused (1 and 2 blocks) with nobody added, also after a deactivation this month; a late Seednode ACK adds no seats and the purchase is `failed`; seats are not usable while the ACK is pending; a consumer cannot join the roster (zod and SQL CHECK), only roster users fill seats; the agent key and key reference are in no billing event, charge request, activity row or log line; `billing_events` UPDATE/DELETE refused, row unchanged; a suspended Hub takes no users. Invite with cap check < 10 ms (median of 200); `pnpm -F @sapps/hub-tenancy bench`: cap check 0.0001 ms, active count 0.31 ms, invite 1.0 ms. Note: there is no consumer account model yet, so "consumer never counted" is proven by the roster refusing them |
 | 11 | BYO-050 activity log | ✅ | `activity_log` table (migrations 0004, 0005): tool name, outcome and duration AES-256-GCM encrypted (own key from the Hub signer); UPDATE always refused, DELETE refused except inside `purge`. `hub-tenancy` `agent/activityLog.ts` stores; `byo-agent` `logging/activityLog.ts` writes only when `telemetry_enabled` is on, and plugs into the gateway and the registry (deregister purges) |
