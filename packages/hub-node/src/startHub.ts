@@ -139,6 +139,8 @@ export type Hub = {
   readonly node: HubNode | null;
   /** How the node found the network at startup: `online`, `island` (nobody reachable), or null with no node. */
   readonly networkMode: "online" | "island" | null;
+  /** The network mode now: follows PeerDisconnected / PeerReconnected. */
+  networkStatus(): "online" | "island";
   /** The monthly billing close. Null unless `billing` was configured. */
   readonly billing: BillingScheduler | null;
   /** Announces this Hub and remembers peers. Null unless `announce` was configured. */
@@ -294,13 +296,15 @@ async function startWithKey(
     }
   }
 
-  // 6. Agent. Its sessions follow the node: island after the last peer goes, online when one comes back.
-  // A Hub with a custom transport starts online; its transport layer reports changes on the same events.
+  // Live network mode: island after the last peer goes, online when one comes back. A Hub with a
+  // custom transport starts online; its transport layer reports changes on the same events.
+  let liveMode: "online" | "island" = p2p.node ? (networkMode ?? "island") : "online";
+  bus.on("PeerReconnected", () => { liveMode = "online"; });
+  bus.on("PeerDisconnected", () => { liveMode = "island"; });
+
+  // 6. Agent. Its sessions follow the live network mode.
   let agent: HubAgent | null = null;
   if (config.agent) {
-    let liveMode: "online" | "island" = p2p.node ? (networkMode ?? "island") : "online";
-    bus.on("PeerReconnected", () => { liveMode = "online"; });
-    bus.on("PeerDisconnected", () => { liveMode = "island"; });
     try {
       const domainApi = config.agent.domainApi
         ?? createErpAgentDomainApi({ erpDb, hubId: config.agent.hubId, did, vertical: config.vertical, commandBus, newId });
@@ -343,6 +347,7 @@ async function startWithKey(
     },
     node: p2p.node,
     networkMode,
+    networkStatus: () => liveMode,
     presence: network.presence ?? null,
     agent,
     billing,
