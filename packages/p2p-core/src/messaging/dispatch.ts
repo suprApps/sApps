@@ -26,7 +26,7 @@
  * TASK-P2P-033
  */
 
-import Database from 'better-sqlite3';
+import type Database from 'better-sqlite3';
 import type { B2BTransaction } from '@sapps/shared-schemas';
 import { validateB2BMessage, ReplayedB2BMessage, type ValidateOptions } from './schema.js';
 import type { ReplayGuard } from './replayGuard.js';
