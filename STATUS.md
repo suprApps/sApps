@@ -25,7 +25,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 9 | ERP hardening, BYO dispatch, UI views | 3 of 12 | see table |
 | 10 | Gateway, consumer UI, hardening | 2 of 7 | see table |
 | 11 | Activity log, UI hardening | 1 of 4 | UI-050, UI-051, UI-052 |
-| 12 | Final hardening | 1 of 2 | BYO-061 |
+| 12 | Final hardening | 2 of 2 | none |
 
 ## Tasks
 
@@ -101,7 +101,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 11 | UI-051 type safety check | ⬜ | |
 | 11 | UI-052 consumer privacy suite | ⬜ | |
 | 12 | BYO-060 BYO-Agent hardening | ✅ | `byo-agent/tests/hardening.test.ts` runs the checklist on every PR: no plaintext key in `agent_config`, no endpoint error built from a URL or key variable, no database driver in `byo-agent/src`, no agent field in `billing_events` or the DHT record, `activity_log` UPDATE/DELETE refused, zero rows after 10 calls with default telemetry. Timed checks: context assembly (10 000 records) < 50 ms, validation < 5 ms per call; `pnpm -F @sapps/byo-agent bench` measured 0.0001 ms and 0.022 ms. Audit: no high or critical (3 moderate). Gitleaks runs in CI (not installed locally). Note: `assembleAgentContext` is still a stub returning no Hub data, so its benchmark proves little |
-| 12 | BYO-061 vertical gating suite | ⬜ | |
+| 12 | BYO-061 vertical gating suite | ✅ | `byo-agent/tests/verticalGating.test.ts` (136 cases): every tool x every vertical. Denied: absent from the list (online and island) and a call gets `not_permitted` without the handler running. Allowed: listed and runs. Online-only tools in island mode: absent and `island_mode`; offline tools still run. Runs in CI with the Vitest suite |
 
 ## Work outside the wave list
 
@@ -111,4 +111,4 @@ BYO-Agent in `startHub` (`HubConfig.agent`, `hub.agent`, `hub-node/src/agentWiri
 
 P2P-001 ✅ → P2P-002 ✅ → P2P-010 ✅ → P2P-011 ✅ / P2P-012 ✅ → P2P-033 ✅ → ERP-001 ✅ → ERP-002 ✅ → ERP-031/051 ✅ → BYO-032 ✅ → BYO-060 ✅
 
-The critical path is done. Open: BYO-061, the UI waves, P2P-003, P2P-040, and a real `assembleAgentContext` (BYO-020 is still a stub).
+The critical path is done. Open: the UI waves, P2P-003, P2P-040, and a real `assembleAgentContext` (BYO-020 is still a stub).
