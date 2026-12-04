@@ -134,6 +134,18 @@ describe("startHub agent", () => {
     expect(agent.view().status).toBe("unregistered");
   });
 
+  it("without domainApi, the agent uses the ERP handlers on this Hub's erp.db", async () => {
+    const d = dirs();
+    const cfg = config(d, domainApi(), agentEndpoint());
+    const hub = await start({ ...cfg, agent: { hubId: TENANCY_ID, fetch: cfg.agent!.fetch! } });
+    const r = await hub.agent!.handleToolCall(hub.agent!.session(), {
+      toolName: "draft_purchase_order",
+      params: { supplierDID: "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH", lines: [{ productId: "STEEL", quantity: 2, unitPrice: 10 }] },
+    });
+    expect(r).toMatchObject({ code: "OK", content: { status: "draft", totalMinor: 2000 } });
+    expect(hub.erpDb.$client.prepare("SELECT hub_id FROM purchase_orders").all()).toEqual([{ hub_id: TENANCY_ID }]);
+  });
+
   it("nothing on hub.agent hands out the key", async () => {
     const hub = await start(config(dirs(), domainApi(), agentEndpoint()));
     await hub.agent!.register({ endpointUrl: URL_A, plaintextKey: KEY });

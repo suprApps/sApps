@@ -35,6 +35,7 @@ import {
 } from "@sapps/erp-domain";
 import { custodySignerFor, verifyCustodySignature } from "./custodyCrypto.js";
 import { createHubAgent, type HubAgent, type HubAgentConfig } from "./agentWiring.js";
+import { createErpAgentDomainApi } from "./agentDomainApi.js";
 
 export class InvalidHubConfig extends Error {
   constructor(detail: string) {
@@ -107,7 +108,8 @@ export type HubConfig = {
   };
   /**
    * The Hub owner's own AI agent (BYO-Agent). Builds the registry, gateway, encrypted activity log
-   * and HTTPS client on this Hub's key and hub.db. The agent's tools run through `domainApi`.
+   * and HTTPS client on this Hub's key and hub.db. The agent's tools run through `domainApi`, by
+   * default the erp-domain handler set on this Hub's erp.db (agentDomainApi.ts).
    * Nothing about the agent reaches billing, B2B messages or the DHT.
    */
   agent?: HubAgentConfig;
@@ -172,7 +174,9 @@ export async function startHub(config: HubConfig): Promise<Hub> {
   }
   if (config.agent) {
     if (!PublicHubMetadataSchema.pick({ hubId: true }).safeParse(config.agent).success) throw new InvalidHubConfig("agent.hubId is not valid");
-    if (typeof config.agent.domainApi !== "object" || config.agent.domainApi === null) throw new InvalidHubConfig("agent.domainApi is required");
+    if (config.agent.domainApi !== undefined && (typeof config.agent.domainApi !== "object" || config.agent.domainApi === null)) {
+      throw new InvalidHubConfig("agent.domainApi must be an object of tool handlers");
+    }
   }
 
   // 1. Keystore first. Wrong passphrase => loadKey throws, and nothing has been created yet.
@@ -314,7 +318,9 @@ async function startWithKey(
     bus.on("PeerReconnected", () => { liveMode = "online"; });
     bus.on("PeerDisconnected", () => { liveMode = "island"; });
     try {
-      agent = createHubAgent({ config: config.agent, vertical: config.vertical, db: tenancyDb, signer: key, networkMode: () => liveMode });
+      const domainApi = config.agent.domainApi
+        ?? createErpAgentDomainApi({ erpDb, hubId: config.agent.hubId, did, vertical: config.vertical, commandBus, newId });
+      agent = createHubAgent({ config: config.agent, domainApi, vertical: config.vertical, db: tenancyDb, signer: key, networkMode: () => liveMode });
     } catch (error) {
       throw new InvalidHubConfig(`agent: ${error instanceof Error ? error.message : "could not be set up"}`);
     }
