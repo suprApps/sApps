@@ -13,6 +13,7 @@ export default defineConfig({
       { find: /^@sapps\/erp-domain$/, replacement: src("erp-domain") },
       { find: /^@sapps\/hub-tenancy\/db$/, replacement: src("hub-tenancy", "db/index.ts") },
       { find: /^@sapps\/hub-tenancy$/, replacement: src("hub-tenancy") },
+      { find: /^@sapps\/byo-agent$/, replacement: src("byo-agent") },
     ],
   },
   test: {

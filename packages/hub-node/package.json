@@ -21,6 +21,7 @@
     "clean": "rimraf dist *.tsbuildinfo"
   },
   "dependencies": {
+    "@sapps/byo-agent": "workspace:*",
     "@sapps/erp-domain": "workspace:*",
     "@sapps/hub-tenancy": "workspace:*",
     "@sapps/p2p-core": "workspace:*",
