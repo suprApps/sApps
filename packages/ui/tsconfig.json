@@ -9,7 +9,8 @@
     "paths": {
       "@sapps/shared-schemas": ["../shared-schemas/src/index.ts"],
       "@sapps/erp-domain/verticals": ["../erp-domain/src/verticals/index.ts"],
-      "$stores/*": ["./src/lib/stores/*"]
+      "$stores/*": ["./src/lib/stores/*"],
+      "$components/*": ["./src/lib/components/*"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.svelte"],
