@@ -4,6 +4,7 @@ export * from "./tools/catalogue.js";
 export * from "./routing/dispatcher.js";
 export * from "./routing/projection.js";
 export * from "./gateway.js";
+export * from "./logging/activityLog.js";
 export * from "./context/assemble.js";
 export * from "./registration/validation.js";
 export * from "./routing/errors.js";

@@ -55,7 +55,7 @@ export type AgentGatewayConfig = {
   /** Per-Hub opt-in. Default: off for every Hub. */
   isTelemetryEnabled?: (hubId: string) => boolean;
   /** Where rows go when telemetry is on (BYO-050 supplies the encrypted table). */
-  activityLog?: { append(entry: ActivityEntry): void };
+  activityLog?: { append(entry: ActivityEntry): unknown };
   /** Milliseconds; replace in tests. */
   now?: () => number;
 };

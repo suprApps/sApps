@@ -39,8 +39,16 @@ export class SecretUnreadable extends Error {
 
 /** The 32-byte store key for this Hub. Same key on every start; another Hub gets a different one. */
 export function secretKeyFromSigner(signer: HubSigner): Uint8Array {
-  const seed = signer.sign(new TextEncoder().encode(SECRET_KEY_DOMAIN));
-  return new Uint8Array(hkdfSync("sha256", seed, signer.publicKey, SECRET_KEY_DOMAIN, 32));
+  return hubKeyFor(signer, SECRET_KEY_DOMAIN);
+}
+
+/**
+ * A 32-byte key for one purpose, from the Hub signer. Different `domain` strings give unrelated keys,
+ * so the secret store and the activity log never share a key.
+ */
+export function hubKeyFor(signer: HubSigner, domain: string): Uint8Array {
+  const seed = signer.sign(new TextEncoder().encode(domain));
+  return new Uint8Array(hkdfSync("sha256", seed, signer.publicKey, domain, 32));
 }
 
 export type SecretStore = {

@@ -12,3 +12,4 @@ export * from "./agent/agentConfig.js";
 export * from "./billing/cycle.js";
 export * from "./billing/scheduler.js";
 export * from "./agent/secrets.js";
+export * from "./agent/activityLog.js";
