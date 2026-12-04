@@ -1,0 +1,13 @@
+{
+  "name": "sApps Hub",
+  "short_name": "sApps",
+  "description": "Your local-first business Hub",
+  "start_url": "/hub",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#1d4ed8",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

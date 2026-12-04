@@ -16,7 +16,8 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["packages/*/src/**/*.ts"],
-      exclude: ["**/*.d.ts"],
+      // The service worker runs only in a browser; ui/e2e/pwa.spec.ts (Playwright) covers it.
+      exclude: ["**/*.d.ts", "packages/ui/src/service-worker.ts"],
       reporter: ["text-summary", "lcov", "json-summary"],
       reportsDirectory: "./coverage",
       // Floors a little under the current numbers (about 94%), so a drop fails CI
