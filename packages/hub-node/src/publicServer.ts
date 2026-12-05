@@ -1,26 +1,28 @@
 /**
- * The Hub's public door for guests (TASK-UI-031, EatOut). A second HTTP server, separate from the
- * owner's loopback UI server, and OFF unless the config turns it on.
+ * The Hub's public door for guests (TASK-UI-031 EatOut, TASK-UI-032 catalogue). A second HTTP server,
+ * separate from the owner's loopback UI server, and OFF unless the config turns it on.
  *
- *   GET  /public/v1/hubs/<hubId>/menu    → { hub: { name }, items }   the public menu projection
- *   POST /public/v1/hubs/<hubId>/orders  → { order }                  a guest order; body: GuestOrderRequest
- *   GET  /eatout/...                     → the UI's SPA shell (consumer pages only)
+ *   GET  /public/v1/hubs/<hubId>/catalogue?q=&category=  → { hub: { name }, categories, total, items }   any active Hub
+ *   GET  /public/v1/hubs/<hubId>/menu    → { hub: { name }, items }   the public menu projection (Eatery)
+ *   POST /public/v1/hubs/<hubId>/orders  → { order }                  a guest order (Eatery); body: GuestOrderRequest
+ *   GET  /eatout/..., /catalogue/...     → the UI's SPA shell (consumer pages only)
  *   GET  /_app/..., /manifest.webmanifest, /favicon.*, /icon*  → UI build assets
  *   anything else                        → 404
  *
  * What it never does: no owner API (/api/ is not served here), no token, no cookies, no CORS. It
- * answers for one Hub only, and only while that Hub is `active` and an Eatery; otherwise every
- * route is 404 NOT_FOUND (a closed Hub looks like no Hub). It sends only the public menu fields and
- * the guest's own receipt. Limits: JSON only, 16 KiB body; per address 60 menu reads a minute and 5
- * orders in 10 minutes; at most 60 orders a minute in all (429 TOO_MANY_REQUESTS). It speaks plain
- * HTTP: put it behind a TLS-terminating proxy before exposing it to the internet.
+ * answers for one Hub only, and only while that Hub is `active` (the menu and orders also need an
+ * Eatery); otherwise every route is 404 NOT_FOUND (a closed Hub looks like no Hub). It sends only the
+ * public listing fields and the guest's own receipt. Limits: JSON only, 16 KiB body; per address 60
+ * menu or catalogue reads a minute and 5 orders in 10 minutes; at most 60 orders a minute in all
+ * (429 TOO_MANY_REQUESTS). It speaks plain HTTP: put it behind a TLS-terminating proxy before
+ * exposing it to the internet.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import type { AddressInfo } from "node:net";
 import { getHubPublicProfile } from "@sapps/hub-tenancy";
-import { GuestOrderRefused, menuEnabled, placeGuestOrder, publicMenu } from "@sapps/erp-domain";
+import { CatalogueQuerySchema, GuestOrderRefused, menuEnabled, placeGuestOrder, publicCatalogue, publicMenu } from "@sapps/erp-domain";
 import type { Hub } from "./startHub.js";
 
 export type PublicServerOptions = {
@@ -92,10 +94,20 @@ export async function startPublicServer(hub: Hub, options: PublicServerOptions):
     res.end(text);
   };
 
-  /** The Hub as a guest may see it, or null when it is not open to guests. */
-  const openHub = () => {
+  /** The Hub as a guest may see it, or null when it is not open to guests (menu and orders: Eateries only). */
+  const openHub = (eateryOnly: boolean) => {
     const profile = getHubPublicProfile(hub.tenancyDb, options.hubId);
-    return profile && profile.status === "active" && menuEnabled(profile.vertical) ? profile : null;
+    return profile && profile.status === "active" && (!eateryOnly || menuEnabled(profile.vertical)) ? profile : null;
+  };
+
+  /** ?q=&category= : each key once, nothing else. */
+  const catalogueQuery = (url: URL): Record<string, string> => {
+    const out: Record<string, string> = {};
+    for (const [key, value] of url.searchParams) {
+      if (key in out) throw new PublicError(400, "BAD_QUERY");
+      out[key] = value;
+    }
+    return out;
   };
 
   async function readJson(req: IncomingMessage): Promise<unknown> {
@@ -114,17 +126,28 @@ export async function startPublicServer(hub: Hub, options: PublicServerOptions):
     }
   }
 
-  async function api(req: IncomingMessage, res: ServerResponse, path: string, client: string): Promise<void> {
+  async function api(req: IncomingMessage, res: ServerResponse, url: URL, client: string): Promise<void> {
+    const path = url.pathname;
+    if (path === `${base}/catalogue`) {
+      if (req.method !== "GET") throw new PublicError(405, "METHOD_NOT_ALLOWED");
+      if (!menuLimit(client)) throw new PublicError(429, "TOO_MANY_REQUESTS");
+      const profile = openHub(false);
+      if (!profile) throw new PublicError(404, "NOT_FOUND");
+      const query = CatalogueQuerySchema.safeParse(catalogueQuery(url));
+      if (!query.success) throw new PublicError(400, "BAD_QUERY");
+      return send(res, 200, { hub: { name: profile.name }, ...publicCatalogue(hub.erpDb, options.hubId, query.data) });
+    }
+    if (url.search !== "") throw new PublicError(400, "BAD_QUERY");
     if (path === `${base}/menu`) {
       if (req.method !== "GET") throw new PublicError(405, "METHOD_NOT_ALLOWED");
       if (!menuLimit(client)) throw new PublicError(429, "TOO_MANY_REQUESTS");
-      const profile = openHub();
+      const profile = openHub(true);
       if (!profile) throw new PublicError(404, "NOT_FOUND");
       return send(res, 200, { hub: { name: profile.name }, items: publicMenu(hub.erpDb, options.hubId) });
     }
     if (path === `${base}/orders`) {
       if (req.method !== "POST") throw new PublicError(405, "METHOD_NOT_ALLOWED");
-      if (!openHub()) throw new PublicError(404, "NOT_FOUND");
+      if (!openHub(true)) throw new PublicError(404, "NOT_FOUND");
       if (!orderLimit(client) || !orderTotal("all")) throw new PublicError(429, "TOO_MANY_REQUESTS");
       const input = await readJson(req);
       try {
@@ -140,7 +163,7 @@ export async function startPublicServer(hub: Hub, options: PublicServerOptions):
   async function file(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     if (!root || (req.method !== "GET" && req.method !== "HEAD")) throw new PublicError(404, "NOT_FOUND");
     const asset = path.startsWith("/_app/") || /^\/(manifest\.webmanifest|favicon\.[a-z]+|icon[\w.-]*\.(png|svg))$/.test(path);
-    const page = path === "/eatout" || path.startsWith("/eatout/");
+    const page = ["/eatout", "/catalogue"].some((p) => path === p || path.startsWith(`${p}/`));
     if (!asset && !page) throw new PublicError(404, "NOT_FOUND");
     const target = page ? join(root, "index.html") : normalize(join(root, decodeURIComponent(path)));
     if (!target.startsWith(root + sep)) throw new PublicError(404, "NOT_FOUND");
@@ -159,9 +182,10 @@ export async function startPublicServer(hub: Hub, options: PublicServerOptions):
   const server: Server = createServer((req, res) => {
     void (async () => {
       try {
-        const path = new URL(req.url ?? "/", "http://x").pathname;
+        const url = new URL(req.url ?? "/", "http://x");
+        const path = url.pathname;
         const client = req.socket.remoteAddress ?? "unknown";
-        if (path.startsWith("/public/")) await api(req, res, path, client);
+        if (path.startsWith("/public/")) await api(req, res, url, client);
         else await file(req, res, path);
       } catch (error) {
         if (res.headersSent) return void res.end();

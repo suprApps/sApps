@@ -94,8 +94,13 @@ describe("owner side", () => {
     expect(minorToInput(6_550)).toBe("65.50");
   });
 
-  it("the Guest menu nav item is for Eatery Hubs only", () => {
+  it("the nav names the listings by kind of Hub: Guest menu for an Eatery, Catalogue for the rest", () => {
     expect(navItemsFor("Eatery").map((i) => i.label)).toContain("Guest menu");
-    for (const v of ["Reseller", "Manufacturer", "Farm", "Workshop", "RealEstate"] as const) expect(navItemsFor(v).map((i) => i.label)).not.toContain("Guest menu");
+    expect(navItemsFor("Eatery").map((i) => i.label)).not.toContain("Catalogue");
+    for (const v of ["Reseller", "Manufacturer", "Farm", "Workshop", "RealEstate"] as const) {
+      const labels = navItemsFor(v).map((i) => i.label);
+      expect(labels).toContain("Catalogue");
+      expect(labels).not.toContain("Guest menu");
+    }
   });
 });

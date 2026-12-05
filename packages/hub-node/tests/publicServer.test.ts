@@ -171,12 +171,42 @@ describe("owner menu routes", () => {
     expect((await send("/api/menu?x=1")).status).toBe(400);
   });
 
-  it("a suspended Hub cannot change its menu; a non-Eatery has none", async () => {
+  it("a suspended Hub cannot change its listings; every kind of Hub may keep them", async () => {
     const { hub, send } = await owner();
     transitionHubStatus(hub.tenancyDb, TENANCY_ID, "suspended");
     expect(json(await send("/api/menu", "POST", { name: "X", priceMinor: 1 }))).toEqual({ code: "HUB_READ_ONLY" });
     expect((await send("/api/menu")).status).toBe(200); // reading still works
     const farm = await owner("Farm");
-    expect((await farm.send("/api/menu")).status).toBe(403);
+    expect((await farm.send("/api/menu")).status).toBe(200);
+    expect((await farm.send("/api/menu", "POST", { name: "Maize, 50 kg", priceMinor: 45_000 })).status).toBe(200);
+  });
+});
+
+describe("public server: catalogue", () => {
+  const catalogue = (port: number, query = "") => call(port, `/public/v1/hubs/${TENANCY_ID}/catalogue${query}`);
+
+  it("any active Hub: search by words and category, public fields only", async () => {
+    const { pub, hub } = await eatery({ vertical: "Farm" });
+    addMenuItem(hub.erpDb, TENANCY_ID, { name: "Maize, 50 kg", description: "Yellow maize", category: "Grain", priceMinor: 45_000 });
+    const all = json(await catalogue(pub.port));
+    expect(all).toMatchObject({ hub: { name: "Cafe Rosa" }, total: 3, categories: ["Grain", "Starters"] });
+    for (const i of all.items) expect(Object.keys(i).sort()).toEqual(["available", "category", "currency", "description", "itemId", "name", "priceMinor"]);
+    expect(json(await catalogue(pub.port, "?q=yellow%20MAIZE")).items.map((i: { name: string }) => i.name)).toEqual(["Maize, 50 kg"]);
+    expect(json(await catalogue(pub.port, "?category=Starters")).items.map((i: { name: string }) => i.name)).toEqual(["Tomato soup"]);
+    expect(json(await catalogue(pub.port, "?q=nothing")).total).toBe(0);
+    // A Farm has a catalogue, but no guest menu and no guest orders.
+    expect((await menu(pub.port)).status).toBe(404);
+    expect((await order(pub.port, { guestName: "A", guestPhone: "0825550101", lines: [] })).status).toBe(404);
+    expect((await call(pub.port, `/catalogue/${TENANCY_ID}?q=maize`)).status).toBe(200);
+  });
+
+  it("refuses bad queries and wrong methods; a draft Hub looks like no Hub", async () => {
+    const { pub } = await eatery();
+    for (const q of ["?q=" + "x".repeat(101), "?category=", "?sort=price", "?q=a&q=b"]) expect((await catalogue(pub.port, q)).status, q).toBe(400);
+    expect((await call(pub.port, `/public/v1/hubs/${TENANCY_ID}/catalogue`, { method: "POST" })).status).toBe(405);
+    expect((await menu(pub.port)).status).toBe(200);
+    expect((await call(pub.port, `/public/v1/hubs/${TENANCY_ID}/menu?x=1`)).status).toBe(400);
+    const draft = await eatery({ active: false });
+    expect((await catalogue(draft.pub.port)).status).toBe(404);
   });
 });

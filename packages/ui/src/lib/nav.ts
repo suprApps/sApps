@@ -12,6 +12,7 @@ const ITEMS: readonly NavItem[] = [
   { label: "Purchasing", href: "/hub/p2p", module: "P2P" },
   { label: "Sales", href: "/hub/o2c", module: "O2C" },
   { label: "Guest menu", href: "/hub/menu", module: null, onlyFor: menuEnabled },
+  { label: "Catalogue", href: "/hub/menu", module: null, onlyFor: (v) => !menuEnabled(v) },
   { label: "Supply chain", href: "/hub/supply-chain", module: "SupplyChain" },
   { label: "Agent", href: "/hub/agent", module: null },
 ];

@@ -5,7 +5,7 @@ import { createErpDb } from "../src/db/client.js";
 import { runMigrations } from "../src/db/migrations.js";
 import { guestOrders, salesOrders } from "../src/db/schema.js";
 import {
-  addMenuItem, guestReference, GuestOrderRefused, listMenu, MenuItemNotFound, placeGuestOrder, publicMenu, updateMenuItem,
+  addMenuItem, guestReference, GuestOrderRefused, listMenu, MenuItemNotFound, placeGuestOrder, publicCatalogue, publicMenu, searchCatalogue, updateMenuItem,
 } from "../src/menu/index.js";
 import { menuEnabled } from "../src/verticals/index.js";
 import { getSalesOrderView, listSalesOrders } from "../src/order-to-cash/views.js";
@@ -104,5 +104,33 @@ describe("guest orders", () => {
     const second = placeGuestOrder(db, HUB, guest([{ itemId: soup.itemId, quantity: 1 }]), { nextIndex: () => (calls++ < 6 ? 0 : 1) });
     expect(first.reference).toBe("EO-222222");
     expect(second.reference).not.toBe(first.reference);
+  });
+});
+
+describe("public catalogue", () => {
+  it("searches name, description and category, every word, any case; category is exact", () => {
+    const { db } = setup();
+    addMenuItem(db, HUB, { name: "Bread roll", description: "Fresh tomato bread", category: "Sides", priceMinor: 1_500, position: 4 });
+    expect(publicCatalogue(db, HUB).items.map((i) => i.name)).toEqual(["Tomato soup", "Chicken pie", "Lamb curry", "Bread roll"]);
+    expect(publicCatalogue(db, HUB, { q: "TOMATO" }).items.map((i) => i.name)).toEqual(["Tomato soup", "Bread roll"]);
+    expect(publicCatalogue(db, HUB, { q: "tomato bread" }).items.map((i) => i.name)).toEqual(["Tomato soup", "Bread roll"]);
+    expect(publicCatalogue(db, HUB, { q: "tomato", category: "Sides" }).items.map((i) => i.name)).toEqual(["Bread roll"]);
+    expect(publicCatalogue(db, HUB, { q: "starters" }).items.map((i) => i.name)).toEqual(["Tomato soup"]);
+    expect(publicCatalogue(db, HUB, { q: "nothing like this" })).toMatchObject({ total: 0, items: [] });
+    expect(publicCatalogue(db, HUB).categories).toEqual(["Sides", "Starters"]);
+  });
+
+  it("public fields only; unavailable items listed and marked; at most 100 shown, all counted", () => {
+    const { db } = setup();
+    const all = publicCatalogue(db, HUB);
+    for (const i of all.items) expect(Object.keys(i).sort()).toEqual(["available", "category", "currency", "description", "itemId", "name", "priceMinor"]);
+    expect(all.items.find((i) => i.name === "Lamb curry")!.available).toBe(false);
+    const many = searchCatalogue(Array.from({ length: 150 }, (_, n) => ({ itemId: randomUUID(), name: `Bolt ${n}`, description: "", category: null, priceMinor: 100, currency: "ZAR", available: true })), {});
+    expect([many.total, many.items.length]).toEqual([150, 100]);
+  });
+
+  it("refuses a bad query", () => {
+    const { db } = setup();
+    for (const bad of [{ q: "x".repeat(101) }, { category: "" }, { sort: "price" }]) expect(() => publicCatalogue(db, HUB, bad)).toThrow();
   });
 });

@@ -5,13 +5,14 @@
  *   POST  /api/menu          → { item }   body: { name, description?, category?, priceMinor, available?, position? }
  *   PATCH /api/menu/<itemId> → { item }   body: any of those fields; only they change
  *
- * Eatery Hubs only (403 MODULE_NOT_ENABLED otherwise). Writes need an active Hub (409 HUB_READ_ONLY).
+ * Every vertical keeps listings (an Eatery's menu, another Hub's public catalogue); only an Eatery
+ * takes guest orders on them. Writes need an active Hub (409 HUB_READ_ONLY).
  * A body that does not check out is 400 BAD_REQUEST. Items are never deleted: mark them unavailable.
  */
 import { ZodError } from "zod";
 import type { Vertical } from "@sapps/shared-schemas";
 import type { ErpDb } from "@sapps/erp-domain/db";
-import { addMenuItem, listMenu, menuEnabled, MenuItemNotFound, updateMenuItem } from "@sapps/erp-domain";
+import { addMenuItem, listMenu, MenuItemNotFound, updateMenuItem } from "@sapps/erp-domain";
 import { RouteError } from "./uiRouteKit.js";
 
 export type MenuRouteDeps = { erpDb: ErpDb; vertical: Vertical; menuHubId: string; writable: () => boolean; now?: () => Date };
@@ -22,7 +23,6 @@ export const isMenuPath = (path: string): boolean => path === "/api/menu" || pat
 export function menuRoute(deps: MenuRouteDeps, method: string, url: URL, body?: unknown): unknown | null {
   const path = url.pathname;
   if (!isMenuPath(path)) return null;
-  if (!menuEnabled(deps.vertical)) throw new RouteError(403, "MODULE_NOT_ENABLED");
   if (url.search !== "") throw new RouteError(400, "BAD_QUERY");
   const now = deps.now?.() ?? new Date();
   const write = (fn: () => unknown) => {
