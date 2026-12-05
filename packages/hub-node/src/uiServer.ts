@@ -39,7 +39,7 @@ import { z } from "zod";
 import { getHubPublicProfile, getHubUserName } from "@sapps/hub-tenancy";
 import type { Hub } from "./startHub.js";
 import { AgentUserNotAllowed } from "./agentWiring.js";
-import { p2iRoute } from "./uiP2iRoutes.js";
+import { p2iRoute, PlanNotReadyError } from "./uiP2iRoutes.js";
 import { bomRoute } from "./uiBomRoutes.js";
 import { p2pRoute } from "./uiP2pRoutes.js";
 import { o2cRoute } from "./uiO2cRoutes.js";
@@ -188,6 +188,7 @@ export async function startUiServer(hub: Hub, options: UiServerOptions): Promise
       if (onboarding !== null) return send(res, 200, onboarding);
       const deps = {
         erpDb: hub.erpDb, vertical: hub.vertical,
+        actorDid: options.userDid,
         writable: () => getHubPublicProfile(hub.tenancyDb, options.hubId)?.status === "active",
         nameOf: (did: string) => getHubUserName(hub.tenancyDb, options.hubId, did),
         // This Hub's own name from its record; any other Hub's from the name directory (self-declared).
@@ -207,6 +208,7 @@ export async function startUiServer(hub: Hub, options: UiServerOptions): Promise
         ?? o2cRoute(deps, method, url) ?? supplyChainRoute(deps, method, url);
       if (body !== null) return send(res, 200, body);
     } catch (error) {
+      if (error instanceof PlanNotReadyError) return send(res, 409, { code: error.code, problems: error.problems });
       if (error instanceof RouteError) throw new HttpError(error.status, error.code);
       throw error;
     }
