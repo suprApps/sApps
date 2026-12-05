@@ -13,7 +13,13 @@ export const HubSnapshotSchema = z.strictObject({
 });
 export type HubSnapshot = z.infer<typeof HubSnapshotSchema>;
 
-export type TenancyPort = { getHubSnapshot(): Promise<unknown> };
+/** A port rejects with an error that has `code` (the Hub's error code) for a refused request. */
+export type TenancyPort = {
+  getHubSnapshot(): Promise<unknown>;
+  getOnboarding?(): Promise<unknown>;
+  buySeatBlock?(): Promise<unknown>;
+  activate?(): Promise<unknown>;
+};
 
 let port: TenancyPort | null = null;
 
@@ -31,3 +37,36 @@ export async function loadHubSnapshot(): Promise<HubSnapshot | null> {
     return null;
   }
 }
+
+// ── Onboarding (TASK-UI-013) ─────────────────────────────────────────────────
+
+export const OnboardingSchema = z.strictObject({
+  status: HubStatusSchema,
+  vertical: VerticalSchema,
+  seatBlocksPurchased: z.number().int().nonnegative(),
+  purchasePending: z.boolean(),
+  seednodeConfigured: z.boolean(),
+  seatsPerBlock: z.number().int().positive(),
+  blockPriceZAR: z.number().nonnegative(),
+});
+export type Onboarding = z.infer<typeof OnboardingSchema>;
+
+/** Why an onboarding step failed: the Hub's code, or "not-connected" / "failed". */
+export type OnboardingResult<T> = { ok: true; data: T } | { ok: false; code: string };
+
+async function run<T>(call: ((p: TenancyPort) => Promise<unknown>) | null, schema: z.ZodType<T>): Promise<OnboardingResult<T>> {
+  if (!port || !call) return { ok: false, code: "not-connected" };
+  try {
+    const parsed = schema.safeParse(await call(port));
+    return parsed.success ? { ok: true, data: parsed.data } : { ok: false, code: "failed" };
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    return { ok: false, code: typeof code === "string" ? code : "failed" };
+  }
+}
+
+export const getOnboarding = () => run(port?.getOnboarding ? (p) => p.getOnboarding!() : null, OnboardingSchema);
+/** Waits for the Seednode's ACK; seats unlock only then. */
+export const buySeatBlock = () =>
+  run(port?.buySeatBlock ? (p) => p.buySeatBlock!() : null, z.strictObject({ seatBlocksPurchased: z.number().int().positive() }));
+export const activateHub = () => run(port?.activate ? (p) => p.activate!() : null, z.strictObject({ status: z.literal("active") }));

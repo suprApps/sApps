@@ -90,8 +90,10 @@ export async function purchaseSeatBlock(
       deps.requestAck({ purchaseId, hubId, blocks: 1 }, controller.signal),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
-          controller.abort();
+          // Settle the race as a timeout first: an ACK call that honours the signal rejects as soon
+          // as it is aborted, and must not turn a timeout into a "rejected".
           reject(new SeatUnlockFailed(purchaseId, "timeout"));
+          controller.abort();
         }, timeoutMs);
       }),
     ]);

@@ -4,3 +4,5 @@
 46edd6936555246e48ccc293f22c758c0f827eb1:packages/erp-domain/tests/consumerInvoiceShipmentView.test.ts:generic-api-key:29
 # byo-agent validation test: a made-up API key in a test, replaced in the next commit.
 6c2d13b2df7854f6b5c47284c68a8223bdc16e47:packages/byo-agent/tests/validation.test.ts:generic-api-key:6
+# hub-node onboarding test: a made-up Hub DID ("did:key:z6MkHub..."), not a key; shortened in the next commit.
+8843963c4f7acca37af0663454837e45c20b71db:packages/hub-node/tests/uiOnboardingRoutes.test.ts:generic-api-key:15

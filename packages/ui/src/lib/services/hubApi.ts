@@ -37,9 +37,20 @@ export function takeToken(env: Env): string | null {
 }
 
 export class HubApiError extends Error {
-  constructor(readonly status: number) {
-    super(`HubApiError: the Hub answered ${status}`);
+  /** The Hub's error code (e.g. "NO_SEEDNODE"), when its answer carried one. */
+  constructor(readonly status: number, readonly code: string | null = null) {
+    super(`HubApiError: the Hub answered ${status}${code ? ` ${code}` : ""}`);
     this.name = "HubApiError";
+  }
+}
+
+/** The `code` of an error answer: upper-case letters and underscores only, else null. */
+async function errorCode(res: Response): Promise<string | null> {
+  try {
+    const body = (await res.json()) as { code?: unknown };
+    return typeof body.code === "string" && /^[A-Z_]{1,40}$/.test(body.code) ? body.code : null;
+  } catch {
+    return null;
   }
 }
 
@@ -56,7 +67,7 @@ export function hubPorts(token: string, doFetch: typeof fetch = fetch): { tenanc
       credentials: "omit",
       headers: { ...(init.headers as Record<string, string> | undefined), authorization: `Bearer ${token}` },
     });
-    if (!res.ok) throw new HubApiError(res.status);
+    if (!res.ok) throw new HubApiError(res.status, await errorCode(res));
     return res.json() as Promise<unknown>;
   };
   return {
@@ -64,7 +75,12 @@ export function hubPorts(token: string, doFetch: typeof fetch = fetch): { tenanc
       get: (path) => call(path).catch(toDomainError),
       post: (path) => call(path, { method: "POST" }).catch(toDomainError),
     },
-    tenancy: { getHubSnapshot: () => call("/api/hub") },
+    tenancy: {
+      getHubSnapshot: () => call("/api/hub"),
+      getOnboarding: () => call("/api/onboarding"),
+      buySeatBlock: () => call("/api/onboarding/seat-block", { method: "POST" }),
+      activate: () => call("/api/onboarding/activate", { method: "POST" }),
+    },
     agent: {
       chat: (messages) => call("/api/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages }) }),
     },
