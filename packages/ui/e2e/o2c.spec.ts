@@ -17,12 +17,20 @@ const amendment = (n: number, field: string, oldValue: number, newValue: number,
   amendmentId: `eeeeeeee-${n}${n}${n}${n}-4${n}${n}${n}-8${n}${n}${n}-${String(n).repeat(12)}`, invoiceLineId: LINE, sku: "CHAIR", field, oldValue, newValue, reason, amendedBy, amendedAt: `2026-11-0${4 + n}T00:00:00.000Z`,
 });
 
-async function hub(page: Page, vertical: string) {
+const BUYER = "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH";
+const dispute = {
+  disputeId: "ffffffff-5555-4555-8555-555555555555", buyerDid: BUYER, buyerName: "Green Farm", poId: "99999999-6666-4666-8666-666666666666",
+  currency: "ZAR", invoiceNumber: "INV-7", sku: "SEED", field: "price", poValue: 2_500, grnValue: 2_500, invoiceValue: 2_600,
+  disputedAt: "2026-12-07T09:00:00.000Z", receivedAt: "2026-12-07T09:00:05.000Z",
+};
+
+async function hub(page: Page, vertical: string, opts: { disputes?: unknown[] } = {}) {
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
     if (route.request().headers()["authorization"] !== `Bearer ${TOKEN}`) return json({ code: "UNAUTHORIZED" }, 401);
     if (url.pathname === "/api/hub") return json({ name: "Test Hub", vertical, status: "active", networkMode: "online" });
+    if (url.pathname === "/api/o2c/disputes") return json({ disputes: opts.disputes ?? [] });
     if (url.pathname === "/api/o2c/orders") return json({ orders: vertical === "RealEstate" ? [lease] : [order] });
     if (url.pathname === `/api/o2c/orders/${ORDER}`) {
       return json({ order: { ...order, lines: [{ lineId: LINE, sku: "CHAIR", description: "Chair", quantity: 10, unitPriceMinor: 12_000, lineTotalMinor: 120_000, dispatched: 10 }], dispatches: [], invoices: [invoiceSummary] } });
@@ -80,4 +88,28 @@ test("an invoice with amendments: the history panel shows every record", async (
   await expect(rows.nth(1)).toContainText("Two chairs returned");
   await expect(rows.nth(1)).toContainText("Sipho");
   await expect(page.getByTestId("invoice-total")).toHaveText("R 880.00");
+});
+
+test("a customer's dispute shows on the sales page with the three figures; none, no panel", async ({ page }) => {
+  test.setTimeout(90_000);
+  await hub(page, "Manufacturer", { disputes: [dispute] });
+  await open(page, "/hub/o2c");
+  const panel = page.getByTestId("inbound-disputes");
+  await expect(panel).toContainText("Disputed by customers (1)");
+  const row = panel.getByTestId("dispute-row");
+  await expect(row).toContainText("Green Farm");
+  await expect(row).toContainText("INV-7");
+  await expect(row).toContainText("Unit price");
+  await expect(row).toContainText("R 25.00");
+  await expect(row).toContainText("R 26.00");
+  const AxeBuilder = (await import("@axe-core/playwright")).default;
+  const bad = (await new AxeBuilder({ page }).analyze()).violations.filter((v) => v.impact === "critical" || v.impact === "serious");
+  expect(bad.map((v) => v.id)).toEqual([]);
+
+  await page.unrouteAll();
+  await hub(page, "Manufacturer");
+  await page.goto("about:blank"); // same URL with only a new #fragment would not reload the page
+  await open(page, "/hub/o2c");
+  await expect(page.getByTestId("sales-table")).toBeVisible();
+  await expect(page.getByTestId("inbound-disputes")).toHaveCount(0);
 });

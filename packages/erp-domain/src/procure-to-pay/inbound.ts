@@ -8,6 +8,7 @@
  *
  *   buyer  --PurchaseOrder-->  supplier   (stored in inbound_purchase_orders)
  *   buyer  <--PurchaseOrderAck--  supplier (PO moves pending -> acknowledged)
+ *   buyer  --InvoiceDispute-->  supplier   (stored in inbound_invoice_disputes; see disputes.ts)
  */
 
 import { and, eq } from "drizzle-orm";
@@ -18,6 +19,7 @@ import { inboundPurchaseOrderLines, inboundPurchaseOrders, purchaseOrders } from
 import type { B2BModuleHandler, InboundB2BMessage } from "../shared/b2bHandler.js";
 import { PurchaseOrderSchema, type PurchaseOrder } from "./schemas.js";
 import { PoNotFound, PoStatusConflict, type B2BCommandBus } from "./service.js";
+import { receiveInvoiceDispute } from "./disputes.js";
 
 // ── Errors ────────────────────────────────────────────────────────────────────
 
@@ -202,6 +204,10 @@ export function createP2PHandler(db: ErpDb, deps: P2PHandlerDeps): B2BModuleHand
     }
     if (kind === "PurchaseOrderAck") {
       applyPoAcknowledgement(db, message.fromHub, message.payload, now());
+      return;
+    }
+    if (kind === "InvoiceDispute") {
+      receiveInvoiceDispute(db, message.fromHub, message.payload, { myDid: deps.myDid, now: now() });
       return;
     }
     throw new InvalidInboundPo([`unknown P2P message kind '${String(kind)}'`]);

@@ -114,3 +114,12 @@ Hub-to-UI API (`hub-node/src/uiServer.ts` `startUiServer(hub, { hubId, userDid, 
 P2P-001 ✅ → P2P-002 ✅ → P2P-010 ✅ → P2P-011 ✅ / P2P-012 ✅ → P2P-033 ✅ → ERP-001 ✅ → ERP-002 ✅ → ERP-031/051 ✅ → BYO-032 ✅ → BYO-060 ✅
 
 The critical path is done. Open: the UI waves. No product catalogue exists in the ERP yet, so the chat context has none.
+
+## Extras (beyond the spec tasks)
+
+| Extra | Status | Notes |
+|---|---|---|
+| Disputes reach the supplier Hub | ✅ | erp-domain `procure-to-pay/disputes.ts`: on "Accept local" (`disputeMatchException` with `notify`), the buyer sends one signed `InvoiceDispute` (P2P module: dispute id, PO, invoice number, SKU, field, ordered / received / invoiced figures, decision time) to the PO's supplier, queued while it is offline. The supplier (`createP2PHandler`) stores it in `inbound_invoice_disputes` (migration 0016) only for a PO that buyer sent it; idempotent by (buyer, dispute id), other content refused. Hub: the dispute route sends it; `GET /api/o2c/disputes` lists them with the buyer's name and the PO currency. UI: "Disputed by customers" panel on the sales page. Tests: `erp-domain/tests/crossHubDispute.test.ts` (round trip, accepted sends nothing, offline queue, wrong buyer / own / unknown PO refused, conflict, fast-check fuzz), `hub-node` route tests, Playwright `o2c.spec.ts` (panel, axe). The supplier cannot reply yet: a corrected invoice is still sent by hand |
+| TLS for the public server | ⬜ | |
+| EatOut reservations | ⬜ | |
+| SMS for guest orders | ⬜ | |

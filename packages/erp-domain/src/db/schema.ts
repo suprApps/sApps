@@ -236,6 +236,25 @@ export const inboundPurchaseOrderLines = sqliteTable("inbound_purchase_order_lin
   qtyPos: check("inbound_po_lines_qty_positive", sql`${t.quantity} > 0`),
 }));
 
+/** A buyer kept its own figures on one of this Hub's invoices (supplier side). Append-only. */
+export const inboundInvoiceDisputes = sqliteTable("inbound_invoice_disputes", {
+  buyerDid:      text("buyer_did").notNull(),       // message.fromHub, verified by signature
+  disputeId:     text("dispute_id").notNull(),      // the buyer's match exception id
+  poId:          text("po_id").notNull(),
+  invoiceNumber: text("invoice_number").notNull(),
+  sku:           text("sku").notNull(),
+  field:         text("field").notNull(),           // quantity | price
+  poValue:       real("po_value").notNull(),
+  grnValue:      real("grn_value").notNull(),
+  invoiceValue:  real("invoice_value").notNull(),
+  disputedAt:    text("disputed_at").notNull(),     // as stated by the buyer
+  receivedAt:    text("received_at").notNull(),
+}, (t) => ({
+  pk:         primaryKey({ columns: [t.buyerDid, t.disputeId] }),
+  poFk:       foreignKey({ columns: [t.buyerDid, t.poId], foreignColumns: [inboundPurchaseOrders.buyerDid, inboundPurchaseOrders.poId] }),
+  fieldValid: check("inbound_invoice_disputes_field_valid", sql`${t.field} in ('quantity','price')`),
+}));
+
 /** CRDT change log (Automerge). Local changes start `pending` and are replayed to
  *  peers on reconnect; remote changes are stored as `applied`. Rows are never edited
  *  except pending -> sent. Rebuild a document by applying its rows in `seq` order. */

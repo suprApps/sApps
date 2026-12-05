@@ -14,7 +14,7 @@ import type { Vertical } from "@sapps/shared-schemas";
 import type { ErpDb } from "@sapps/erp-domain/db";
 import {
   disputeMatchException, getPurchaseOrderView, isModuleEnabled, listPurchaseOrders, resolveMatchException,
-  MatchExceptionAlreadyResolved, MatchExceptionNotFound, PoListFilterSchema,
+  MatchExceptionAlreadyResolved, MatchExceptionNotFound, PoListFilterSchema, type DisputeSendDeps,
 } from "@sapps/erp-domain";
 import { RouteError, queryOf } from "./uiRouteKit.js";
 
@@ -25,6 +25,8 @@ export type P2pRouteDeps = {
   writable: () => boolean;
   /** Supplier names from the Hub name directory (self-declared). */
   hubNameOf?: (did: string) => string | null;
+  /** How a dispute reaches the supplier Hub. Without it, a dispute stays local. */
+  notify?: DisputeSendDeps;
   now?: () => Date;
 };
 
@@ -42,9 +44,11 @@ export function p2pRoute(deps: P2pRouteDeps, method: string, url: URL): unknown 
     if (method !== "POST") throw new RouteError(405, "METHOD_NOT_ALLOWED");
     if (url.search !== "") throw new RouteError(400, "BAD_QUERY");
     if (!deps.writable()) throw new RouteError(409, "HUB_READ_ONLY");
-    const decide = decision[2] === "resolve" ? resolveMatchException : disputeMatchException;
+    const now = deps.now?.() ?? new Date();
     try {
-      return decide(deps.erpDb, decision[1]!, { now: deps.now?.() ?? new Date() });
+      return decision[2] === "resolve"
+        ? resolveMatchException(deps.erpDb, decision[1]!, { now })
+        : disputeMatchException(deps.erpDb, decision[1]!, { now, ...(deps.notify ? { notify: deps.notify } : {}) });
     } catch (error) {
       if (error instanceof MatchExceptionNotFound) throw new RouteError(404, "NOT_FOUND");
       if (error instanceof MatchExceptionAlreadyResolved) throw new RouteError(409, "ALREADY_RESOLVED");

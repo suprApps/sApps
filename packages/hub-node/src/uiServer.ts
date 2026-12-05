@@ -31,7 +31,7 @@
  * problem it was and nothing else; no stack, no internal detail.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -189,6 +189,7 @@ export async function startUiServer(hub: Hub, options: UiServerOptions): Promise
       const deps = {
         erpDb: hub.erpDb, vertical: hub.vertical,
         actorDid: options.userDid,
+        notify: { bus: hub.commandBus, fromHubDid: hub.did, vertical: hub.vertical, newId: randomUUID },
         writable: () => getHubPublicProfile(hub.tenancyDb, options.hubId)?.status === "active",
         nameOf: (did: string) => getHubUserName(hub.tenancyDb, options.hubId, did),
         // This Hub's own name from its record; any other Hub's from the name directory (self-declared).

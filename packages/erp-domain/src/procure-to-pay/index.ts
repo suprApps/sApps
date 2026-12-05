@@ -4,3 +4,4 @@ export * from "./rules.js";
 export * from "./service.js";
 export * from "./inbound.js";
 export * from "./views.js";
+export * from "./disputes.js";

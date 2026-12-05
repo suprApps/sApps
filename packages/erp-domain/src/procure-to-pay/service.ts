@@ -14,6 +14,7 @@ import {
   supplierInvoiceLines, supplierInvoices,
 } from "../db/schema.js";
 import { applyInventoryTransactionsInTx, type Tx } from "../plan-to-inventory/service.js";
+import { sendInvoiceDispute, type DisputeSendDeps } from "./disputes.js";
 import {
   PurchaseOrderSchema, SupplierInvoiceSchema,
   type GoodsReceiptNote, type MatchException, type PurchaseOrder,
@@ -271,19 +272,23 @@ function decide(tx: Tx, exceptionId: string, to: "resolved" | "disputed", at: st
 /**
  * A person keeps this Hub's own figures (the PO price, the received quantity): open -> disputed.
  * The invoice is not accepted, so the PO does not become `invoiced` and stays unpaid until the
- * supplier sends a corrected invoice. Nothing is sent to the supplier from here.
+ * supplier sends a corrected invoice. With `notify`, the supplier Hub is told (an InvoiceDispute,
+ * see disputes.ts) after the decision is stored; the P2P layer queues it while the supplier is away.
  */
 export function disputeMatchException(
   db: ErpDb,
   exceptionId: string,
-  deps: { now?: Date } = {}
+  deps: { now?: Date; notify?: DisputeSendDeps } = {}
 ): { exceptionId: string; poId: string; poStatus: string } {
   const at = (deps.now ?? new Date()).toISOString();
-  return db.transaction((tx) => {
+  const result = db.transaction((tx) => {
     const { poId } = decide(tx, exceptionId, "disputed", at);
     const po = tx.select({ status: purchaseOrders.status }).from(purchaseOrders).where(eq(purchaseOrders.id, poId)).get()!;
     return { exceptionId, poId, poStatus: po.status };
   });
+  // The message is stamped when it is sent (notify.now or the clock); the decision time travels in the payload.
+  if (deps.notify) sendInvoiceDispute(db, exceptionId, deps.notify);
+  return result;
 }
 
 /**
