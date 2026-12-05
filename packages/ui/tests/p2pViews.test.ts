@@ -100,7 +100,7 @@ describe("diffFields", () => {
 
 describe("domainApi: purchasing", () => {
   it("lists and reads orders through strict schemas", async () => {
-    const get = vi.fn(async () => ({ orders: [po(1)] }));
+    const get = vi.fn(async (_path: string): Promise<unknown> => ({ orders: [po(1)] }));
     setDomainPort({ get });
     expect(await listPurchaseOrders("draft")).toEqual({ ok: true, data: [po(1)] });
     expect(get).toHaveBeenCalledWith("/api/p2p/orders?status=draft");

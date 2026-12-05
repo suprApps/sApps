@@ -33,7 +33,7 @@ describe("labels", () => {
 describe("domainApi: supply chain", () => {
   it("lists shipments and reads a timeline through strict schemas", async () => {
     const shipment = { shipmentId: ID, eventCount: 2, pendingCount: 1, latestKind: "in_transit", latestAt: "x", dispatchedAt: "x", waitingFor: 3, sync: "pending" };
-    const get = vi.fn(async () => ({ shipments: [shipment] }));
+    const get = vi.fn(async (_path: string): Promise<unknown> => ({ shipments: [shipment] }));
     setDomainPort({ get });
     expect(await listShipments()).toEqual({ ok: true, data: [shipment] });
     expect(get).toHaveBeenCalledWith("/api/supply-chain/shipments");

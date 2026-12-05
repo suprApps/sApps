@@ -36,6 +36,10 @@ jobs:
       - name: Typecheck every package
         run: pnpm typecheck
 
+      # TASK-UI-051: Vite only warns on an unresolved import; this step fails on one.
+      - name: Build the UI with no unresolved imports
+        run: pnpm --filter @sapps/ui build:check
+
       # Fails if schema.ts and the generated migrations disagree.
       - name: Check ERP migrations are in sync with the schema
         run: pnpm --filter @sapps/erp-domain exec drizzle-kit check

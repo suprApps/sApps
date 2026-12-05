@@ -7,10 +7,11 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
+    "build:check": "node tools/checkBuild.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "typecheck": "svelte-check --tsconfig tsconfig.json",
+    "typecheck": "svelte-check --tsconfig tsconfig.json && tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.sw.json && tsc --noEmit -p tsconfig.tests.json",
     "lint": "eslint src --ext .ts,.svelte",
     "clean": "rimraf .svelte-kit dist"
   },

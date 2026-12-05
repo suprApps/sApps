@@ -19,7 +19,7 @@ describe("domainApi", () => {
   });
 
   it("builds the path and checks the answer strictly", async () => {
-    const get = vi.fn(async () => ({ plans: [PLAN] }));
+    const get = vi.fn(async (_path: string): Promise<unknown> => ({ plans: [PLAN] }));
     setDomainPort({ get });
     expect(await listProductionPlans("draft")).toEqual({ ok: true, data: [PLAN] });
     expect(get).toHaveBeenCalledWith("/api/p2i/plans?status=draft");

@@ -27,7 +27,7 @@ describe("onboarding rules", () => {
 describe("tenancyApi: onboarding", () => {
   it("not connected, a strict answer, and the Hub's error code", async () => {
     expect(await getOnboarding()).toEqual({ ok: false, code: "not-connected" });
-    const port = { getHubSnapshot: vi.fn(), getOnboarding: vi.fn(async () => STATE), buySeatBlock: vi.fn(), activate: vi.fn() };
+    const port = { getHubSnapshot: vi.fn(), getOnboarding: vi.fn(async (): Promise<unknown> => STATE), buySeatBlock: vi.fn(), activate: vi.fn() };
     setTenancyPort(port);
     expect(await getOnboarding()).toEqual({ ok: true, data: STATE });
     port.getOnboarding.mockResolvedValueOnce({ ...STATE, seatRoster: [] });
