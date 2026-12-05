@@ -319,3 +319,50 @@ export const getSalesOrder = (orderId: string) =>
   getChecked(`/api/o2c/orders/${seg(orderId)}`, z.strictObject({ order: SalesOrderDetailSchema })).then(map((d) => d.order));
 export const getCustomerInvoice = (invoiceId: string) =>
   getChecked(`/api/o2c/invoices/${seg(invoiceId)}`, z.strictObject({ invoice: CustomerInvoiceSchema })).then(map((d) => d.invoice));
+
+// ── Supply chain ─────────────────────────────────────────────────────────────
+
+export const SHIPMENT_EVENT_KINDS = ["dispatched", "in_transit", "received", "exception"] as const;
+
+export const ShipmentSummarySchema = z.strictObject({
+  shipmentId: uuid,
+  eventCount: z.number().int().nonnegative(),
+  pendingCount: z.number().int().nonnegative(),
+  latestKind: z.enum(SHIPMENT_EVENT_KINDS).nullable(),
+  latestAt: z.string().nullable(),
+  dispatchedAt: z.string().nullable(),
+  waitingFor: z.number().int().positive().nullable(),
+  sync: z.enum(["synced", "pending"]),
+});
+export type ShipmentSummary = z.infer<typeof ShipmentSummarySchema>;
+
+const HubRefSchema = z.strictObject({ did: z.string().startsWith("did:").max(200), name: z.string().max(200).nullable() });
+
+export const TimelineStepSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("event"),
+    sequenceNumber: z.number().int().positive(),
+    eventKind: z.enum(SHIPMENT_EVENT_KINDS),
+    reportedBy: HubRefSchema,
+    goingTo: HubRefSchema,
+    location: z.string().max(200).nullable(),
+    occurredAt: z.string(),
+    inChain: z.boolean(),
+  }),
+  z.strictObject({ kind: z.literal("gap"), from: z.number().int().positive(), to: z.number().int().positive() }),
+]);
+export type TimelineStep = z.infer<typeof TimelineStepSchema>;
+
+export const CustodyTimelineSchema = z.strictObject({
+  shipmentId: uuid,
+  steps: z.array(TimelineStepSchema).max(5_000),
+  eventCount: z.number().int().nonnegative(),
+  pendingCount: z.number().int().nonnegative(),
+  sync: z.enum(["synced", "pending"]),
+});
+export type CustodyTimeline = z.infer<typeof CustodyTimelineSchema>;
+
+export const listShipments = () =>
+  getChecked("/api/supply-chain/shipments", z.strictObject({ shipments: z.array(ShipmentSummarySchema) })).then(map((d) => d.shipments));
+export const getCustodyTimeline = (shipmentId: string) =>
+  getChecked(`/api/supply-chain/shipments/${seg(shipmentId)}`, z.strictObject({ timeline: CustodyTimelineSchema })).then(map((d) => d.timeline));
