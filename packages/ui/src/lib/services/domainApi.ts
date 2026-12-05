@@ -183,6 +183,7 @@ const uuid = z.string().uuid();
 export const PoSummarySchema = z.strictObject({
   poId: uuid,
   supplierDid: z.string().startsWith("did:").max(200),
+  supplierName: z.string().max(100).nullable(),
   status: z.enum(PO_STATUSES),
   currency: z.string().regex(/^[A-Z]{3}$/),
   totalMinor: z.number().int(),

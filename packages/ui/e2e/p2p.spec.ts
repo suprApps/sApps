@@ -11,7 +11,7 @@ const EXC = "eeeeeeee-3333-4333-8333-333333333333";
 const LINE = "cccccccc-4444-4444-8444-444444444444";
 
 const summary = (poId: string, totalMinor: number, createdAt: string, open: number) => ({
-  poId, supplierDid: SUPPLIER, status: open > 0 ? "received" : "invoiced", currency: "ZAR", totalMinor, lineCount: 1,
+  poId, supplierDid: SUPPLIER, supplierName: poId === BAD ? "Seed Co" : null, status: open > 0 ? "received" : "invoiced", currency: "ZAR", totalMinor, lineCount: 1,
   openExceptions: open, sync: open > 0 ? "conflict" : "synced", createdAt, updatedAt: createdAt,
 });
 const detail = (poId: string, open: boolean, resolved: boolean) => ({
@@ -55,6 +55,8 @@ test("a PO with a match exception shows the alert; a clean PO does not", async (
   await expect(page.getByTestId("match-exception-alert")).toContainText("1 invoice mismatch needs");
   await expect(page.locator('[data-sku="SEED"] [data-match="exception"]')).toHaveText(/Mismatch/);
   await expect(page.locator('main [data-sync="conflict"]')).toHaveText(/Conflict/);
+  await expect(page.getByTestId("hub-name")).toContainText("Seed Co"); // the supplier's signed name, with its DID
+  await expect(page.getByTestId("hub-name")).toHaveAttribute("title", SUPPLIER);
 
   await page.getByRole("link", { name: "All purchase orders" }).click();
   await page.getByRole("link", { name: GOOD.slice(0, 8) }).click();

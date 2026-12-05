@@ -166,7 +166,8 @@ export async function startUiServer(hub: Hub, options: UiServerOptions): Promise
         erpDb: hub.erpDb, vertical: hub.vertical,
         writable: () => getHubPublicProfile(hub.tenancyDb, options.hubId)?.status === "active",
         nameOf: (did: string) => getHubUserName(hub.tenancyDb, options.hubId, did),
-        hubNameOf: (did: string) => (did === hub.did ? getHubPublicProfile(hub.tenancyDb, options.hubId)?.name ?? null : null),
+        // This Hub's own name from its record; any other Hub's from the name directory (self-declared).
+        hubNameOf: (did: string) => (did === hub.did ? getHubPublicProfile(hub.tenancyDb, options.hubId)?.name ?? null : hub.hubName(did)),
       };
       const url = new URL(req.url ?? "/", "http://x");
       const method = req.method ?? "GET";

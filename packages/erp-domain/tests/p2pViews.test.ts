@@ -94,6 +94,17 @@ describe("listPurchaseOrders", () => {
     expect(listPurchaseOrders(setup())).toEqual([]);
   });
 
+  it("supplier names come from the injected lookup, null without one", () => {
+    const db = setup();
+    const a = po(db);
+    const b = po(db, { supplier: OTHER });
+    const hubNameOf = (d: string) => (d === SUPPLIER ? "Seed Co" : null);
+    const byId = new Map(listPurchaseOrders(db, {}, { hubNameOf }).map((p) => [p.poId, p.supplierName]));
+    expect([byId.get(a.id), byId.get(b.id)]).toEqual(["Seed Co", null]);
+    expect(getPurchaseOrderView(db, a.id, { hubNameOf })!.supplierName).toBe("Seed Co");
+    expect(listPurchaseOrders(db).every((p) => p.supplierName === null)).toBe(true);
+  });
+
   it("the filter is strict", () => {
     for (const bad of [{ status: "lost" }, { supplier: "bob" }, { limit: 0 }, { limit: 501 }, { other: 1 }]) {
       expect(PoListFilterSchema.safeParse(bad).success).toBe(false);

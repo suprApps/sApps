@@ -1,7 +1,8 @@
 <script lang="ts">
   import { invalidate } from "$app/navigation";
   import type { PoDetail, Result } from "$lib/services/domainApi.js";
-  import { MATCH_LABEL, money, shortDid, STATUS_LABEL } from "$lib/p2pView.js";
+  import { MATCH_LABEL, money, STATUS_LABEL } from "$lib/p2pView.js";
+  import HubName from "$components/HubName.svelte";
   import NotLoaded from "$components/p2i/NotLoaded.svelte";
   import SyncRecord from "$components/SyncRecord.svelte";
   import MatchExceptionAlert from "$components/erp/MatchExceptionAlert.svelte";
@@ -35,7 +36,7 @@
       {/if}
     </header>
     <dl class="mt-2 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-      <dt class="font-medium">Supplier</dt><dd title={po.supplierDid}>{shortDid(po.supplierDid)}</dd>
+      <dt class="font-medium">Supplier</dt><dd><HubName did={po.supplierDid} name={po.supplierName} /></dd>
       <dt class="font-medium">Status</dt><dd data-testid="po-status">{STATUS_LABEL[po.status]}</dd>
       <dt class="font-medium">Total</dt><dd>{money(po.totalMinor, po.currency)}</dd>
       <dt class="font-medium">Created</dt><dd>{day(po.createdAt)}</dd>

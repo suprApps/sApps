@@ -7,7 +7,9 @@ import { request as httpRequest } from "node:http";
 import { createHub, transitionHubStatus } from "@sapps/hub-tenancy";
 import { hubUsers } from "@sapps/hub-tenancy/db";
 import { startHub, startUiServer, InvalidUiServerConfig, type Hub, type UiServer } from "../src/index.js";
-import { seedPoWithException } from "./p2pFixture.js";
+import Database from "better-sqlite3";
+import { rememberHub } from "@sapps/p2p-core";
+import { seedPoWithException, SUPPLIER as SUPPLIER_DID } from "./p2pFixture.js";
 import { seedSales } from "./o2cFixture.js";
 
 const PASS = "correct horse battery staple";
@@ -64,7 +66,7 @@ async function setup(opts: { staticDir?: string; registerUser?: boolean } = {}) 
   await hub.agent!.register({ endpointUrl: URL_A, plaintextKey: KEY });
   const ui = await startUiServer(hub, { hubId: TENANCY_ID, userDid: USER, token: TOKEN, ...(opts.staticDir ? { staticDir: opts.staticDir } : {}) });
   servers.push(ui);
-  return { hub, ui, fetch };
+  return { hub, ui, fetch, dataDir: join(d, "data") };
 }
 
 type Res = { status: number; headers: Record<string, string | string[] | undefined>; body: string };
@@ -172,6 +174,21 @@ describe("startUiServer", () => {
     const refused = await call(ui, `/api/p2p/exceptions/${b.exceptionId}/resolve`, { method: "POST", headers: auth });
     expect([refused.status, JSON.parse(refused.body)]).toEqual([409, { code: "HUB_READ_ONLY" }]);
     expect((await call(ui, `/api/p2p/orders/${b.poId}`, { headers: auth })).status).toBe(200); // reading still works
+  });
+
+  it("purchasing: the supplier shows by the name its signed record gave, once this Hub has seen it", async () => {
+    const { ui, hub, dataDir } = await setup();
+    const { poId } = seedPoWithException(hub.erpDb);
+    const read = async () => JSON.parse((await call(ui, `/api/p2p/orders/${poId}`, { headers: auth })).body).order;
+    expect((await read()).supplierName).toBeNull();
+    const queue = new Database(join(dataDir, "queue.db"));
+    try {
+      rememberHub(queue, { did: SUPPLIER_DID, hubId: TENANCY_ID, name: "Seed Co", vertical: "Farm", publishedAt: "2026-11-01T00:00:00.000Z" });
+    } finally {
+      queue.close();
+    }
+    expect(await read()).toMatchObject({ supplierDid: SUPPLIER_DID, supplierName: "Seed Co" });
+    expect(hub.hubName(SUPPLIER_DID)).toBe("Seed Co");
   });
 
   it("sales: an invoice's amendments name the roster user, never the DID", async () => {

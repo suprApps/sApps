@@ -3,7 +3,8 @@
   // Hub, what happened and when; a missing number shows "Waiting for event #N" at its place; an event
   // that arrived early is shown at its number and marked as not in the chain yet. Words, not colour alone.
   import type { CustodyTimeline } from "$lib/services/domainApi.js";
-  import { EVENT_LABEL, gapLabel, hubLabel, when } from "$lib/supplyChainView.js";
+  import { EVENT_LABEL, gapLabel, when } from "$lib/supplyChainView.js";
+  import HubName from "$components/HubName.svelte";
 
   let { timeline }: { timeline: CustodyTimeline } = $props();
 </script>
@@ -27,8 +28,8 @@
           #{step.sequenceNumber} {EVENT_LABEL[step.eventKind]}{#if step.eventKind === "exception"} <span aria-hidden="true">!</span>{/if}
         </p>
         <p class="text-sm">
-          {when(step.occurredAt)}, reported by <span title={step.reportedBy.did}>{hubLabel(step.reportedBy)}</span>,
-          going to <span title={step.goingTo.did}>{hubLabel(step.goingTo)}</span>{#if step.location}, at {step.location}{/if}
+          {when(step.occurredAt)}, reported by <HubName {...step.reportedBy} />,
+          going to <HubName {...step.goingTo} />{#if step.location}, at {step.location}{/if}
         </p>
         {#if !step.inChain}
           <p class="text-xs text-amber-900 dark:text-amber-200">Arrived early: waits for the missing event before it joins the chain.</p>

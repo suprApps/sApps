@@ -18,7 +18,7 @@ import { randomUUID } from "node:crypto";
 import Database from "better-sqlite3";
 import { PublicHubMetadataSchema, VERTICAL_MODULES, type ErpModule, type Vertical } from "@sapps/shared-schemas";
 import {
-  createKey, createP2PCore, drainNow, keystoreExists, loadKey, startPresence,
+  createKey, createP2PCore, drainNow, hubNameFor, keystoreExists, loadKey, startPresence,
   type HubProfile, type Presence, type EventBus, type HubNode, type KeystoreHandle, type P2PCore, type P2PCoreConfig, type TransportFn,
 } from "@sapps/p2p-core";
 import { createErpDb, runMigrations, type ErpDb } from "@sapps/erp-domain/db";
@@ -141,6 +141,8 @@ export type Hub = {
   readonly networkMode: "online" | "island" | null;
   /** The network mode now: follows PeerDisconnected / PeerReconnected. */
   networkStatus(): "online" | "island";
+  /** The name another Hub signed for itself in its public record, or null when never seen. Self-declared. */
+  hubName(did: string): string | null;
   /** The monthly billing close. Null unless `billing` was configured. */
   readonly billing: BillingScheduler | null;
   /** Announces this Hub and remembers peers. Null unless `announce` was configured. */
@@ -348,6 +350,7 @@ async function startWithKey(
     node: p2p.node,
     networkMode,
     networkStatus: () => liveMode,
+    hubName: (otherDid) => (stopped ? null : hubNameFor(queue, otherDid)),
     presence: network.presence ?? null,
     agent,
     billing,
