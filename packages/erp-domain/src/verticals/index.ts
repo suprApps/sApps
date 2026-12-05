@@ -14,7 +14,16 @@ export function enabledModules(vertical: Vertical): ErpModule[] {
 
 /** Returns true if the given module is at least partially enabled for the vertical. */
 export function isModuleEnabled(vertical: Vertical, module: ErpModule): boolean {
-  return !!(VERTICAL_MODULES[vertical] as Record<string, unknown>)[module];
+  return moduleAccess(vertical, module) !== "none";
+}
+
+/** How much of a module a vertical's rule pack gives: all of it, some of it, or none. */
+export type ModuleAccess = "full" | "partial" | "none";
+
+/** Pure: the access level the vertical's rule pack gives a module. */
+export function moduleAccess(vertical: Vertical, module: ErpModule): ModuleAccess {
+  const level = (VERTICAL_MODULES[vertical] as Record<string, boolean | "partial" | undefined>)[module];
+  return level === "partial" ? "partial" : level ? "full" : "none";
 }
 
 /** Verticals that have a guest menu (EatOut). Browser-safe, so the UI's nav can ask too. */
