@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render } from "svelte/server";
 import { byCategory, cartSummary, changeQuantity, MAX_PER_ITEM, price, validPhone } from "../src/lib/consumer/cart.js";
-import { getPublicMenu, submitGuestOrder, type PublicMenuItem } from "../src/lib/consumer/publicApi.js";
+import { getGuestOrderStatus, getPublicMenu, statusLink, submitGuestOrder, type PublicMenuItem } from "../src/lib/consumer/publicApi.js";
 import EatOutPage from "../src/routes/(consumer)/eatout/[hubId]/+page.svelte";
 import OrderConfirmation from "../src/lib/consumer/OrderConfirmation.svelte";
 import { minorToInput, randToMinor } from "../src/lib/menuForm.js";
@@ -59,7 +59,7 @@ describe("public API", () => {
     expect(await submitGuestOrder(HUB, order, answer(429, { code: "TOO_MANY_REQUESTS" }))).toEqual({ ok: false, why: "busy" });
     expect(await submitGuestOrder(HUB, order, answer(422, { code: "ORDER_REFUSED", reason: "Soup is not available right now" }))).toEqual({ ok: false, why: "refused", reason: "Soup is not available right now" });
     expect(await submitGuestOrder(HUB, order, answer(500, {}))).toEqual({ ok: false, why: "failed" });
-    const receipt = { reference: "EO-7K2Q9M", currency: "ZAR", totalMinor: 1_000, createdAt: "x", lines: [{ name: "Item 1", quantity: 1, unitPriceMinor: 1_000, lineTotalMinor: 1_000 }] };
+    const receipt = { reference: "EO-7K2Q9M", statusToken: "fake-status-token-for-tests", currency: "ZAR", totalMinor: 1_000, createdAt: "x", lines: [{ name: "Item 1", quantity: 1, unitPriceMinor: 1_000, lineTotalMinor: 1_000 }] };
     expect(await submitGuestOrder(HUB, order, answer(201, { order: receipt }))).toEqual({ ok: true, data: receipt });
     expect(await submitGuestOrder(HUB, order, answer(201, { order: { ...receipt, guestPhone: "0825550101" } }))).toEqual({ ok: false, why: "failed" });
   });
@@ -73,7 +73,7 @@ describe("privacy of the rendered pages", () => {
     expect(page).toContain("Not available right now");
     for (const word of PRIVATE) expect(page).not.toContain(word);
     expect(page).not.toMatch(/href="\/hub/);
-    const confirm = render(OrderConfirmation, { props: { hubName: "Cafe Rosa", receipt: { reference: "EO-7K2Q9M", currency: "ZAR", totalMinor: 2_000, createdAt: "x", lines: [{ name: "Tomato soup", quantity: 2, unitPriceMinor: 1_000, lineTotalMinor: 2_000 }] } } }).body;
+    const confirm = render(OrderConfirmation, { props: { hubName: "Cafe Rosa", hubId: HUB, receipt: { reference: "EO-7K2Q9M", statusToken: "fake-status-token-for-tests", currency: "ZAR", totalMinor: 2_000, createdAt: "x", lines: [{ name: "Tomato soup", quantity: 2, unitPriceMinor: 1_000, lineTotalMinor: 2_000 }] } } }).body;
     expect(confirm).toContain("EO-7K2Q9M");
     expect(confirm).toContain("R 20.00");
     for (const word of PRIVATE) expect(confirm).not.toContain(word);
@@ -102,5 +102,22 @@ describe("owner side", () => {
       expect(labels).toContain("Catalogue");
       expect(labels).not.toContain("Guest menu");
     }
+  });
+});
+
+describe("guest order status", () => {
+  const TOKEN = "fake-status-token-for-tests";
+  it("asks with no credentials and checks the answer strictly", async () => {
+    const ok = answer(200, { status: { reference: "EO-7K2Q9M", state: "accepted", reason: null, decidedAt: "x" } });
+    expect(await getGuestOrderStatus(HUB, TOKEN, ok)).toEqual({ ok: true, data: { reference: "EO-7K2Q9M", state: "accepted", reason: null, decidedAt: "x" } });
+    const [path, init] = (ok as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[0]!;
+    expect([path, init.credentials]).toEqual([`/public/v1/hubs/${HUB}/orders/status/${TOKEN}`, "omit"]);
+    expect(await getGuestOrderStatus(HUB, TOKEN, answer(200, { status: { reference: "EO-7K2Q9M", state: "accepted", reason: null, decidedAt: "x", guestPhone: "0825550101" } }))).toEqual({ ok: false, why: "failed" });
+    expect(await getGuestOrderStatus(HUB, TOKEN, answer(404, { code: "NOT_FOUND" }))).toEqual({ ok: false, why: "closed" });
+    expect(await getGuestOrderStatus(HUB, "../../api/hub", ok)).toEqual({ ok: false, why: "closed" });
+  });
+
+  it("the status link keeps the token after #, so it is never sent to a server", () => {
+    expect(statusLink(HUB, TOKEN)).toBe(`/eatout/${HUB}/status#${TOKEN}`);
   });
 });

@@ -5,7 +5,8 @@ import { createErpDb } from "../src/db/client.js";
 import { runMigrations } from "../src/db/migrations.js";
 import { guestOrders, salesOrders } from "../src/db/schema.js";
 import {
-  addMenuItem, guestReference, GuestOrderRefused, listMenu, MenuItemNotFound, placeGuestOrder, publicCatalogue, publicMenu, searchCatalogue, updateMenuItem,
+  acceptGuestOrder, addMenuItem, declineGuestOrder, guestDecision, GuestOrderAlreadyDecided, GuestOrderNotFound, guestOrderStatus, guestReference, GuestOrderRefused,
+  hashToken, listMenu, MenuItemNotFound, placeGuestOrder, publicCatalogue, publicMenu, searchCatalogue, updateMenuItem,
 } from "../src/menu/index.js";
 import { menuEnabled } from "../src/verticals/index.js";
 import { getSalesOrderView, listSalesOrders } from "../src/order-to-cash/views.js";
@@ -66,15 +67,15 @@ describe("guest orders", () => {
     const { db, soup, pie } = setup();
     const at = new Date("2026-12-05T12:00:00.000Z");
     const picks = [0, 1, 2, 3, 4, 5];
-    const receipt = placeGuestOrder(db, HUB, guest([{ itemId: soup.itemId, quantity: 2 }, { itemId: pie.itemId, quantity: 1 }], { note: "No onions" }), { now: at, nextIndex: () => picks.shift() ?? 0 });
+    const receipt = placeGuestOrder(db, HUB, guest([{ itemId: soup.itemId, quantity: 2 }, { itemId: pie.itemId, quantity: 1 }], { note: "No onions" }), { now: at, nextIndex: () => picks.shift() ?? 0, newToken: () => "fake-status-token-for-tests" });
     expect(receipt).toEqual({
-      reference: "EO-234567", currency: "ZAR", totalMinor: 22_000, createdAt: at.toISOString(),
+      reference: "EO-234567", statusToken: "fake-status-token-for-tests", currency: "ZAR", totalMinor: 22_000, createdAt: at.toISOString(),
       lines: [{ name: "Tomato soup", quantity: 2, unitPriceMinor: 6_500, lineTotalMinor: 13_000 }, { name: "Chicken pie", quantity: 1, unitPriceMinor: 9_000, lineTotalMinor: 9_000 }],
     });
     const [order] = listSalesOrders(db);
     expect(order).toMatchObject({ customerRef: "EO-234567", status: "draft", variant: "Standard", totalMinor: 22_000 });
     const view = getSalesOrderView(db, order!.orderId)!;
-    expect(view.guest).toEqual({ reference: "EO-234567", guestName: "Ayanda", guestPhone: "+27 82 555 0101", note: "No onions" });
+    expect(view.guest).toEqual({ reference: "EO-234567", guestName: "Ayanda", guestPhone: "+27 82 555 0101", note: "No onions", decision: "waiting", declineReason: null });
     expect(view.lines.map((l) => [l.sku, l.description])).toEqual([[`menu:${soup.itemId}`, "Tomato soup"], [`menu:${pie.itemId}`, "Chicken pie"]]);
     // Eatery: menu lines are service lines, so the owner can confirm without stock.
     expect(confirmOrder(db, order!.orderId, { vertical: "Eatery" }).serviceLines).toHaveLength(2);
@@ -132,5 +133,47 @@ describe("public catalogue", () => {
   it("refuses a bad query", () => {
     const { db } = setup();
     for (const bad of [{ q: "x".repeat(101) }, { category: "" }, { sort: "price" }]) expect(() => publicCatalogue(db, HUB, bad)).toThrow();
+  });
+});
+
+describe("guest order decisions and status", () => {
+  const TOKEN = "fake-status-token-for-tests";
+  function ordered() {
+    const s = setup();
+    const receipt = placeGuestOrder(s.db, HUB, guest([{ itemId: s.soup.itemId, quantity: 1 }]), { newToken: () => TOKEN });
+    const orderId = listSalesOrders(s.db)[0]!.orderId;
+    return { ...s, receipt, orderId };
+  }
+
+  it("the guest sees waiting, then accepted; the token is stored only as a hash", () => {
+    const { db, receipt, orderId } = ordered();
+    expect(guestOrderStatus(db, TOKEN)).toEqual({ reference: receipt.reference, state: "waiting", reason: null, decidedAt: null });
+    const row = db.select().from(guestOrders).get()!;
+    expect(row.statusTokenHash).toBe(hashToken(TOKEN));
+    expect(JSON.stringify(row)).not.toContain(TOKEN);
+    const at = new Date("2026-12-05T13:00:00.000Z");
+    expect(acceptGuestOrder(db, orderId, { vertical: "Eatery", now: at })).toMatchObject({ decision: "accepted" });
+    expect(guestOrderStatus(db, TOKEN)).toEqual({ reference: receipt.reference, state: "accepted", reason: null, decidedAt: at.toISOString() });
+    expect(getSalesOrderView(db, orderId)!.status).toBe("confirmed");
+    expect(() => declineGuestOrder(db, orderId, {})).toThrow(GuestOrderAlreadyDecided);
+  });
+
+  it("declined with a reason the guest can read; the order is cancelled; a second decision is refused", () => {
+    const { db, orderId } = ordered();
+    expect(declineGuestOrder(db, orderId, { reason: "Kitchen closed early" })).toMatchObject({ decision: "declined", declineReason: "Kitchen closed early" });
+    expect(guestOrderStatus(db, TOKEN)).toMatchObject({ state: "declined", reason: "Kitchen closed early" });
+    expect(getSalesOrderView(db, orderId)!.status).toBe("cancelled");
+    expect(() => acceptGuestOrder(db, orderId, { vertical: "Eatery" })).toThrow(GuestOrderAlreadyDecided);
+    expect(() => declineGuestOrder(db, orderId, { reason: "x".repeat(201) })).toThrow();
+  });
+
+  it("an unknown or malformed token, or a non-guest order, gets nothing", () => {
+    const { db } = ordered();
+    expect(guestOrderStatus(db, "another-token-of-good-length")).toBeNull();
+    expect(guestOrderStatus(db, "short")).toBeNull();
+    expect(guestOrderStatus(db, "' OR 1=1 --")).toBeNull();
+    expect(() => acceptGuestOrder(db, randomUUID(), { vertical: "Eatery" })).toThrow(GuestOrderNotFound);
+    expect(() => declineGuestOrder(db, "nope", {})).toThrow(GuestOrderNotFound);
+    expect(guestDecision("dispatched")).toBe("accepted");
   });
 });

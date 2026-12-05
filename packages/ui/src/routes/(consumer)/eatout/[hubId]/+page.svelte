@@ -51,7 +51,7 @@
   <h1 class="text-xl font-semibold">EatOut</h1>
   <p role="alert" class="mt-2 text-sm" data-testid="menu-unavailable">{WHY[data.menu.why]}</p>
 {:else if receipt}
-  <OrderConfirmation {receipt} hubName={data.menu.data.hub.name} />
+  <OrderConfirmation {receipt} hubName={data.menu.data.hub.name} hubId={data.hubId} />
 {:else}
   <h1 class="text-xl font-semibold">{data.menu.data.hub.name}</h1>
   <p class="mt-1 text-sm">Choose what you would like, then send your order.</p>

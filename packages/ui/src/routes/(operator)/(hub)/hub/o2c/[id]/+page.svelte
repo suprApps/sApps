@@ -1,10 +1,24 @@
 <script lang="ts">
-  import type { Result, SalesOrderDetail } from "$lib/services/domainApi.js";
+  import { invalidate } from "$app/navigation";
+  import { acceptGuestOrder, declineGuestOrder, type Result, type SalesOrderDetail } from "$lib/services/domainApi.js";
   import { day, SALES_STATUS_LABEL, type SalesLayout } from "$lib/o2cView.js";
   import { money } from "$lib/p2pView.js";
+  import { readOnly } from "$stores/hub.js";
   import NotLoaded from "$components/p2i/NotLoaded.svelte";
 
   let { data }: { data: { layout: SalesLayout; result: Result<SalesOrderDetail> } } = $props();
+  let reason = $state("");
+  let busy = $state(false);
+  let message: string | null = $state(null);
+  const DECISION = { waiting: "… Waiting for you", accepted: "✓ Accepted", declined: "✕ Declined" } as const;
+
+  async function decide(orderId: string, accept: boolean) {
+    busy = true;
+    const r = accept ? await acceptGuestOrder(orderId) : await declineGuestOrder(orderId, reason.trim());
+    busy = false;
+    message = r.ok ? (accept ? "Accepted. The guest will see it on their order page." : "Declined. The guest will see it with your reason.") : "The Hub did not save this. The order may already be decided.";
+    if (r.ok) await invalidate("app:sales-order");
+  }
 </script>
 
 <p class="text-sm"><a class="underline" href="/hub/o2c">All {data.layout.title.toLowerCase()}</a></p>
@@ -20,6 +34,10 @@
       {#if o.guest}
         <dt class="font-medium">Guest</dt><dd data-testid="guest-contact">{o.guest.guestName}, {o.guest.guestPhone}</dd>
         {#if o.guest.note}<dt class="font-medium">Guest note</dt><dd>{o.guest.note}</dd>{/if}
+        <dt class="font-medium">Your answer</dt>
+        <dd data-testid="guest-decision" data-decision={o.guest.decision}>
+          {DECISION[o.guest.decision]}{#if o.guest.declineReason}: {o.guest.declineReason}{/if}
+        </dd>
       {/if}
       <dt class="font-medium">Status</dt><dd>{SALES_STATUS_LABEL[o.status]}</dd>
       {#if o.lease}
@@ -31,6 +49,21 @@
       {/if}
       <dt class="font-medium">Created</dt><dd>{day(o.createdAt)}</dd>
     </dl>
+
+    {#if message}<p role="status" class="mt-3 text-sm" data-testid="decision-message">{message}</p>{/if}
+    {#if o.guest?.decision === "waiting"}
+      <section class="mt-4 max-w-md rounded-md border border-amber-600 p-3" aria-labelledby="decide-title" data-testid="guest-decide">
+        <h2 id="decide-title" class="font-semibold">Accept this guest order?</h2>
+        <p class="mt-1 text-sm">The guest sees your answer on their order page.</p>
+        <div class="mt-2 flex flex-wrap items-end gap-2">
+          <button type="button" class="rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white disabled:bg-slate-500 focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2" disabled={busy || $readOnly} onclick={() => decide(o.orderId, true)}>Accept order</button>
+          <label class="text-sm">Reason, if you decline (optional)
+            <input class="mt-1 block w-64 rounded border border-slate-400 px-2 py-1 dark:bg-slate-900" bind:value={reason} maxlength="200" disabled={busy || $readOnly} />
+          </label>
+          <button type="button" class="rounded-md border-2 border-red-700 px-4 py-2 text-sm font-medium text-red-800 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-blue-600 dark:text-red-200" disabled={busy || $readOnly} onclick={() => decide(o.orderId, false)}>Decline order</button>
+        </div>
+      </section>
+    {/if}
 
     {#if o.variant !== "Lease"}
       <h2 class="mt-6 text-lg font-semibold">Lines</h2>

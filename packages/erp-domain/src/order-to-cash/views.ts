@@ -14,7 +14,7 @@ import {
   customerInvoiceLines, customerInvoices, dispatchLines, dispatchRecords, invoiceAmendments, leases, salesOrderLines, salesOrders,
 } from "../db/schema.js";
 import { AMENDMENT_FIELDS, INVOICE_STATUSES, SALES_ORDER_STATUSES } from "./schemas.js";
-import { guestContactFor } from "../menu/index.js";
+import { guestContactFor, type GuestContact } from "../menu/index.js";
 
 export const SALES_VARIANTS = ["Standard", "Lease"] as const;
 
@@ -66,8 +66,8 @@ export type SalesOrderDetail = SalesOrderSummary & {
   lines: SalesOrderLineView[];
   dispatches: DispatchView[];
   invoices: InvoiceSummaryView[];
-  /** The guest behind an EatOut order (name, phone, note), for the Hub's own users; null otherwise. */
-  guest: { reference: string; guestName: string; guestPhone: string; note: string | null } | null;
+  /** The guest behind an EatOut order (name, phone, note, the restaurant's decision), for the Hub's own users; null otherwise. */
+  guest: GuestContact | null;
 };
 
 export type AmendmentView = {

@@ -1,10 +1,12 @@
 <script lang="ts">
-  // What a guest sees after ordering (REQ-UI-CON-005): the reference to quote, what was ordered, and
-  // the total, in plain words. It links nowhere near the Hub's own pages.
-  import type { GuestReceipt } from "./publicApi.js";
+  // What a guest sees after ordering (REQ-UI-CON-005): the reference to quote, what was ordered, the
+  // total, and whether the restaurant has accepted yet, in plain words. Its one link is the guest's
+  // own status page; nothing here goes near the Hub's own pages.
+  import { statusLink, type GuestReceipt } from "./publicApi.js";
   import { price } from "./cart.js";
+  import OrderStatus from "./OrderStatus.svelte";
 
-  let { receipt, hubName }: { receipt: GuestReceipt; hubName: string } = $props();
+  let { receipt, hubName, hubId }: { receipt: GuestReceipt; hubName: string; hubId: string } = $props();
 </script>
 
 <section aria-labelledby="confirm-title" class="rounded-md border-2 border-green-700 p-4" data-testid="order-confirmation">
@@ -16,5 +18,9 @@
     {/each}
   </ul>
   <p class="mt-2 text-sm font-semibold" data-testid="order-total">Total {price(receipt.totalMinor, receipt.currency)}</p>
-  <p class="mt-2 text-xs">The restaurant will confirm your order.</p>
+  <OrderStatus {hubId} token={receipt.statusToken} />
+  <p class="mt-2 text-xs">
+    To check later, keep <a class="underline" href={statusLink(hubId, receipt.statusToken)} data-testid="status-link">this link</a>.
+    Anyone with it can see whether your order was accepted.
+  </p>
 </section>
