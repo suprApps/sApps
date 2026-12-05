@@ -11,7 +11,7 @@ import MatchExceptionAlert from "../src/lib/components/erp/MatchExceptionAlert.s
 const SUP_A = "did:key:z6MkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1";
 const SUP_B = "did:key:z6MkBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB2";
 const po = (n: number, over: Partial<PoSummary> = {}): PoSummary => ({
-  poId: `0000000${n}-0000-4000-8000-000000000000`, supplierDid: SUP_A, status: "acknowledged", currency: "ZAR", totalMinor: 1_000 * n,
+  poId: `0000000${n}-0000-4000-8000-000000000000`, supplierDid: SUP_A, supplierName: null, status: "acknowledged", currency: "ZAR", totalMinor: 1_000 * n,
   lineCount: 1, openExceptions: 0, sync: "synced", createdAt: `2026-11-0${n}T00:00:00.000Z`, updatedAt: `2026-11-0${n}T00:00:00.000Z`, ...over,
 });
 const EXC = { exceptionId: "e0000000-0000-4000-8000-000000000000", lineId: "10000000-0000-4000-8000-000000000000", sku: "SEED", invoiceNumber: "INV-7", status: "open" as const, createdAt: "2026-12-06T00:00:00.000Z", resolvedAt: null };

@@ -31,6 +31,7 @@ import type { B2BTransaction } from "@sapps/shared-schemas";
 import type { P2PCoreConfig } from "./config.js";
 import { createNode, startNode, stopNode, type HubNode } from "./network/node.js";
 import { initPeerCache } from "./network/peerCache.js";
+import { initHubDirectory } from "./network/hubDirectory.js";
 import { createLibp2pTransport, registerB2BHandler } from "./network/b2bTransport.js";
 import { closeHelia, initHelia, type StorageEnv } from "./storage/helia.js";
 
@@ -91,6 +92,7 @@ export async function createP2PCore(options: P2PCoreOptions): Promise<P2PCore> {
   const bus = options.bus ?? createEventBus();
 
   initOutboundQueue(db);
+  initHubDirectory(db); // read by hubNameFor even when there is no network node
   let node: HubNode | null = null;
   let helia: Helia | null = null;
   try {

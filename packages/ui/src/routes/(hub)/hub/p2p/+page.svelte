@@ -1,8 +1,9 @@
 <script lang="ts">
   import { PO_STATUSES, type PoStatus, type PoSummary, type Result } from "$lib/services/domainApi.js";
   import {
-    ageDays, money, shortDid, sortHref, sortPurchaseOrders, SORT_LABEL, STATUS_LABEL, type PoSort, type SortKey,
+    ageDays, money, sortHref, sortPurchaseOrders, SORT_LABEL, STATUS_LABEL, type PoSort, type SortKey,
   } from "$lib/p2pView.js";
+  import HubName from "$components/HubName.svelte";
   import NotLoaded from "$components/p2i/NotLoaded.svelte";
   import SyncRecord from "$components/SyncRecord.svelte";
 
@@ -51,7 +52,7 @@
         {#each rows as po (po.poId)}
           <tr class="border-t border-slate-200 dark:border-slate-700" data-testid="po-row" data-po={po.poId}>
             <td><a class="underline" href={`/hub/p2p/${encodeURIComponent(po.poId)}`}>{po.poId.slice(0, 8)}</a></td>
-            <td title={po.supplierDid}>{shortDid(po.supplierDid)}</td>
+            <td><HubName did={po.supplierDid} name={po.supplierName} /></td>
             <td data-testid="po-value">{money(po.totalMinor, po.currency)}</td>
             <td>{ageDays(po.createdAt, data.now)} d</td>
             <td>{STATUS_LABEL[po.status]}</td>

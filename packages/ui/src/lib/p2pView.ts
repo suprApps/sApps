@@ -29,7 +29,7 @@ export function sortPurchaseOrders(list: readonly PoSummary[], sort: PoSort): Po
   const cmp: Record<SortKey, (a: PoSummary, b: PoSummary) => number> = {
     age: (a, b) => b.createdAt.localeCompare(a.createdAt),
     status: (a, b) => rank(a.status) - rank(b.status),
-    supplier: (a, b) => a.supplierDid.localeCompare(b.supplierDid),
+    supplier: (a, b) => (a.supplierName ?? a.supplierDid).localeCompare(b.supplierName ?? b.supplierDid) || a.supplierDid.localeCompare(b.supplierDid),
     value: (a, b) => a.totalMinor - b.totalMinor,
   };
   const sign = sort.dir === "asc" ? 1 : -1;

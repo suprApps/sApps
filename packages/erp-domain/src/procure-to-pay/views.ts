@@ -24,6 +24,8 @@ export const LINE_MATCH_STATES = ["not-invoiced", "matched", "exception", "resol
 export const PoSummarySchema = z.strictObject({
   poId: z.uuid(),
   supplierDid: z.string(),
+  /** The name the supplier Hub signed for itself (self-declared), when this Hub has seen it. */
+  supplierName: z.string().nullable(),
   status: z.enum(PO_STATUSES),
   currency: z.string(),
   totalMinor: z.number().int(),
@@ -103,7 +105,10 @@ export function lineMatchState(invoiced: number | null, exceptions: readonly { s
 
 type PoRow = typeof purchaseOrders.$inferSelect;
 
-function summaries(db: ErpDb, rows: PoRow[]): PoSummary[] {
+/** Turns a Hub DID into the name it signed for itself, or null. Injected: erp-domain holds no directory. */
+export type HubNameOf = (did: string) => string | null;
+
+function summaries(db: ErpDb, rows: PoRow[], hubNameOf?: HubNameOf): PoSummary[] {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
   const lineCounts = new Map(
@@ -118,7 +123,7 @@ function summaries(db: ErpDb, rows: PoRow[]): PoSummary[] {
   return rows.map((r) => {
     const openExceptions = open.get(r.id) ?? 0;
     return PoSummarySchema.parse({
-      poId: r.id, supplierDid: r.supplierDid, status: r.status, currency: r.currency, totalMinor: r.totalMinor,
+      poId: r.id, supplierDid: r.supplierDid, supplierName: hubNameOf?.(r.supplierDid) ?? null, status: r.status, currency: r.currency, totalMinor: r.totalMinor,
       lineCount: lineCounts.get(r.id) ?? 0, openExceptions, sync: poSyncState({ status: r.status, openExceptions }),
       createdAt: r.createdAt, updatedAt: r.updatedAt,
     });
@@ -126,7 +131,7 @@ function summaries(db: ErpDb, rows: PoRow[]): PoSummary[] {
 }
 
 /** Purchase orders, newest first. */
-export function listPurchaseOrders(db: ErpDb, filter: PoListFilter = {}): PoSummary[] {
+export function listPurchaseOrders(db: ErpDb, filter: PoListFilter = {}, opts: { hubNameOf?: HubNameOf } = {}): PoSummary[] {
   const f = PoListFilterSchema.parse(filter);
   const where = and(
     f.status ? eq(purchaseOrders.status, f.status) : undefined,
@@ -134,15 +139,15 @@ export function listPurchaseOrders(db: ErpDb, filter: PoListFilter = {}): PoSumm
   );
   const rows = db.select().from(purchaseOrders).where(where)
     .orderBy(desc(purchaseOrders.createdAt), asc(purchaseOrders.id)).limit(f.limit).all();
-  return summaries(db, rows);
+  return summaries(db, rows, opts.hubNameOf);
 }
 
 /** One PO with lines, receipts, invoices and match exceptions, or null when it is not in this Hub. */
-export function getPurchaseOrderView(db: ErpDb, poId: string): PoDetail | null {
+export function getPurchaseOrderView(db: ErpDb, poId: string, opts: { hubNameOf?: HubNameOf } = {}): PoDetail | null {
   if (!z.uuid().safeParse(poId).success) return null;
   const row = db.select().from(purchaseOrders).where(eq(purchaseOrders.id, poId)).get();
   if (!row) return null;
-  const [summary] = summaries(db, [row]);
+  const [summary] = summaries(db, [row], opts.hubNameOf);
 
   const lines = db.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.poId, poId)).orderBy(asc(purchaseOrderLines.sku), asc(purchaseOrderLines.id)).all();
   const skuOf = new Map(lines.map((l) => [l.id, l.sku]));

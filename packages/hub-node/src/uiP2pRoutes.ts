@@ -22,10 +22,13 @@ export type P2pRouteDeps = {
   vertical: Vertical;
   /** True when the Hub may change data (lifecycle status `active`). */
   writable: () => boolean;
+  /** Supplier names from the Hub name directory (self-declared). */
+  hubNameOf?: (did: string) => string | null;
   now?: () => Date;
 };
 
 const UUID = "[0-9a-fA-F-]{36}";
+const names = (deps: P2pRouteDeps) => (deps.hubNameOf ? { hubNameOf: deps.hubNameOf } : {});
 
 /** Answer a /api/p2p/ request, or return null when the path is not one of these routes. */
 export function p2pRoute(deps: P2pRouteDeps, method: string, url: URL): unknown | null {
@@ -53,11 +56,11 @@ export function p2pRoute(deps: P2pRouteDeps, method: string, url: URL): unknown 
   if (path === "/api/p2p/orders") {
     const filter = PoListFilterSchema.safeParse(queryOf(url));
     if (!filter.success) throw new RouteError(400, "BAD_QUERY");
-    return { orders: listPurchaseOrders(deps.erpDb, filter.data) };
+    return { orders: listPurchaseOrders(deps.erpDb, filter.data, names(deps)) };
   }
   const one = /^\/api\/p2p\/orders\/([^/]+)$/.exec(path);
   if (one) {
-    const order = getPurchaseOrderView(deps.erpDb, decodeURIComponent(one[1]!));
+    const order = getPurchaseOrderView(deps.erpDb, decodeURIComponent(one[1]!), names(deps));
     if (!order) throw new RouteError(404, "NOT_FOUND");
     return { order };
   }

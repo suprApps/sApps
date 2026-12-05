@@ -2,8 +2,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "svelte/server";
 import { getCustodyTimeline, listShipments, setDomainPort, type CustodyTimeline } from "../src/lib/services/domainApi.js";
-import { gapLabel, hubLabel, when } from "../src/lib/supplyChainView.js";
+import { gapLabel, when } from "../src/lib/supplyChainView.js";
 import Timeline from "../src/lib/components/erp/CustodyTimeline.svelte";
+import HubName from "../src/lib/components/HubName.svelte";
 
 const ID = "aaaaaaaa-1111-4111-8111-111111111111";
 const FARM = { did: "did:key:z6MkFarmAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", name: "Green Farm" };
@@ -20,8 +21,11 @@ describe("labels", () => {
   it("gap text, Hub labels and times", () => {
     expect(gapLabel({ kind: "gap", from: 3, to: 3 })).toBe("Waiting for event #3");
     expect(gapLabel({ kind: "gap", from: 3, to: 7 })).toBe("Waiting for events #3 to #7");
-    expect(hubLabel(FARM)).toBe("Green Farm");
-    expect(hubLabel(MILL)).toBe("did:key:z6MkM…BBBBB");
+    const named = render(HubName, { props: FARM }).body;
+    expect(named).toContain("Green Farm");
+    expect(named).toContain("(did:key:z6MkF…AAAAA)"); // a self-chosen name never hides the DID
+    expect(named).toContain(`title="${FARM.did}"`);
+    expect(render(HubName, { props: MILL }).body).toContain("did:key:z6MkM…BBBBB");
     expect(when("2026-11-04T08:30:00.000Z")).toBe("2026-11-04 08:30");
   });
 });

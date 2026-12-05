@@ -2,6 +2,7 @@
 export * from "./node.js";
 export * from "./discovery.js";
 export * from "./peerCache.js";
+export * from "./hubDirectory.js";
 export * from "./nat.js";
 export * from "./b2bTransport.js";
 export * from "./presence.js";

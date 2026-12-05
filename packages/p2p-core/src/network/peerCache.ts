@@ -7,6 +7,7 @@
  */
 import type Database from "better-sqlite3";
 import type { HubPeerRecord } from "./discovery.js";
+import { initHubDirectory, rememberHub } from "./hubDirectory.js";
 
 const HOUR_MS = 3_600_000;
 
@@ -33,6 +34,7 @@ export function initPeerCache(db: Database.Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_peer_cache_last_seen ON peer_cache (lastSeen DESC);
   `);
+  initHubDirectory(db);
 }
 
 /**
@@ -41,16 +43,21 @@ export function initPeerCache(db: Database.Database): void {
  */
 export function upsertPeer(
   db: Database.Database,
-  record: Pick<HubPeerRecord, "hubId" | "did" | "publicEndpoints">,
+  record: Pick<HubPeerRecord, "hubId" | "did" | "publicEndpoints"> & Partial<Pick<HubPeerRecord, "name" | "vertical" | "publishedAt">>,
   opts: { ttlHours: number; now?: number }
 ): void {
   if (!(opts.ttlHours > 0)) throw new RangeError("ttlHours must be positive");
   const now = opts.now ?? Date.now();
   const expiry = now + opts.ttlHours * HOUR_MS;
+  const { name, vertical, publishedAt } = record;
   db.transaction(() => {
     db.prepare("DELETE FROM peer_cache WHERE hubId = ?").run(record.hubId);
     const insert = db.prepare("INSERT INTO peer_cache (hubId, did, multiaddr, lastSeen, ttlExpiry) VALUES (?, ?, ?, ?, ?)");
     for (const addr of new Set(record.publicEndpoints)) insert.run(record.hubId, record.did, addr, now, expiry);
+    // A full verified record also names the Hub (hubDirectory.ts).
+    if (name !== undefined && vertical !== undefined && publishedAt !== undefined) {
+      rememberHub(db, { did: record.did, hubId: record.hubId, name, vertical, publishedAt }, now);
+    }
   })();
 }
 
