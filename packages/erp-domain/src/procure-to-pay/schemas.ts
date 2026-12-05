@@ -19,7 +19,8 @@ const currency = z.string().regex(/^[A-Z]{3}$/);
 
 export const PO_STATUSES = ["draft", "pending", "acknowledged", "received", "invoiced", "paid", "cancelled"] as const;
 export const MATCH_FIELDS = ["quantity", "price"] as const;
-export const MATCH_STATUSES = ["open", "resolved"] as const;
+/** open: needs a person. resolved: the invoice was accepted. disputed: this Hub keeps its own figures. */
+export const MATCH_STATUSES = ["open", "resolved", "disputed"] as const;
 
 /** Line total in minor units: quantity x unit price, rounded to the nearest minor unit. */
 export const lineTotalMinor = (quantity: number, unitPriceMinor: number): number =>
@@ -143,8 +144,8 @@ export const MatchExceptionSchema = z
     resolvedAt: iso.optional(),
   })
   .superRefine((e, ctx) => {
-    if (e.status === "resolved" && e.resolvedAt === undefined) {
-      ctx.addIssue({ code: "custom", path: ["resolvedAt"], message: "a resolved exception needs resolvedAt" });
+    if (e.status !== "open" && e.resolvedAt === undefined) {
+      ctx.addIssue({ code: "custom", path: ["resolvedAt"], message: "a decided (resolved or disputed) exception needs resolvedAt" });
     }
     if (e.status === "open" && e.resolvedAt !== undefined) {
       ctx.addIssue({ code: "custom", path: ["resolvedAt"], message: "an open exception cannot have resolvedAt" });

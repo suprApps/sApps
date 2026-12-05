@@ -1,23 +1,43 @@
 <script lang="ts">
   import { invalidate } from "$app/navigation";
-  import type { PoDetail, Result } from "$lib/services/domainApi.js";
-  import { MATCH_LABEL, money, STATUS_LABEL } from "$lib/p2pView.js";
+  import {
+    disputeMatchException, resolveMatchException, type MatchExceptionView, type PoDetail, type Result,
+  } from "$lib/services/domainApi.js";
+  import {
+    EXCEPTION_LABEL, exceptionConflict, exceptionSync, exceptionTitle, MATCH_LABEL, money, STATUS_LABEL,
+  } from "$lib/p2pView.js";
+  import { openConflict, type AcceptResult } from "$stores/conflict.js";
   import HubName from "$components/HubName.svelte";
   import NotLoaded from "$components/p2i/NotLoaded.svelte";
   import SyncRecord from "$components/SyncRecord.svelte";
   import MatchExceptionAlert from "$components/erp/MatchExceptionAlert.svelte";
-  import ConflictPanel from "$components/erp/ConflictPanel.svelte";
 
   let { data }: { data: { review: boolean; result: Result<PoDetail> } } = $props();
-  let reviewing = $state(false);
-  let autoOpened = false; // ?review=1 opens the panel once, not again after each reload
+  const day = (iso: string) => iso.slice(0, 10);
+
+  /** Run a decision, then reload the order so every badge shows the new state. */
+  const thenReload = (run: () => Promise<AcceptResult>) => async () => {
+    const r = await run();
+    if (r.ok) await invalidate("app:purchase-order");
+    return r;
+  };
+  function review(e: MatchExceptionView, currency: string) {
+    openConflict(exceptionConflict(e, currency, {
+      dispute: thenReload(() => disputeMatchException(e.exceptionId)),
+      accept: thenReload(() => resolveMatchException(e.exceptionId)),
+    }));
+  }
+  const firstOpen = (po: PoDetail) => po.exceptions.find((e) => e.status === "open");
+
+  let autoOpened = false; // ?review=1 opens the first open mismatch once, not again after each reload
   $effect(() => {
-    if (!autoOpened && data.review && data.result.ok && data.result.data.exceptions.length > 0) {
+    if (autoOpened || !data.review || !data.result.ok) return;
+    const e = firstOpen(data.result.data);
+    if (e) {
       autoOpened = true;
-      reviewing = true;
+      review(e, data.result.data.currency);
     }
   });
-  const day = (iso: string) => iso.slice(0, 10);
 </script>
 
 <p class="text-sm"><a class="underline" href="/hub/p2p">All purchase orders</a></p>
@@ -43,9 +63,21 @@
     </dl>
 
     {#if po.openExceptions > 0}
-      <div class="mt-4"><MatchExceptionAlert count={po.openExceptions} onreview={() => (reviewing = true)} /></div>
-    {:else if po.exceptions.length > 0}
-      <p class="mt-4 text-sm"><button type="button" class="underline focus-visible:ring-2 focus-visible:ring-blue-600" onclick={() => (reviewing = true)}>See resolved mismatches</button></p>
+      <div class="mt-4"><MatchExceptionAlert count={po.openExceptions} onreview={() => { const e = firstOpen(po); if (e) review(e, po.currency); }} /></div>
+    {/if}
+
+    {#if po.exceptions.length > 0}
+      <h2 class="mt-6 text-lg font-semibold">Invoice mismatches</h2>
+      <ul class="mt-2 space-y-2" data-testid="exception-list">
+        {#each po.exceptions as e (e.exceptionId)}
+          <li class="flex flex-wrap items-center gap-3 rounded-md border border-slate-300 px-3 py-2 text-sm dark:border-slate-600" data-testid="exception-item" data-status={e.status}>
+            <span class="font-medium">{exceptionTitle(e)}</span>
+            <span>Invoice {e.invoiceNumber}</span>
+            <span>{EXCEPTION_LABEL[e.status]}{#if e.resolvedAt}, {day(e.resolvedAt)}{/if}</span>
+            <SyncRecord status={exceptionSync(e)} subject={exceptionTitle(e)} onResolve={() => review(e, po.currency)} />
+          </li>
+        {/each}
+      </ul>
     {/if}
 
     <h2 class="mt-6 text-lg font-semibold">Lines</h2>
@@ -100,10 +132,6 @@
       <ul class="mt-1 text-sm">
         {#each po.invoices as inv (inv.invoiceId)}<li>{inv.invoiceNumber}, {day(inv.issuedAt)}, {money(inv.totalMinor, po.currency)}</li>{/each}
       </ul>
-    {/if}
-
-    {#if reviewing}
-      <ConflictPanel order={po} onclose={() => (reviewing = false)} onresolved={() => invalidate("app:purchase-order")} />
     {/if}
   {/if}
 </div>

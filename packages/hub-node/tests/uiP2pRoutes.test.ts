@@ -42,11 +42,23 @@ describe("p2pRoute", () => {
     expect(call(db, `/api/p2p/orders/${poId}`)).toMatchObject({ order: { sync: "synced", exceptions: [{ status: "resolved", resolvedAt: "2026-12-07T00:00:00.000Z" }] } });
   });
 
+  it("disputes an exception once; the PO stays received and reads pending", () => {
+    writable = true;
+    const { db, poId, exceptionId } = setup();
+    expect(call(db, `/api/p2p/exceptions/${exceptionId}/dispute`, "POST")).toEqual({ exceptionId, poId, poStatus: "received" });
+    expect(status(() => call(db, `/api/p2p/exceptions/${exceptionId}/dispute`, "POST"))).toBe(409);
+    expect(status(() => call(db, `/api/p2p/exceptions/${exceptionId}/resolve`, "POST"))).toBe(409);
+    expect(call(db, `/api/p2p/orders/${poId}`)).toMatchObject({ order: { sync: "pending", disputedExceptions: 1, exceptions: [{ status: "disputed" }] } });
+    expect(status(() => call(db, `/api/p2p/exceptions/${exceptionId}/dispute`))).toBe(405);
+    expect(status(() => call(db, `/api/p2p/exceptions/${exceptionId}/ignore`, "POST"))).toBe(404);
+  });
+
   it("a read-only Hub cannot resolve, and nothing changes", () => {
     const { db, poId, exceptionId } = setup();
     writable = false;
     try {
       expect(status(() => call(db, `/api/p2p/exceptions/${exceptionId}/resolve`, "POST"))).toBe(409);
+      expect(status(() => call(db, `/api/p2p/exceptions/${exceptionId}/dispute`, "POST"))).toBe(409);
     } finally {
       writable = true;
     }

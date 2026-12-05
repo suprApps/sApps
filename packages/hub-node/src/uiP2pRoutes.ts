@@ -3,16 +3,17 @@
  *
  *   GET  /api/p2p/orders?status=&supplier=&limit=         → { orders }
  *   GET  /api/p2p/orders/<poId>                           → { order }  (lines, receipts, invoices, exceptions)
- *   POST /api/p2p/exceptions/<exceptionId>/resolve        → { exceptionId, poId, poStatus }
+ *   POST /api/p2p/exceptions/<exceptionId>/resolve        → { exceptionId, poId, poStatus }  (accept the invoice)
+ *   POST /api/p2p/exceptions/<exceptionId>/dispute        → { exceptionId, poId, poStatus }  (keep this Hub's figures)
  *
- * The rule pack decides on the server: a vertical without P2P gets 403 MODULE_NOT_ENABLED. Resolving is
- * the one write: it needs an active Hub (a suspended Hub is read-only, 409 HUB_READ_ONLY) and takes no
- * body. An unknown exception is 404; one already resolved is 409 ALREADY_RESOLVED.
+ * The rule pack decides on the server: a vertical without P2P gets 403 MODULE_NOT_ENABLED. Resolve and
+ * dispute are the only writes: they need an active Hub (a suspended Hub is read-only, 409 HUB_READ_ONLY)
+ * and take no body. An unknown exception is 404; one already decided is 409 ALREADY_RESOLVED.
  */
 import type { Vertical } from "@sapps/shared-schemas";
 import type { ErpDb } from "@sapps/erp-domain/db";
 import {
-  getPurchaseOrderView, isModuleEnabled, listPurchaseOrders, resolveMatchException,
+  disputeMatchException, getPurchaseOrderView, isModuleEnabled, listPurchaseOrders, resolveMatchException,
   MatchExceptionAlreadyResolved, MatchExceptionNotFound, PoListFilterSchema,
 } from "@sapps/erp-domain";
 import { RouteError, queryOf } from "./uiRouteKit.js";
@@ -36,13 +37,14 @@ export function p2pRoute(deps: P2pRouteDeps, method: string, url: URL): unknown 
   if (!path.startsWith("/api/p2p/")) return null;
   if (!isModuleEnabled(deps.vertical, "P2P")) throw new RouteError(403, "MODULE_NOT_ENABLED");
 
-  const resolve = new RegExp(`^/api/p2p/exceptions/(${UUID})/resolve$`).exec(path);
-  if (resolve) {
+  const decision = new RegExp(`^/api/p2p/exceptions/(${UUID})/(resolve|dispute)$`).exec(path);
+  if (decision) {
     if (method !== "POST") throw new RouteError(405, "METHOD_NOT_ALLOWED");
     if (url.search !== "") throw new RouteError(400, "BAD_QUERY");
     if (!deps.writable()) throw new RouteError(409, "HUB_READ_ONLY");
+    const decide = decision[2] === "resolve" ? resolveMatchException : disputeMatchException;
     try {
-      return resolveMatchException(deps.erpDb, resolve[1]!, { now: deps.now?.() ?? new Date() });
+      return decide(deps.erpDb, decision[1]!, { now: deps.now?.() ?? new Date() });
     } catch (error) {
       if (error instanceof MatchExceptionNotFound) throw new RouteError(404, "NOT_FOUND");
       if (error instanceof MatchExceptionAlreadyResolved) throw new RouteError(409, "ALREADY_RESOLVED");

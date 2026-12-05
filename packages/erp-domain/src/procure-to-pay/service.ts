@@ -250,17 +250,46 @@ export class MatchExceptionNotFound extends Error {
   }
 }
 
+/** The exception was already decided: resolved or disputed. */
 export class MatchExceptionAlreadyResolved extends Error {
   constructor(public readonly exceptionId: string) {
-    super(`MatchExceptionAlreadyResolved: ${exceptionId}`);
+    super(`MatchExceptionAlreadyResolved: ${exceptionId} was already decided`);
     this.name = "MatchExceptionAlreadyResolved";
   }
 }
 
+/** open -> `to`, stamped now; throws when the exception is unknown or already decided. */
+function decide(tx: Tx, exceptionId: string, to: "resolved" | "disputed", at: string): { poId: string } {
+  const e = tx.select({ poId: matchExceptions.poId }).from(matchExceptions).where(eq(matchExceptions.id, exceptionId)).get();
+  if (!e) throw new MatchExceptionNotFound(exceptionId);
+  const done = tx.update(matchExceptions).set({ status: to, resolvedAt: at })
+    .where(and(eq(matchExceptions.id, exceptionId), eq(matchExceptions.status, "open"))).run().changes === 1;
+  if (!done) throw new MatchExceptionAlreadyResolved(exceptionId);
+  return e;
+}
+
 /**
- * A person accepts an invoice difference: open -> resolved. When that was the PO's last open
- * exception and the PO is fully received and invoiced, the PO becomes `invoiced` (as a clean match
- * would have made it). All-or-nothing.
+ * A person keeps this Hub's own figures (the PO price, the received quantity): open -> disputed.
+ * The invoice is not accepted, so the PO does not become `invoiced` and stays unpaid until the
+ * supplier sends a corrected invoice. Nothing is sent to the supplier from here.
+ */
+export function disputeMatchException(
+  db: ErpDb,
+  exceptionId: string,
+  deps: { now?: Date } = {}
+): { exceptionId: string; poId: string; poStatus: string } {
+  const at = (deps.now ?? new Date()).toISOString();
+  return db.transaction((tx) => {
+    const { poId } = decide(tx, exceptionId, "disputed", at);
+    const po = tx.select({ status: purchaseOrders.status }).from(purchaseOrders).where(eq(purchaseOrders.id, poId)).get()!;
+    return { exceptionId, poId, poStatus: po.status };
+  });
+}
+
+/**
+ * A person accepts an invoice difference: open -> resolved. When no exception on the PO is left
+ * open or disputed and the PO is fully received and invoiced, the PO becomes `invoiced` (as a clean
+ * match would have made it). All-or-nothing.
  */
 export function resolveMatchException(
   db: ErpDb,
@@ -269,18 +298,13 @@ export function resolveMatchException(
 ): { exceptionId: string; poId: string; poStatus: string } {
   const at = (deps.now ?? new Date()).toISOString();
   return db.transaction((tx) => {
-    const e = tx.select().from(matchExceptions).where(eq(matchExceptions.id, exceptionId)).get();
-    if (!e) throw new MatchExceptionNotFound(exceptionId);
-    const done = tx.update(matchExceptions).set({ status: "resolved", resolvedAt: at })
-      .where(and(eq(matchExceptions.id, exceptionId), eq(matchExceptions.status, "open"))).run().changes === 1;
-    if (!done) throw new MatchExceptionAlreadyResolved(exceptionId);
-
-    const po = tx.select({ status: purchaseOrders.status }).from(purchaseOrders).where(eq(purchaseOrders.id, e.poId)).get()!;
+    const { poId } = decide(tx, exceptionId, "resolved", at);
+    const po = tx.select({ status: purchaseOrders.status }).from(purchaseOrders).where(eq(purchaseOrders.id, poId)).get()!;
     let status = po.status;
-    const stillOpen = tx.select({ id: matchExceptions.id }).from(matchExceptions)
-      .where(and(eq(matchExceptions.poId, e.poId), eq(matchExceptions.status, "open"))).get();
-    const invoiced = tx.select({ id: supplierInvoices.id }).from(supplierInvoices).where(eq(supplierInvoices.poId, e.poId)).get();
-    if (!stillOpen && invoiced && status === "received" && setStatus(tx, e.poId, ["received"], "invoiced", at)) status = "invoiced";
-    return { exceptionId, poId: e.poId, poStatus: status };
+    const undecidedOrDisputed = tx.select({ id: matchExceptions.id }).from(matchExceptions)
+      .where(and(eq(matchExceptions.poId, poId), inArray(matchExceptions.status, ["open", "disputed"]))).get();
+    const invoiced = tx.select({ id: supplierInvoices.id }).from(supplierInvoices).where(eq(supplierInvoices.poId, poId)).get();
+    if (!undecidedOrDisputed && invoiced && status === "received" && setStatus(tx, poId, ["received"], "invoiced", at)) status = "invoiced";
+    return { exceptionId, poId, poStatus: status };
   });
 }

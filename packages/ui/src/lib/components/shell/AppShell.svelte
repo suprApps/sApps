@@ -7,6 +7,7 @@
   import SyncBadge from "../SyncBadge.svelte";
   import QueueCounter from "./QueueCounter.svelte";
   import NavRail from "./NavRail.svelte";
+  import ConflictPanel from "../ConflictPanel.svelte";
 
   let { connected = true, current = "", children }: { connected?: boolean; current?: string; children?: Snippet } = $props();
 </script>
@@ -36,4 +37,5 @@
       {@render children?.()}
     </main>
   </div>
+  <ConflictPanel />
 </div>

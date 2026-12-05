@@ -7,7 +7,7 @@ import { runMigrations } from "../src/db/migrations.js";
 import { inventory, matchExceptions, purchaseOrders } from "../src/db/schema.js";
 import { createPO, STRICT_TOLERANCE } from "../src/procure-to-pay/rules.js";
 import {
-  MatchExceptionAlreadyResolved, MatchExceptionNotFound, receiveGoods, recordInvoice, resolveMatchException, savePurchaseOrder,
+  disputeMatchException, MatchExceptionAlreadyResolved, MatchExceptionNotFound, receiveGoods, recordInvoice, resolveMatchException, savePurchaseOrder,
 } from "../src/procure-to-pay/service.js";
 import { lineTotalMinor } from "../src/procure-to-pay/schemas.js";
 import {
@@ -181,6 +181,42 @@ describe("resolveMatchException", () => {
     receive(db, p.id, [[p.L1, 8]]);
     const { exceptions } = invoice(db, p.id, [[p.L1, 10, 2_500]]);
     expect(resolveMatchException(db, exceptions[0]!.id).poStatus).toBe("acknowledged");
+  });
+
+  it("dispute keeps our figures: the PO stays received (unpaid) and reads pending, not synced", () => {
+    const db = setup();
+    const p = po(db);
+    receive(db, p.id, [[p.L1, 10], [p.L2, 4]]);
+    const { exceptions } = invoice(db, p.id, [[p.L1, 10, 2_600], [p.L2, 4, 500]]);
+    const at = new Date("2026-12-07T00:00:00.000Z");
+    expect(disputeMatchException(db, exceptions[0]!.id, { now: at })).toEqual({ exceptionId: exceptions[0]!.id, poId: p.id, poStatus: "received" });
+    expect(statusOf(db, p.id)).toBe("received");
+    const row = db.select().from(matchExceptions).where(eq(matchExceptions.id, exceptions[0]!.id)).get()!;
+    expect(row).toMatchObject({ status: "disputed", resolvedAt: at.toISOString() });
+    const view = getPurchaseOrderView(db, p.id)!;
+    expect(view).toMatchObject({ openExceptions: 0, disputedExceptions: 1, sync: "pending" });
+    expect(view.lines.find((l) => l.sku === "SEED")!.match).toBe("disputed");
+    expect(view.exceptions[0]).toMatchObject({ status: "disputed", resolvedAt: at.toISOString() });
+    expect(() => disputeMatchException(db, exceptions[0]!.id)).toThrow(MatchExceptionAlreadyResolved);
+    expect(() => resolveMatchException(db, exceptions[0]!.id)).toThrow(MatchExceptionAlreadyResolved);
+    expect(() => disputeMatchException(db, randomUUID())).toThrow(MatchExceptionNotFound);
+  });
+
+  it("a disputed mismatch stops the PO becoming invoiced when another is resolved", () => {
+    const db = setup();
+    const p = po(db);
+    receive(db, p.id, [[p.L1, 10], [p.L2, 4]]);
+    const { exceptions } = invoice(db, p.id, [[p.L1, 9, 2_600], [p.L2, 4, 500]]); // SEED: quantity and price
+    disputeMatchException(db, exceptions[0]!.id);
+    expect(resolveMatchException(db, exceptions[1]!.id).poStatus).toBe("received");
+    expect(getPurchaseOrderView(db, p.id)).toMatchObject({ status: "received", sync: "pending" });
+  });
+
+  it("the sync and line rules for disputes (pure)", () => {
+    expect(poSyncState({ status: "received", openExceptions: 0, disputedExceptions: 1 })).toBe("pending");
+    expect(poSyncState({ status: "received", openExceptions: 1, disputedExceptions: 1 })).toBe("conflict");
+    expect(lineMatchState(5, [{ status: "resolved" }, { status: "disputed" }])).toBe("disputed");
+    expect(lineMatchState(5, [{ status: "disputed" }, { status: "open" }])).toBe("exception");
   });
 
   it("unknown id and a second resolve are refused, and nothing changes", () => {

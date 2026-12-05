@@ -5,14 +5,15 @@ import {
   DomainHttpError, getPurchaseOrder, listPurchaseOrders, resolveMatchException, setDomainPort, type PoSummary,
 } from "../src/lib/services/domainApi.js";
 import { hubPorts } from "../src/lib/services/hubApi.js";
-import { ageDays, exceptionDiff, money, shortDid, sortFrom, sortHref, sortPurchaseOrders } from "../src/lib/p2pView.js";
+import { ageDays, exceptionConflict, exceptionSync, money, shortDid, sortFrom, sortHref, sortPurchaseOrders } from "../src/lib/p2pView.js";
+import { diffFields } from "../src/lib/stores/conflict.js";
 import MatchExceptionAlert from "../src/lib/components/erp/MatchExceptionAlert.svelte";
 
 const SUP_A = "did:key:z6MkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1";
 const SUP_B = "did:key:z6MkBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB2";
 const po = (n: number, over: Partial<PoSummary> = {}): PoSummary => ({
   poId: `0000000${n}-0000-4000-8000-000000000000`, supplierDid: SUP_A, supplierName: null, status: "acknowledged", currency: "ZAR", totalMinor: 1_000 * n,
-  lineCount: 1, openExceptions: 0, sync: "synced", createdAt: `2026-11-0${n}T00:00:00.000Z`, updatedAt: `2026-11-0${n}T00:00:00.000Z`, ...over,
+  lineCount: 1, openExceptions: 0, disputedExceptions: 0, sync: "synced", createdAt: `2026-11-0${n}T00:00:00.000Z`, updatedAt: `2026-11-0${n}T00:00:00.000Z`, ...over,
 });
 const EXC = { exceptionId: "e0000000-0000-4000-8000-000000000000", lineId: "10000000-0000-4000-8000-000000000000", sku: "SEED", invoiceNumber: "INV-7", status: "open" as const, createdAt: "2026-12-06T00:00:00.000Z", resolvedAt: null };
 
@@ -58,18 +59,42 @@ describe("labels", () => {
     expect(shortDid("did:key:short")).toBe("did:key:short");
   });
 
-  it("a mismatch in plain words, with the differing row marked", () => {
-    expect(exceptionDiff({ ...EXC, field: "price", poValue: 2_500, grnValue: 2_500, invoiceValue: 2_600 }, "ZAR")).toEqual({
-      title: "Unit price differs on SEED",
-      rows: [{ label: "Order price", value: "R 25.00", differs: false }, { label: "Invoice INV-7 price", value: "R 26.00", differs: true }],
-    });
-    const qty = exceptionDiff({ ...EXC, field: "quantity", poValue: 10, grnValue: 8, invoiceValue: 10 }, "ZAR");
-    expect(qty.title).toBe("Quantity differs on SEED");
-    expect(qty.rows).toEqual([
-      { label: "Ordered", value: "10", differs: false },
-      { label: "Received", value: "8", differs: true },
-      { label: "Invoice INV-7", value: "10", differs: true },
+  it("a mismatch as a conflict record: local is our order and receipt, remote the invoice", async () => {
+    const dispute = vi.fn(async () => ({ ok: true as const, data: null }));
+    const accept = vi.fn(async () => ({ ok: true as const, data: null }));
+    const price = exceptionConflict({ ...EXC, field: "price", poValue: 2_500, grnValue: 2_500, invoiceValue: 2_600 }, "ZAR", { dispute, accept });
+    expect(price).toMatchObject({ id: EXC.exceptionId, title: "Unit price differs on SEED", localLabel: "Your order and receipt", remoteLabel: "Supplier invoice INV-7" });
+    expect(diffFields(price.localVersion, price.remoteVersion)).toEqual([
+      { field: "Item", local: "SEED", remote: "SEED", differs: false },
+      { field: "Unit price", local: "R 25.00", remote: "R 26.00", differs: true },
     ]);
+    await price.onAcceptLocal();
+    expect(dispute).toHaveBeenCalledTimes(1);
+    await price.onAcceptRemote();
+    expect(accept).toHaveBeenCalledTimes(1);
+
+    const qty = exceptionConflict({ ...EXC, field: "quantity", poValue: 10, grnValue: 8, invoiceValue: 10 }, "ZAR", { dispute, accept });
+    expect(qty.title).toBe("Quantity differs on SEED");
+    expect(diffFields(qty.localVersion, qty.remoteVersion).filter((r) => r.differs)).toEqual([
+      { field: "Quantity (received / billed)", local: "8", remote: "10", differs: true },
+    ]);
+  });
+
+  it("exception badges: open is a conflict, disputed waits, resolved is done", () => {
+    expect(exceptionSync({ ...EXC, field: "price", poValue: 1, grnValue: 1, invoiceValue: 2 })).toBe("conflict");
+    expect(exceptionSync({ ...EXC, status: "disputed", resolvedAt: "x", field: "price", poValue: 1, grnValue: 1, invoiceValue: 2 })).toBe("pending");
+    expect(exceptionSync({ ...EXC, status: "resolved", resolvedAt: "x", field: "price", poValue: 1, grnValue: 1, invoiceValue: 2 })).toBe("synced");
+  });
+});
+
+describe("diffFields", () => {
+  it("keeps local order, adds remote-only fields, marks differences, and fills a missing side", () => {
+    expect(diffFields({ A: "1", B: "2" }, { B: "3", C: "4" })).toEqual([
+      { field: "A", local: "1", remote: "–", differs: true },
+      { field: "B", local: "2", remote: "3", differs: true },
+      { field: "C", local: "–", remote: "4", differs: true },
+    ]);
+    expect(diffFields({ A: "1" }, { A: "1" })).toEqual([{ field: "A", local: "1", remote: "1", differs: false }]);
   });
 });
 
