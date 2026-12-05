@@ -9,6 +9,8 @@
 # ui consumer privacy suite: a made-up planted keyRef value in a test, replaced by a low-entropy one in the next commit.
 37c5c5f81f2f7fa29bee6711b498b663280f62df:packages/ui/e2e/consumerPrivacy.spec.ts:generic-api-key:39
 37c5c5f81f2f7fa29bee6711b498b663280f62df:packages/ui/e2e/consumerPrivacy.spec.ts:generic-api-key:40
-# hub-node o2c route test: a made-up supplier DID ("did:key:z6MkSupplierHub"), not a key; shortened in the next commit.
+# hub-node o2c route test: a made-up supplier DID, not a key; shortened in the next commit.
+# The line below in d1d7ba8 quoted that DID in this comment; the quote is removed.
+d1d7ba819af2416d3c71c36d8f8d2b7db2a6a9f6:.gitleaksignore:generic-api-key:12
 93548540e5c08d8b8b5162ce3388677eabb10081:packages/hub-node/tests/uiO2cRoutes.test.ts:generic-api-key:63
 43489b56159901c80c4575aea829f6fe5d86b3b7:packages/hub-node/tests/uiO2cRoutes.test.ts:generic-api-key:63
