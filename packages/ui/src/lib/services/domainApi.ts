@@ -120,6 +120,35 @@ function map<A, B>(f: (a: A) => B): (r: Result<A>) => Result<B> {
   return (r) => (r.ok ? { ok: true, data: f(r.data) } : r);
 }
 
+// TASK-UI-020: what a plan run takes and makes, and the two commands that run it.
+const RequirementProblemSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("no-output-item"), sku: z.string().max(200) }),
+  z.strictObject({ kind: z.literal("not-stocked"), sku: z.string().max(200) }),
+  z.strictObject({ kind: z.literal("short"), sku: z.string().max(200), required: z.number(), available: z.number() }),
+]);
+export type RequirementProblem = z.infer<typeof RequirementProblemSchema>;
+
+export const PlanRequirementsSchema = z.strictObject({
+  planId: z.string(),
+  status: z.enum(PLAN_STATUSES),
+  output: z.strictObject({ sku: z.string(), description: z.string().nullable(), quantity: z.number(), unit: z.string(), lotTracked: z.boolean() }),
+  components: z.array(z.strictObject({
+    sku: z.string(), description: z.string().nullable(), required: z.number(), available: z.number(), unit: z.string().nullable(),
+  })).max(1000),
+  ready: z.boolean(),
+  problems: z.array(RequirementProblemSchema).max(1000),
+});
+export type PlanRequirements = z.infer<typeof PlanRequirementsSchema>;
+
+export const getPlanRequirements = (planId: string) =>
+  getChecked(`/api/p2i/plans/${seg(planId)}/requirements`, z.strictObject({ requirements: PlanRequirementsSchema })).then(map((d) => d.requirements));
+/** draft -> active. `rejected`: the plan is not a draft, or the Hub is read-only. */
+export const startPlan = (planId: string) =>
+  postChecked(`/api/p2i/plans/${seg(planId)}/start`, z.strictObject({ planId: z.string(), status: z.literal("active") }));
+/** active -> completed: stock moves. `rejected`: not ready, not active, or the Hub is read-only. */
+export const executePlan = (planId: string) =>
+  postChecked(`/api/p2i/plans/${seg(planId)}/execute`, z.strictObject({ planId: z.string(), status: z.literal("completed"), lotId: z.string().nullable() }));
+
 // ── BOM ──────────────────────────────────────────────────────────────────────
 
 export const BOM_VARIANTS = ["Standard", "Recipe", "JobCard"] as const;
