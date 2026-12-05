@@ -20,7 +20,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 4 | Storage policy + seats | 2 of 3 | P2P-021 partial |
 | 5 | Dispatch + async seats | 3 of 3 | none |
 | 6 | Public API, ERP scaffold, UI stores | 3 of 3 | none |
-| 7 | ERP schemas, BYO scaffold, VerticalGate | 7 of 8 | UI-010 partial |
+| 7 | ERP schemas, BYO scaffold, VerticalGate | 8 of 8 | none |
 | 8 | ERP logic, BYO registry, UI shell | 11 of 11 | none |
 | 9 | ERP hardening, BYO dispatch, UI views | 10 of 12 | see table |
 | 10 | Gateway, consumer UI, hardening | 7 of 7 | none |
@@ -65,7 +65,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 7 | ERP-040 O2C schemas | ✅ | `c261e3b` |
 | 7 | ERP-050 supply chain schemas | ✅ | `b889041` |
 | 7 | BYO-001 scaffold | ✅ | `packages/byo-agent` |
-| 7 | UI-010 VerticalGate | 🟡 | component exists; nav gating (`lib/nav.ts`) has a Playwright test (BOM item for Manufacturer, not Reseller). `VerticalGate` rewritten in Svelte 5 (`module` and/or `vertical`, fallback notice) with unit tests, used on the P2I routes. Missing: `canAccess(vertical, module, minAccess)` with partial levels |
+| 7 | UI-010 VerticalGate | ✅ | Nav gating (`lib/nav.ts`) has a Playwright test (BOM item for Manufacturer, not Reseller). `VerticalGate` in Svelte 5 (`module`, `minAccess` and/or `vertical`, fallback notice), used on every module route layout. erp-domain `moduleAccess(vertical, module)` → `full`/`partial`/`none` from the rule pack (`isModuleEnabled` uses it); UI `lib/utils/verticalGate.ts` `canAccess(vertical, module, minAccess = "any")` (`any` and `partial`: the module is on; `full`: every feature); `<VerticalGate minAccess>`. Tests: `erp-domain/tests/verticals.test.ts` (every vertical × module against the steering matrix), `ui/tests/verticalGate.test.ts` (the 3 spec cases, every vertical × module × level, the component hides a partial module at `full`) |
 | 8 | ERP-011 P2I logic | ✅ | `dbeb66e`, `44eeed2` |
 | 8 | ERP-021 BOM cost roll-up | ✅ | `3369bd2` |
 | 8 | ERP-031 P2P workflow | ✅ | `db3ff0c` |
