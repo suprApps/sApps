@@ -7,5 +7,5 @@
 # hub-node onboarding test: a made-up Hub DID ("did:key:z6MkHub..."), not a key; shortened in the next commit.
 8843963c4f7acca37af0663454837e45c20b71db:packages/hub-node/tests/uiOnboardingRoutes.test.ts:generic-api-key:15
 # ui consumer privacy suite: a made-up planted keyRef value in a test, replaced by a low-entropy one in the next commit.
-5b945b7a55a27b2c714f81b2eb0810027c612a3b:packages/ui/e2e/consumerPrivacy.spec.ts:generic-api-key:39
-5b945b7a55a27b2c714f81b2eb0810027c612a3b:packages/ui/e2e/consumerPrivacy.spec.ts:generic-api-key:40
+37c5c5f81f2f7fa29bee6711b498b663280f62df:packages/ui/e2e/consumerPrivacy.spec.ts:generic-api-key:39
+37c5c5f81f2f7fa29bee6711b498b663280f62df:packages/ui/e2e/consumerPrivacy.spec.ts:generic-api-key:40
