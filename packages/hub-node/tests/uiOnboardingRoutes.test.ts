@@ -12,7 +12,7 @@ const STAFF = "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH";
 function setup() {
   const db = createHubDb(":memory:");
   runMigrations(db);
-  const { hubId } = createHub(db, { name: "Green Farm", vertical: "Farm" }, { issueDid: () => ({ did: "did:key:z6MkHubGreenFarm" }) });
+  const { hubId } = createHub(db, { name: "Green Farm", vertical: "Farm" }, { issueDid: () => ({ did: "did:key:z6MkHubOne" }) });
   bootstrapOwner(db, hubId, { did: OWNER, name: "Owner" });
   db.insert(hubUsers).values({ did: STAFF, hubId, name: "Staff", role: "staff", status: "active", addedAt: "2026-11-01T00:00:00.000Z", deactivatedAt: null }).run();
   return { db, hubId };
