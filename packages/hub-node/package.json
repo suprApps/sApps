@@ -32,6 +32,8 @@
   },
   "devDependencies": {
     "@sapps/seednode": "workspace:*",
+    "@peculiar/x509": "^2.2.0",
+    "reflect-metadata": "^0.2.2",
     "vitest": "^4.1.12",
     "tsx": "^4.23.15",
     "typescript": "^5.4.5",
