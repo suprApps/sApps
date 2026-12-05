@@ -75,6 +75,8 @@ export function hubPorts(token: string, doFetch: typeof fetch = fetch): { tenanc
     domain: {
       get: (path) => call(path).catch(toDomainError),
       post: (path) => call(path, { method: "POST" }).catch(toDomainError),
+      send: (method, path, body) =>
+        call(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(toDomainError),
     },
     tenancy: {
       getHubSnapshot: () => call("/api/hub"),

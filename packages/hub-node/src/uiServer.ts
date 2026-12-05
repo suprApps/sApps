@@ -15,6 +15,7 @@
  *   GET  /api/o2c/orders[/<id>], /api/o2c/invoices/<id> → sales, leases, invoices (uiO2cRoutes.ts)
  *   GET  /api/supply-chain/shipments[/<id>] → shipments, custody timeline (uiSupplyChainRoutes.ts)
  *   GET  /api/onboarding, POST /api/onboarding/seat-block | activate → draft Hub setup (uiOnboardingRoutes.ts)
+ *   GET|POST /api/menu, PATCH /api/menu/<id> → the Eatery's menu, owner side (uiMenuRoutes.ts)
  *   anything else         → a file from `staticDir`, or the SPA shell (index.html)
  *
  * Who may call it:
@@ -44,6 +45,7 @@ import { o2cRoute } from "./uiO2cRoutes.js";
 import { supplyChainRoute } from "./uiSupplyChainRoutes.js";
 import { onboardingRoute } from "./uiOnboardingRoutes.js";
 import { createUiEventStreams } from "./uiEvents.js";
+import { isMenuPath, menuRoute } from "./uiMenuRoutes.js";
 import { RouteError } from "./uiRouteKit.js";
 
 export type UiServerOptions = {
@@ -191,6 +193,10 @@ export async function startUiServer(hub: Hub, options: UiServerOptions): Promise
       };
       const url = new URL(req.url ?? "/", "http://x");
       const method = req.method ?? "GET";
+      if (isMenuPath(url.pathname)) {
+        const input = method === "POST" || method === "PATCH" ? await readJson(req) : undefined;
+        return send(res, 200, menuRoute({ ...deps, menuHubId: options.hubId }, method, url, input));
+      }
       const body = p2iRoute(deps, method, url) ?? bomRoute(deps, method, url) ?? p2pRoute(deps, method, url)
         ?? o2cRoute(deps, method, url) ?? supplyChainRoute(deps, method, url);
       if (body !== null) return send(res, 200, body);

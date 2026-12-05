@@ -5,8 +5,12 @@
 // Without a port, every call returns `{ ok: false, reason: "not-connected" }`.
 import { z } from "zod";
 
-/** `post` sends a command with no body (e.g. resolve a match exception). */
-export type DomainPort = { get(path: string): Promise<unknown>; post?(path: string): Promise<unknown> };
+/** `post` sends a command with no body (e.g. resolve a match exception); `send` one with a JSON body. */
+export type DomainPort = {
+  get(path: string): Promise<unknown>;
+  post?(path: string): Promise<unknown>;
+  send?(method: "POST" | "PATCH", path: string, body: unknown): Promise<unknown>;
+};
 
 let port: DomainPort | null = null;
 export function setDomainPort(p: DomainPort | null): void {
@@ -38,6 +42,8 @@ async function checked<T>(call: (p: DomainPort) => Promise<unknown> | null, sche
   }
 }
 const getChecked = <T>(path: string, schema: z.ZodType<T>) => checked((p) => p.get(path), schema);
+const sendChecked = <T>(method: "POST" | "PATCH", path: string, body: unknown, schema: z.ZodType<T>) =>
+  checked((p) => p.send?.(method, path, body) ?? null, schema);
 const postChecked = <T>(path: string, schema: z.ZodType<T>) => checked((p) => p.post?.(path) ?? null, schema);
 
 // ── P2I ──────────────────────────────────────────────────────────────────────
@@ -290,6 +296,10 @@ export const SalesOrderDetailSchema = SalesOrderSummarySchema.extend({
     lines: z.array(z.strictObject({ lineId: uuid, sku: z.string(), quantity: z.number() })).max(500),
   })).max(500),
   invoices: z.array(InvoiceSummarySchema).max(500),
+  /** The guest behind an EatOut order; this Hub's own users only. */
+  guest: z.strictObject({
+    reference: z.string().max(20), guestName: z.string().max(80), guestPhone: z.string().max(20), note: z.string().max(200).nullable(),
+  }).nullable().optional(),
 });
 export type SalesOrderDetail = z.infer<typeof SalesOrderDetailSchema>;
 
@@ -372,3 +382,25 @@ export const listShipments = () =>
   getChecked("/api/supply-chain/shipments", z.strictObject({ shipments: z.array(ShipmentSummarySchema) })).then(map((d) => d.shipments));
 export const getCustodyTimeline = (shipmentId: string) =>
   getChecked(`/api/supply-chain/shipments/${seg(shipmentId)}`, z.strictObject({ timeline: CustodyTimelineSchema })).then(map((d) => d.timeline));
+
+// ── Guest menu (Eatery, owner side) ──────────────────────────────────────────
+
+export const MenuItemSchema = z.strictObject({
+  itemId: uuid,
+  name: z.string().max(100),
+  description: z.string().max(500),
+  category: z.string().max(50).nullable(),
+  priceMinor: z.number().int().nonnegative(),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  available: z.boolean(),
+  position: z.number().int(),
+  updatedAt: z.string(),
+});
+export type MenuItem = z.infer<typeof MenuItemSchema>;
+export type MenuItemDraft = { name: string; description?: string; category?: string | null; priceMinor: number; available?: boolean; position?: number };
+
+export const listMenuItems = () => getChecked("/api/menu", z.strictObject({ items: z.array(MenuItemSchema).max(500) })).then(map((d) => d.items));
+export const addMenuItem = (draft: MenuItemDraft) =>
+  sendChecked("POST", "/api/menu", draft, z.strictObject({ item: MenuItemSchema })).then(map((d) => d.item));
+export const updateMenuItem = (itemId: string, patch: Partial<MenuItemDraft>) =>
+  sendChecked("PATCH", `/api/menu/${seg(itemId)}`, patch, z.strictObject({ item: MenuItemSchema })).then(map((d) => d.item));

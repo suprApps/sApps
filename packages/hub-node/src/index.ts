@@ -5,3 +5,4 @@ export * from "./agentWiring.js";
 export * from "./agentDomainApi.js";
 export * from "./uiServer.js";
 export * from "./run.js";
+export * from "./publicServer.js";

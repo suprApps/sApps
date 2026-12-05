@@ -531,3 +531,39 @@ export const pendingCustodyEvents = sqliteTable("pending_custody_events", {
   sigValid:    check("pending_custody_signature_present", sql`length(${t.signature}) > 0`),
   kindValid:   check("pending_custody_kind_valid", sql`${t.eventKind} in ('dispatched','in_transit','received','exception')`),
 }));
+
+// ── MENU (Eatery) and GUEST ORDERS (EatOut) ──────────────────────────────────
+// A menu item holds only what a guest may see: no cost, supplier or lot. Price is in minor units.
+// A guest order is a draft sales order (customer_ref = its reference) plus the guest's contact,
+// which stays here and is shown only to the Hub's own users.
+
+export const menuItems = sqliteTable("menu_items", {
+  id:          text("id").primaryKey(),
+  hubId:       text("hub_id").notNull(),
+  name:        text("name").notNull(),
+  description: text("description").notNull().default(""),
+  category:    text("category"),
+  priceMinor:  integer("price_minor").notNull(),
+  currency:    text("currency").notNull().default("ZAR"),
+  available:   integer("available", { mode: "boolean" }).notNull().default(true),
+  position:    integer("position").notNull().default(0),
+  createdAt:   text("created_at").notNull(),
+  updatedAt:   text("updated_at").notNull(),
+}, (t) => ({
+  hubIdx:     index("menu_items_hub_idx").on(t.hubId, t.position),
+  nameValid:  check("menu_items_name_valid", sql`length(trim(${t.name})) between 1 and 100`),
+  descValid:  check("menu_items_description_valid", sql`length(${t.description}) <= 500`),
+  priceValid: check("menu_items_price_nonneg", sql`${t.priceMinor} >= 0`),
+}));
+
+export const guestOrders = sqliteTable("guest_orders", {
+  reference:   text("reference").primaryKey(),                 // e.g. EO-7K2Q9M, shown to the guest
+  orderId:     text("order_id").notNull().unique().references(() => salesOrders.id),
+  guestName:   text("guest_name").notNull(),
+  guestPhone:  text("guest_phone").notNull(),
+  note:        text("note"),
+  createdAt:   text("created_at").notNull(),
+}, (t) => ({
+  nameValid:  check("guest_orders_name_valid", sql`length(trim(${t.guestName})) between 1 and 80`),
+  phoneValid: check("guest_orders_phone_valid", sql`length(${t.guestPhone}) between 6 and 20`),
+}));

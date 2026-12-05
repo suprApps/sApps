@@ -6,3 +6,4 @@ export * from "./plan-to-inventory/index.js";
 export * from "./bom/index.js";
 export * from "./procure-to-pay/index.js";
 export * from "./supply-chain/index.js";
+export * from "./menu/index.js";
