@@ -14,7 +14,7 @@
  *    is refused; changing a class is a separate, explicit call.
  *
  * Local reads (the Hub's own code) use `getBlock` and are not limited. `serveBlock` is the only path
- * a network handler may use.
+ * a network handler may use; the block protocol handler (network/blockExchange.ts) is that handler.
  */
 import type Database from "better-sqlite3";
 import type { Helia } from "helia";

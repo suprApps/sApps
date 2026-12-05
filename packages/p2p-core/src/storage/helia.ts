@@ -5,10 +5,10 @@
  * `initHelia('browser', name)` keeps them in IndexedDB (blockstore-idb, datastore-idb).
  *
  * This node does storage only. Helia 7 builds its own libp2p node when it needs one and cannot be
- * handed the Hub's node, so no libp2p, bitswap or HTTP routing is attached here. The Hub's own
- * libp2p node (network/node.ts) stays the only network identity. Block exchange between Hubs is a
- * later task, and it must follow the block visibility policy (P2P-021): a Hub never serves or
- * stores another Hub's private blocks.
+ * handed the Hub's node, and bitswap would serve any block to any peer, so no libp2p, bitswap or
+ * HTTP routing is attached here. The Hub's own libp2p node (network/node.ts) stays the only network
+ * identity. Hubs exchange blocks over `/sapps/block/1.0.0` (network/blockExchange.ts), which answers
+ * only through the block visibility policy (P2P-021): a Hub never serves another Hub's private blocks.
  */
 import { createHeliaLight } from "helia/light";
 import type { Helia } from "helia";
