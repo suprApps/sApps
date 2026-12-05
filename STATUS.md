@@ -15,7 +15,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 |---|---|---|---|
 | 0 | Scaffolds | 3 of 3 | none |
 | 1 | Core primitives | 5 of 6 | UI-004 partial |
-| 2 | Identity, network base, DB consumers | 4 of 5 | P2P-003 |
+| 2 | Identity, network base, DB consumers | 5 of 5 | none |
 | 3 | Network layer | 4 of 4 | none |
 | 4 | Storage policy + seats | 2 of 3 | P2P-021 partial |
 | 5 | Dispatch + async seats | 3 of 3 | none |
@@ -40,7 +40,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 1 | TEN-002 DB schema | ✅ | migrations in `hub-tenancy` |
 | 1 | TEN-003 pricing formula | ✅ | `seats.ts`, `seats.test.ts` |
 | 1 | UI-004 service stubs | 🟡 | only `stores/hub.ts`; no tests |
-| 2 | P2P-003 HNS + ENS | ⬜ | no resolver code |
+| 2 | P2P-003 HNS + ENS | ✅ | `identity/hns.ts`: `bindName` gives the records to publish (TXT `sapps-did=<did>`, ENS text `sapps.did`); `resolveName` asks HNS through DNS-over-HTTPS (RFC 8484 wire format, own encoder and parser) and falls back to ENS through JSON-RPC (registry `resolver`, then `text`; EIP-137 namehash). 5 s and 64 KiB per lookup, https only, no redirects, only a valid did:key returned, never throws. In the browser entry too. `tests/hns.test.ts` (19, mocked HTTP). Limits: answers are not DNSSEC- or proof-checked (a name is a hint; DID signatures still decide), ASCII names only, no ENS wildcard or off-chain resolvers. Default endpoints (`query.hdns.io`, a public Ethereum RPC) are settings and were not checked live |
 | 2 | P2P-010 libp2p node | ✅ | `1e50b3e` |
 | 2 | P2P-032 outbound queue | ✅ | `9a1cd7d` |
 | 2 | TEN-010 lifecycle FSM | ✅ | `ac5acc7` |
@@ -111,4 +111,4 @@ Hub-to-UI API (`hub-node/src/uiServer.ts` `startUiServer(hub, { hubId, userDid, 
 
 P2P-001 ✅ → P2P-002 ✅ → P2P-010 ✅ → P2P-011 ✅ / P2P-012 ✅ → P2P-033 ✅ → ERP-001 ✅ → ERP-002 ✅ → ERP-031/051 ✅ → BYO-032 ✅ → BYO-060 ✅
 
-The critical path is done. Open: the UI waves and P2P-003. No product catalogue exists in the ERP yet, so the chat context has none.
+The critical path is done. Open: the UI waves. No product catalogue exists in the ERP yet, so the chat context has none.

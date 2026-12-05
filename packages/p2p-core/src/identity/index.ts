@@ -20,6 +20,8 @@ export {
   type KeyPair,
 } from './did.js';
 
+export * from './hns.js';
+
 export {
   createKey,
   loadKey,
