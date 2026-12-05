@@ -107,3 +107,62 @@ export const getLot = (lotId: string) =>
 function map<A, B>(f: (a: A) => B): (r: Result<A>) => Result<B> {
   return (r) => (r.ok ? { ok: true, data: f(r.data) } : r);
 }
+
+// ── BOM ──────────────────────────────────────────────────────────────────────
+
+export const BOM_VARIANTS = ["Standard", "Recipe", "JobCard"] as const;
+
+export const BomSummarySchema = z.strictObject({
+  bomId: z.string(),
+  name: z.string(),
+  variant: z.enum(BOM_VARIANTS),
+  version: z.number().int(),
+  createdAt: z.string(),
+  nodeCount: z.number().int(),
+});
+export type BomSummary = z.infer<typeof BomSummarySchema>;
+
+export type BomTreeNode = {
+  nodeId: string;
+  componentId: string;
+  quantity: number;
+  unit: string;
+  cost: number;
+  unpriced: boolean;
+  substituted: boolean;
+  portionCount?: number | undefined;
+  labourMinutes?: number | undefined;
+  children: BomTreeNode[];
+};
+
+/** Bounded depth (a stored BOM has at most 10 levels), so a hostile reply cannot recurse forever. */
+const nodeAt = (depth: number): z.ZodType<BomTreeNode> =>
+  z.strictObject({
+    nodeId: z.string(),
+    componentId: z.string(),
+    quantity: z.number(),
+    unit: z.string(),
+    cost: z.number(),
+    unpriced: z.boolean(),
+    substituted: z.boolean(),
+    portionCount: z.number().optional(),
+    labourMinutes: z.number().optional(),
+    children: depth >= 10 ? z.array(z.never()).max(0) : z.array(z.lazy(() => nodeAt(depth + 1))),
+  });
+
+export const BomViewSchema = z.strictObject({
+  bomId: z.string(),
+  name: z.string(),
+  variant: z.enum(BOM_VARIANTS),
+  version: z.number().int(),
+  createdAt: z.string(),
+  totalCost: z.number(),
+  portionCost: z.number().nullable(),
+  labourMinutes: z.number().nullable(),
+  unpricedComponents: z.array(z.string()),
+  tree: nodeAt(1),
+});
+export type BomView = z.infer<typeof BomViewSchema>;
+
+export const listBoms = () => getChecked("/api/bom", z.strictObject({ boms: z.array(BomSummarySchema) })).then(map((d) => d.boms));
+export const getBom = (bomId: string) => getChecked(`/api/bom/${seg(bomId)}`, z.strictObject({ bom: BomViewSchema })).then(map((d) => d.bom));
