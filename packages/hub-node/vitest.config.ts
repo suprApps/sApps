@@ -15,6 +15,7 @@ export default defineConfig({
       { find: /^@sapps\/hub-tenancy\/db$/, replacement: src("hub-tenancy", "db/index.ts") },
       { find: /^@sapps\/hub-tenancy$/, replacement: src("hub-tenancy") },
       { find: /^@sapps\/byo-agent$/, replacement: src("byo-agent") },
+      { find: /^@sapps\/seednode$/, replacement: src("seednode") },
     ],
   },
   test: {

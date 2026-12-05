@@ -18,7 +18,8 @@ import { randomUUID } from "node:crypto";
 import Database from "better-sqlite3";
 import { PublicHubMetadataSchema, VERTICAL_MODULES, type ErpModule, type Vertical } from "@sapps/shared-schemas";
 import {
-  createKey, createP2PCore, drainNow, hubNameFor, keystoreExists, loadKey, startPresence,
+  createKey, createP2PCore, createSeatAckClient, drainNow, hubNameFor, keystoreExists, loadKey, startPresence,
+  type SeednodeContact,
   type HubProfile, type Presence, type EventBus, type HubNode, type KeystoreHandle, type P2PCore, type P2PCoreConfig, type TransportFn,
 } from "@sapps/p2p-core";
 import { createErpDb, runMigrations, type ErpDb } from "@sapps/erp-domain/db";
@@ -119,6 +120,12 @@ export type HubConfig = {
    * once one exists; tests pass a fake.
    */
   seatAck?: SeednodeAckFn;
+  /**
+   * The Seednode that confirms seat purchases. Needs `network`: the Hub dials it, sends a request
+   * signed with the Hub key, and unlocks seats only on a reply signed by this DID (p2p-core
+   * seatAck.ts). Ignored when `seatAck` is given.
+   */
+  seednode?: SeednodeContact;
   /** Delivers a signed envelope to another Hub, for a Hub with no libp2p node (tests, custom transports). */
   transport?: TransportFn;
   newId?: () => string;
@@ -183,6 +190,12 @@ export async function startHub(config: HubConfig): Promise<Hub> {
     const ok = PublicHubMetadataSchema.pick({ hubId: true }).safeParse(config.announce);
     if (!ok.success) throw new InvalidHubConfig(`announce: ${ok.error.issues[0]?.path.join(".") || "(root)"} is not valid`);
     if (config.announce.intervalMs !== undefined && !(config.announce.intervalMs >= 100)) throw new InvalidHubConfig("announce.intervalMs must be at least 100");
+  }
+  if (config.seednode && !config.seatAck) {
+    if (!config.network) throw new InvalidHubConfig("`seednode` needs `network`");
+    if (!config.seednode.did?.startsWith("did:key:") || !Array.isArray(config.seednode.addrs) || config.seednode.addrs.length === 0) {
+      throw new InvalidHubConfig("seednode needs a did:key DID and at least one address");
+    }
   }
   if (config.agent) {
     if (!PublicHubMetadataSchema.pick({ hubId: true }).safeParse(config.agent).success) throw new InvalidHubConfig("agent.hubId is not valid");
@@ -363,7 +376,7 @@ async function startWithKey(
     presence: network.presence ?? null,
     agent,
     billing,
-    seatAck: config.seatAck ?? null,
+    seatAck: config.seatAck ?? (config.seednode && p2p.node ? createSeatAckClient(p2p.node, key, config.seednode) : null),
     drainNow: () => p2p.dispatch.drainNow(),
     stop: () => {
       if (stopped) return Promise.resolve();

@@ -78,6 +78,10 @@ describe("loadRunConfig", () => {
     expect(() => loadRunConfig(writeConfig(dir, { vertical: "Bakery" }))).toThrow(/vertical/);
     expect(() => loadRunConfig(writeConfig(dir, { tenancyHubId: "not-a-uuid" }))).toThrow(/tenancyHubId/);
     expect(() => loadRunConfig(writeConfig(dir, { announce: true }))).toThrow(/announce needs network/);
+    const seednode = { did: "did:key:z6MkHubOne", addrs: ["/ip4/127.0.0.1/tcp/4100/p2p/12D3KooWx"] };
+    expect(() => loadRunConfig(writeConfig(dir, { seednode }))).toThrow(/seednode needs network/);
+    expect(() => loadRunConfig(writeConfig(dir, { seednode: { ...seednode, addrs: [] } }))).toThrow(/seednode/);
+    expect(() => loadRunConfig(writeConfig(dir, { seednode: { ...seednode, did: "did:web:x" } }))).toThrow(/seednode/);
   });
 });
 

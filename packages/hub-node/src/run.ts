@@ -48,6 +48,11 @@ export const HubRunConfigSchema = z.strictObject({
   network: P2PCoreConfigSchema.optional(),
   /** Announce the Hub on the DHT (needs `network`). */
   announce: z.boolean().default(false),
+  /** The Seednode that confirms seat purchases (needs `network`); printed by `pnpm -F @sapps/seednode start`. */
+  seednode: z.strictObject({
+    did: z.string().startsWith("did:key:").max(200),
+    addrs: z.array(z.string().startsWith("/").max(512)).min(1).max(8),
+  }).optional(),
 });
 export type HubRunConfig = z.infer<typeof HubRunConfigSchema>;
 
@@ -93,6 +98,7 @@ export function loadRunConfig(configPath: string): HubRunConfig {
     throw new InvalidRunConfig(`${issue.path.join(".") || "(root)"}: ${issue.message}`);
   }
   if (parsed.data.announce && !parsed.data.network) throw new InvalidRunConfig("announce needs network");
+  if (parsed.data.seednode && !parsed.data.network) throw new InvalidRunConfig("seednode needs network");
   const base = dirname(resolve(configPath));
   const at = (p: string) => (isAbsolute(p) ? p : resolve(base, p));
   const c = parsed.data;
@@ -113,6 +119,7 @@ export async function runHub(config: HubRunConfig, env: { SAPPS_KS_PASS?: string
     ...(config.network
       ? { network: config.network, ...(config.announce ? { announce: { hubId: config.tenancyHubId } } : {}) }
       : { transport: async () => { throw new Error("offline: no network configured"); } }),
+    ...(config.seednode ? { seednode: config.seednode } : {}),
     agent: { hubId: config.tenancyHubId },
   });
 
