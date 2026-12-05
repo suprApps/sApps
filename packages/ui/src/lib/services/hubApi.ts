@@ -43,6 +43,10 @@ export class HubApiError extends Error {
   }
 }
 
+const toDomainError = (error: unknown): never => {
+  throw error instanceof HubApiError ? new DomainHttpError(error.status) : error;
+};
+
 /** The ports, on top of a fetch that adds the token. Same-origin /api/ paths only. */
 export function hubPorts(token: string, doFetch: typeof fetch = fetch): { tenancy: TenancyPort; agent: AgentPort; domain: DomainPort } {
   const call = async (path: string, init: RequestInit = {}) => {
@@ -57,9 +61,8 @@ export function hubPorts(token: string, doFetch: typeof fetch = fetch): { tenanc
   };
   return {
     domain: {
-      get: (path) => call(path).catch((error: unknown) => {
-        throw error instanceof HubApiError ? new DomainHttpError(error.status) : error;
-      }),
+      get: (path) => call(path).catch(toDomainError),
+      post: (path) => call(path, { method: "POST" }).catch(toDomainError),
     },
     tenancy: { getHubSnapshot: () => call("/api/hub") },
     agent: {

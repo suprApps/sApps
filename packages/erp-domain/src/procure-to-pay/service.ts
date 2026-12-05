@@ -240,3 +240,47 @@ export function recordInvoice(
     return { matched: result.matched, exceptions: result.exceptions, poStatus: status };
   });
 }
+
+// ── resolveMatchException ────────────────────────────────────────────────────
+
+export class MatchExceptionNotFound extends Error {
+  constructor(public readonly exceptionId: string) {
+    super(`MatchExceptionNotFound: ${exceptionId}`);
+    this.name = "MatchExceptionNotFound";
+  }
+}
+
+export class MatchExceptionAlreadyResolved extends Error {
+  constructor(public readonly exceptionId: string) {
+    super(`MatchExceptionAlreadyResolved: ${exceptionId}`);
+    this.name = "MatchExceptionAlreadyResolved";
+  }
+}
+
+/**
+ * A person accepts an invoice difference: open -> resolved. When that was the PO's last open
+ * exception and the PO is fully received and invoiced, the PO becomes `invoiced` (as a clean match
+ * would have made it). All-or-nothing.
+ */
+export function resolveMatchException(
+  db: ErpDb,
+  exceptionId: string,
+  deps: { now?: Date } = {}
+): { exceptionId: string; poId: string; poStatus: string } {
+  const at = (deps.now ?? new Date()).toISOString();
+  return db.transaction((tx) => {
+    const e = tx.select().from(matchExceptions).where(eq(matchExceptions.id, exceptionId)).get();
+    if (!e) throw new MatchExceptionNotFound(exceptionId);
+    const done = tx.update(matchExceptions).set({ status: "resolved", resolvedAt: at })
+      .where(and(eq(matchExceptions.id, exceptionId), eq(matchExceptions.status, "open"))).run().changes === 1;
+    if (!done) throw new MatchExceptionAlreadyResolved(exceptionId);
+
+    const po = tx.select({ status: purchaseOrders.status }).from(purchaseOrders).where(eq(purchaseOrders.id, e.poId)).get()!;
+    let status = po.status;
+    const stillOpen = tx.select({ id: matchExceptions.id }).from(matchExceptions)
+      .where(and(eq(matchExceptions.poId, e.poId), eq(matchExceptions.status, "open"))).get();
+    const invoiced = tx.select({ id: supplierInvoices.id }).from(supplierInvoices).where(eq(supplierInvoices.poId, e.poId)).get();
+    if (!stillOpen && invoiced && status === "received" && setStatus(tx, e.poId, ["received"], "invoiced", at)) status = "invoiced";
+    return { exceptionId, poId: e.poId, poStatus: status };
+  });
+}

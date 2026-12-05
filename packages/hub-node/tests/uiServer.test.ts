@@ -7,6 +7,7 @@ import { request as httpRequest } from "node:http";
 import { createHub, transitionHubStatus } from "@sapps/hub-tenancy";
 import { hubUsers } from "@sapps/hub-tenancy/db";
 import { startHub, startUiServer, InvalidUiServerConfig, type Hub, type UiServer } from "../src/index.js";
+import { seedPoWithException } from "./p2pFixture.js";
 
 const PASS = "correct horse battery staple";
 const TENANCY_ID = "7d0c1f4e-2b3a-4c5d-8e6f-0a1b2c3d4e5f";
@@ -154,6 +155,22 @@ describe("startUiServer", () => {
     expect((await post("{nope")).status).toBe(400);
     expect((await post(chatBody, "text/plain")).status).toBe(415);
     expect((await post(JSON.stringify({ messages: [{ role: "user", content: "x".repeat(300_000) }] }))).status).toBe(413);
+  });
+
+  it("purchasing: read an order, resolve its exception; a suspended Hub is read-only", async () => {
+    const { ui, hub } = await setup();
+    const a = seedPoWithException(hub.erpDb);
+    const b = seedPoWithException(hub.erpDb);
+    const order = await call(ui, `/api/p2p/orders/${a.poId}`, { headers: auth });
+    expect(JSON.parse(order.body)).toMatchObject({ order: { poId: a.poId, sync: "conflict" } });
+    expect((await call(ui, `/api/p2p/exceptions/${a.exceptionId}/resolve`, { method: "POST" })).status).toBe(401);
+    const done = await call(ui, `/api/p2p/exceptions/${a.exceptionId}/resolve`, { method: "POST", headers: auth });
+    expect(JSON.parse(done.body)).toEqual({ exceptionId: a.exceptionId, poId: a.poId, poStatus: "invoiced" });
+
+    transitionHubStatus(hub.tenancyDb, TENANCY_ID, "suspended");
+    const refused = await call(ui, `/api/p2p/exceptions/${b.exceptionId}/resolve`, { method: "POST", headers: auth });
+    expect([refused.status, JSON.parse(refused.body)]).toEqual([409, { code: "HUB_READ_ONLY" }]);
+    expect((await call(ui, `/api/p2p/orders/${b.poId}`, { headers: auth })).status).toBe(200); // reading still works
   });
 
   it("unknown routes and methods get plain errors", async () => {
