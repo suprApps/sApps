@@ -29,6 +29,8 @@ export {
   type KeyPair,
 } from "./identity/did.js";
 
+export * from "./identity/hns.js";
+
 export { EventBus, createEventBus, type BusEvents, type BusEventName } from "./messaging/bus.js";
 
 export {
