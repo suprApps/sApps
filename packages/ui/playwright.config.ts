@@ -3,6 +3,8 @@ import { defineConfig, devices } from "@playwright/test";
 // Builds the app in e2e mode (test hook on) and serves it on localhost only.
 export default defineConfig({
   testDir: "e2e",
+  // Text snapshots (consumer privacy suite) are the same on every OS: no platform suffix.
+  snapshotPathTemplate: "{testDir}/__snapshots__/{testFileName}/{arg}{ext}",
   timeout: 30_000,
   retries: process.env["CI"] ? 1 : 0,
   workers: 1,
