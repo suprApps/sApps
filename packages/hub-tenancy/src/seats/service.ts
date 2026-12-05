@@ -78,6 +78,12 @@ export function getActiveHubUser(db: HubDb, hubId: string, did: string): { did: 
   return row ? { did: row.did, role: HubRoleSchema.parse(row.role) } : null;
 }
 
+/** The roster name of a Hub user, active or not (an audit record outlives the seat), or null. */
+export function getHubUserName(db: HubDb, hubId: string, did: string): string | null {
+  return db.select({ name: hubUsers.name }).from(hubUsers)
+    .where(and(eq(hubUsers.did, did), eq(hubUsers.hubId, hubId))).get()?.name ?? null;
+}
+
 export class OwnerAlreadySet extends Error {
   constructor(public readonly hubId: string) {
     super(`OwnerAlreadySet: hub ${hubId} already has users; the first owner is set only once`);

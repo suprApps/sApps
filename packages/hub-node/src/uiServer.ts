@@ -11,6 +11,7 @@
  *   GET  /api/p2i/...     → plans, inventory log, lots (uiP2iRoutes.ts)
  *   GET  /api/bom[/<id>]  → BOM list, one costed BOM tree (uiBomRoutes.ts)
  *   GET  /api/p2p/orders[/<id>], POST /api/p2p/exceptions/<id>/resolve → purchasing (uiP2pRoutes.ts)
+ *   GET  /api/o2c/orders[/<id>], /api/o2c/invoices/<id> → sales, leases, invoices (uiO2cRoutes.ts)
  *   anything else         → a file from `staticDir`, or the SPA shell (index.html)
  *
  * Who may call it:
@@ -30,12 +31,13 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import type { AddressInfo } from "node:net";
 import { z } from "zod";
-import { getHubPublicProfile } from "@sapps/hub-tenancy";
+import { getHubPublicProfile, getHubUserName } from "@sapps/hub-tenancy";
 import type { Hub } from "./startHub.js";
 import { AgentUserNotAllowed } from "./agentWiring.js";
 import { p2iRoute } from "./uiP2iRoutes.js";
 import { bomRoute } from "./uiBomRoutes.js";
 import { p2pRoute } from "./uiP2pRoutes.js";
+import { o2cRoute } from "./uiO2cRoutes.js";
 import { RouteError } from "./uiRouteKit.js";
 
 export type UiServerOptions = {
@@ -161,10 +163,11 @@ export async function startUiServer(hub: Hub, options: UiServerOptions): Promise
       const deps = {
         erpDb: hub.erpDb, vertical: hub.vertical,
         writable: () => getHubPublicProfile(hub.tenancyDb, options.hubId)?.status === "active",
+        nameOf: (did: string) => getHubUserName(hub.tenancyDb, options.hubId, did),
       };
       const url = new URL(req.url ?? "/", "http://x");
       const method = req.method ?? "GET";
-      const body = p2iRoute(deps, method, url) ?? bomRoute(deps, method, url) ?? p2pRoute(deps, method, url);
+      const body = p2iRoute(deps, method, url) ?? bomRoute(deps, method, url) ?? p2pRoute(deps, method, url) ?? o2cRoute(deps, method, url);
       if (body !== null) return send(res, 200, body);
     } catch (error) {
       if (error instanceof RouteError) throw new HttpError(error.status, error.code);

@@ -242,3 +242,80 @@ export const getPurchaseOrder = (poId: string) =>
 /** Accept an invoice difference. `rejected`: the Hub is read-only, or it was already resolved. */
 export const resolveMatchException = (exceptionId: string) =>
   postChecked(`/api/p2p/exceptions/${seg(exceptionId)}/resolve`, z.strictObject({ exceptionId: uuid, poId: uuid, poStatus: z.enum(PO_STATUSES) }));
+
+// ── Order-to-Cash ────────────────────────────────────────────────────────────
+
+export const SALES_ORDER_STATUSES = ["draft", "confirmed", "dispatched", "invoiced", "paid", "cancelled"] as const;
+export type SalesOrderStatus = (typeof SALES_ORDER_STATUSES)[number];
+const INVOICE_STATUSES = ["issued", "paid", "void"] as const;
+
+export const SalesOrderSummarySchema = z.strictObject({
+  orderId: uuid,
+  customerRef: z.string().max(200),
+  customerDid: z.string().startsWith("did:").max(200).nullable(),
+  variant: z.enum(["Standard", "Lease"]),
+  status: z.enum(SALES_ORDER_STATUSES),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  totalMinor: z.number().int(),
+  lineCount: z.number().int(),
+  lease: z.strictObject({ leaseStartDate: z.string(), leaseEndDate: z.string(), monthlyRentZAR: z.number().int() }).nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type SalesOrderSummary = z.infer<typeof SalesOrderSummarySchema>;
+
+const InvoiceSummarySchema = z.strictObject({
+  invoiceId: uuid,
+  invoiceNumber: z.string(),
+  status: z.enum(INVOICE_STATUSES),
+  totalMinor: z.number().int(),
+  issuedAt: z.string(),
+  dueAt: z.string().nullable(),
+  amendmentCount: z.number().int().nonnegative(),
+});
+
+export const SalesOrderDetailSchema = SalesOrderSummarySchema.extend({
+  lines: z.array(z.strictObject({
+    lineId: uuid, sku: z.string(), description: z.string(), quantity: z.number(),
+    unitPriceMinor: z.number().int(), lineTotalMinor: z.number().int(), dispatched: z.number(),
+  })).max(500),
+  dispatches: z.array(z.strictObject({
+    dispatchId: uuid, dispatchedAt: z.string(), shipmentId: uuid.nullable(),
+    lines: z.array(z.strictObject({ lineId: uuid, sku: z.string(), quantity: z.number() })).max(500),
+  })).max(500),
+  invoices: z.array(InvoiceSummarySchema).max(500),
+});
+export type SalesOrderDetail = z.infer<typeof SalesOrderDetailSchema>;
+
+export const AmendmentSchema = z.strictObject({
+  amendmentId: uuid,
+  invoiceLineId: uuid,
+  sku: z.string(),
+  field: z.enum(["price", "quantity"]),
+  oldValue: z.number(),
+  newValue: z.number(),
+  reason: z.string().max(500),
+  amendedBy: z.string().max(200),
+  amendedAt: z.string(),
+});
+export type Amendment = z.infer<typeof AmendmentSchema>;
+
+export const CustomerInvoiceSchema = InvoiceSummarySchema.extend({
+  orderId: uuid,
+  orderVariant: z.enum(["Standard", "Lease"]),
+  customerRef: z.string().max(200),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  lines: z.array(z.strictObject({
+    invoiceLineId: uuid, sku: z.string(), description: z.string(), quantity: z.number(),
+    unitPriceMinor: z.number().int(), lineTotalMinor: z.number().int(),
+  })).max(500),
+  amendments: z.array(AmendmentSchema).max(1000),
+});
+export type CustomerInvoice = z.infer<typeof CustomerInvoiceSchema>;
+
+export const listSalesOrders = (status?: SalesOrderStatus) =>
+  getChecked(`/api/o2c/orders${query({ status })}`, z.strictObject({ orders: z.array(SalesOrderSummarySchema) })).then(map((d) => d.orders));
+export const getSalesOrder = (orderId: string) =>
+  getChecked(`/api/o2c/orders/${seg(orderId)}`, z.strictObject({ order: SalesOrderDetailSchema })).then(map((d) => d.order));
+export const getCustomerInvoice = (invoiceId: string) =>
+  getChecked(`/api/o2c/invoices/${seg(invoiceId)}`, z.strictObject({ invoice: CustomerInvoiceSchema })).then(map((d) => d.invoice));

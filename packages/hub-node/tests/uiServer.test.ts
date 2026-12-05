@@ -8,6 +8,7 @@ import { createHub, transitionHubStatus } from "@sapps/hub-tenancy";
 import { hubUsers } from "@sapps/hub-tenancy/db";
 import { startHub, startUiServer, InvalidUiServerConfig, type Hub, type UiServer } from "../src/index.js";
 import { seedPoWithException } from "./p2pFixture.js";
+import { seedSales } from "./o2cFixture.js";
 
 const PASS = "correct horse battery staple";
 const TENANCY_ID = "7d0c1f4e-2b3a-4c5d-8e6f-0a1b2c3d4e5f";
@@ -171,6 +172,15 @@ describe("startUiServer", () => {
     const refused = await call(ui, `/api/p2p/exceptions/${b.exceptionId}/resolve`, { method: "POST", headers: auth });
     expect([refused.status, JSON.parse(refused.body)]).toEqual([409, { code: "HUB_READ_ONLY" }]);
     expect((await call(ui, `/api/p2p/orders/${b.poId}`, { headers: auth })).status).toBe(200); // reading still works
+  });
+
+  it("sales: an invoice's amendments name the roster user, never the DID", async () => {
+    const { ui, hub } = await setup();
+    const { invoiceId } = seedSales(hub.erpDb, USER);
+    const r = await call(ui, `/api/o2c/invoices/${invoiceId}`, { headers: auth });
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toMatchObject({ invoice: { amendments: [{ amendedBy: "Owner", reason: "Loyalty discount" }] } });
+    expect(r.body).not.toContain(USER);
   });
 
   it("unknown routes and methods get plain errors", async () => {
