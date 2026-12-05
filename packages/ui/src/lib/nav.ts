@@ -7,7 +7,7 @@ export type NavItem = { label: string; href: string; module: ErpModule | null };
 
 const ITEMS: readonly NavItem[] = [
   { label: "Overview", href: "/hub", module: null },
-  { label: "Plan to inventory", href: "/hub/p2i", module: "P2I" },
+  { label: "Plan to inventory", href: "/hub/p2i/plans", module: "P2I" },
   { label: "Bills of materials", href: "/hub/bom", module: "BOM" },
   { label: "Purchasing", href: "/hub/p2p", module: "P2P" },
   { label: "Sales", href: "/hub/o2c", module: "O2C" },

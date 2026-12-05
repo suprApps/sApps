@@ -7,6 +7,7 @@
 // connectHub plugs the Hub in: the Tenancy API (Hub name, vertical, status, network mode) and the
 // agent chat. Without a token the app stays "not connected".
 import { setTenancyPort, loadHubSnapshot, type TenancyPort } from "./tenancyApi.js";
+import { DomainHttpError, setDomainPort, type DomainPort } from "./domainApi.js";
 import { agentChat, type AgentPort } from "../stores/agent.js";
 import { hubStatus, networkMode } from "../stores/hub.js";
 
@@ -42,9 +43,10 @@ export class HubApiError extends Error {
   }
 }
 
-/** The two ports, on top of a fetch that adds the token. Same-origin paths only. */
-export function hubPorts(token: string, doFetch: typeof fetch = fetch): { tenancy: TenancyPort; agent: AgentPort } {
-  const call = async (path: "/api/hub" | "/api/agent/chat", init: RequestInit = {}) => {
+/** The ports, on top of a fetch that adds the token. Same-origin /api/ paths only. */
+export function hubPorts(token: string, doFetch: typeof fetch = fetch): { tenancy: TenancyPort; agent: AgentPort; domain: DomainPort } {
+  const call = async (path: string, init: RequestInit = {}) => {
+    if (!/^\/api\/[A-Za-z0-9/_.%?=&:-]*$/.test(path) || path.includes("..")) throw new HubApiError(400);
     const res = await doFetch(path, {
       ...init,
       credentials: "omit",
@@ -54,6 +56,11 @@ export function hubPorts(token: string, doFetch: typeof fetch = fetch): { tenanc
     return res.json() as Promise<unknown>;
   };
   return {
+    domain: {
+      get: (path) => call(path).catch((error: unknown) => {
+        throw error instanceof HubApiError ? new DomainHttpError(error.status) : error;
+      }),
+    },
     tenancy: { getHubSnapshot: () => call("/api/hub") },
     agent: {
       chat: (messages) => call("/api/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages }) }),
@@ -68,6 +75,7 @@ export function connectHub(env: Env, doFetch: typeof fetch = fetch): boolean {
   const ports = hubPorts(token, doFetch);
   setTenancyPort(ports.tenancy);
   agentChat.setPort(ports.agent);
+  setDomainPort(ports.domain);
   return true;
 }
 
