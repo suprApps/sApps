@@ -86,7 +86,7 @@ export async function readFrame(stream: Stream, maxBytes: number, signal: AbortS
   }
 }
 
-async function writeFrame(stream: Stream, text: string): Promise<void> {
+export async function writeFrame(stream: Stream, text: string): Promise<void> {
   if (!stream.send(encodeFrame(text))) await stream.onDrain();
 }
 

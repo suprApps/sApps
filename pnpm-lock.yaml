@@ -125,6 +125,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@sapps/seednode':
+        specifier: workspace:*
+        version: link:../seednode
       '@types/better-sqlite3':
         specifier: ^7.6.10
         version: 7.6.13
@@ -286,6 +289,37 @@ importers:
       rimraf:
         specifier: ^6.1.4
         version: 6.1.4
+      typescript:
+        specifier: ^5.4.5
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@20.19.43)(@vitest/coverage-v8@4.1.12)(vite@8.4.1)
+
+  packages/seednode:
+    dependencies:
+      '@sapps/p2p-core':
+        specifier: workspace:*
+        version: link:../p2p-core
+      better-sqlite3:
+        specifier: ^13.2.0
+        version: 13.2.0
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/better-sqlite3':
+        specifier: ^7.6.10
+        version: 7.6.13
+      '@types/node':
+        specifier: ^20.12.12
+        version: 20.19.43
+      rimraf:
+        specifier: ^6.1.4
+        version: 6.1.4
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
       typescript:
         specifier: ^5.4.5
         version: 5.9.3

@@ -6,3 +6,4 @@ export * from "./hubDirectory.js";
 export * from "./nat.js";
 export * from "./b2bTransport.js";
 export * from "./presence.js";
+export * from "./seatAck.js";
