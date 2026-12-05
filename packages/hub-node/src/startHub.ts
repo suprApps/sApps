@@ -25,7 +25,7 @@ import { createErpDb, runMigrations, type ErpDb } from "@sapps/erp-domain/db";
 import { createHubDb, runMigrations as runMigrationsTenancy, type HubDb } from "@sapps/hub-tenancy/db";
 import {
   failStalePendingPurchases, getHubPublicProfile, onHubStatusChange, startBillingScheduler,
-  type BillingScheduler, type PaymentProcessor,
+  type BillingScheduler, type PaymentProcessor, type SeednodeAckFn,
 } from "@sapps/hub-tenancy";
 import {
   createP2PHandler, createSupplyChainHandler, startB2BRouter,
@@ -112,6 +112,13 @@ export type HubConfig = {
    * Nothing about the agent reaches billing, B2B messages or the DHT.
    */
   agent?: HubAgentConfig;
+  /**
+   * Asks a Seednode to acknowledge a seat block purchase (hub-tenancy purchaseSeatBlock). Seats unlock
+   * only after this resolves; there is no optimistic unlock. Without it the Hub cannot buy seats, so a
+   * draft Hub cannot be activated (onboarding says why). sApps has no Seednode client yet: give this
+   * once one exists; tests pass a fake.
+   */
+  seatAck?: SeednodeAckFn;
   /** Delivers a signed envelope to another Hub, for a Hub with no libp2p node (tests, custom transports). */
   transport?: TransportFn;
   newId?: () => string;
@@ -149,6 +156,8 @@ export type Hub = {
   readonly presence: Presence | null;
   /** The Hub owner's agent: register, sessions, tool calls, chat. Null unless `agent` was configured. */
   readonly agent: HubAgent | null;
+  /** The Seednode seat ACK from the config, or null: then no seat block can be bought. */
+  readonly seatAck: SeednodeAckFn | null;
   /** Send everything waiting in the outbound queue now (call on startup once the transport is up). */
   drainNow(): ReturnType<typeof drainNow>;
   /** Stop the node, stop listening, and close the databases. Safe to call twice. */
@@ -354,6 +363,7 @@ async function startWithKey(
     presence: network.presence ?? null,
     agent,
     billing,
+    seatAck: config.seatAck ?? null,
     drainNow: () => p2p.dispatch.drainNow(),
     stop: () => {
       if (stopped) return Promise.resolve();

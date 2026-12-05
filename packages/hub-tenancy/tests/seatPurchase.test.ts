@@ -129,6 +129,16 @@ describe("TEN-013 purchaseSeatBlock", () => {
     expect(emit).not.toHaveBeenCalled();
   });
 
+  it("an ACK call that stops on abort still reports a timeout, not a rejection", async () => {
+    const db = makeDb();
+    const honoursAbort: SeednodeAckFn = (_req, signal) =>
+      new Promise<void>((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))));
+    await expect(purchaseSeatBlock(db, "h1", { requestAck: honoursAbort, timeoutMs: 20 }))
+      .rejects.toMatchObject({ name: "SeatUnlockFailed", reason: "timeout" });
+    expect(blocksOf(db)).toBe(0);
+    expect(purchases(db)[0]!.status).toBe("failed");
+  });
+
   it("Seednode rejects: no seats added, row failed, cause kept", async () => {
     const db = makeDb();
     const boom = new Error("seednode 503");

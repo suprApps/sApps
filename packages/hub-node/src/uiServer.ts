@@ -13,6 +13,7 @@
  *   GET  /api/p2p/orders[/<id>], POST /api/p2p/exceptions/<id>/resolve → purchasing (uiP2pRoutes.ts)
  *   GET  /api/o2c/orders[/<id>], /api/o2c/invoices/<id> → sales, leases, invoices (uiO2cRoutes.ts)
  *   GET  /api/supply-chain/shipments[/<id>] → shipments, custody timeline (uiSupplyChainRoutes.ts)
+ *   GET  /api/onboarding, POST /api/onboarding/seat-block | activate → draft Hub setup (uiOnboardingRoutes.ts)
  *   anything else         → a file from `staticDir`, or the SPA shell (index.html)
  *
  * Who may call it:
@@ -40,6 +41,7 @@ import { bomRoute } from "./uiBomRoutes.js";
 import { p2pRoute } from "./uiP2pRoutes.js";
 import { o2cRoute } from "./uiO2cRoutes.js";
 import { supplyChainRoute } from "./uiSupplyChainRoutes.js";
+import { onboardingRoute } from "./uiOnboardingRoutes.js";
 import { RouteError } from "./uiRouteKit.js";
 
 export type UiServerOptions = {
@@ -55,6 +57,8 @@ export type UiServerOptions = {
   port?: number;
   /** For tests. Default: a fresh random token. */
   token?: string;
+  /** For tests: how long a seat purchase waits for the Seednode ACK. Default 10 s. */
+  seatAckTimeoutMs?: number;
 };
 
 export type UiServer = {
@@ -162,6 +166,11 @@ export async function startUiServer(hub: Hub, options: UiServerOptions): Promise
     }
 
     try {
+      const onboarding = await onboardingRoute(
+        { tenancyDb: hub.tenancyDb, hubId: options.hubId, userDid: options.userDid, seatAck: hub.seatAck, ...(options.seatAckTimeoutMs !== undefined ? { ackTimeoutMs: options.seatAckTimeoutMs } : {}) },
+        req.method ?? "GET", new URL(req.url ?? "/", "http://x"),
+      );
+      if (onboarding !== null) return send(res, 200, onboarding);
       const deps = {
         erpDb: hub.erpDb, vertical: hub.vertical,
         writable: () => getHubPublicProfile(hub.tenancyDb, options.hubId)?.status === "active",

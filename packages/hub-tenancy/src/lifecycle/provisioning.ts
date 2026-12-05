@@ -6,11 +6,11 @@
 // injected, so this module has no transport or key-handling code.
 
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { VerticalSchema, type Vertical } from "@sapps/shared-schemas";
 import { z } from "zod";
 import type { HubDb } from "../db/client.js";
-import { hubs } from "../db/schema.js";
+import { hubs, seatPurchaseEvents } from "../db/schema.js";
 import { transitionHubStatus, HubNotFound } from "./persistence.js";
 
 export type DidIssuer = () => { did: string };
@@ -65,6 +65,23 @@ export function createHub(db: HubDb, params: CreateHubParams, deps: CreateHubDep
   };
   db.insert(hubs).values(row).run();
   return row;
+}
+
+export type OnboardingState = {
+  status: HubRecord["status"];
+  vertical: Vertical;
+  seatBlocksPurchased: number;
+  /** A purchase is waiting for its Seednode ACK right now. */
+  purchasePending: boolean;
+};
+
+/** What the onboarding wizard needs to know, or null when there is no such Hub. Read-only. */
+export function getOnboardingState(db: HubDb, hubId: string): OnboardingState | null {
+  const hub = db.select().from(hubs).where(eq(hubs.hubId, hubId)).get();
+  if (!hub) return null;
+  const pending = db.select({ id: seatPurchaseEvents.id }).from(seatPurchaseEvents)
+    .where(and(eq(seatPurchaseEvents.hubId, hubId), eq(seatPurchaseEvents.status, "pending"))).get();
+  return { status: hub.status, vertical: VerticalSchema.parse(hub.vertical), seatBlocksPurchased: hub.seatBlocksPurchased, purchasePending: pending !== undefined };
 }
 
 /**
