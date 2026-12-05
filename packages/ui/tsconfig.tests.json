@@ -1,0 +1,10 @@
+{
+  // TASK-UI-051: unit tests, browser tests and tools, checked with the same strict rules as the app.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "tsBuildInfoFile": "./node_modules/.cache/tsconfig.tests.tsbuildinfo"
+  },
+  "include": ["tests/**/*.ts", "e2e/**/*.ts", "tools/**/*.ts", "*.config.ts"],
+  "exclude": ["node_modules", ".svelte-kit"]
+}

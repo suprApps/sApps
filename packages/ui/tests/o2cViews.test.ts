@@ -32,7 +32,7 @@ describe("salesLayout", () => {
 
 describe("domainApi: sales", () => {
   it("lists, reads an order and an invoice through strict schemas", async () => {
-    const get = vi.fn(async () => ({ orders: [summary] }));
+    const get = vi.fn(async (_path: string): Promise<unknown> => ({ orders: [summary] }));
     setDomainPort({ get });
     expect(await listSalesOrders("confirmed")).toEqual({ ok: true, data: [summary] });
     expect(get).toHaveBeenCalledWith("/api/o2c/orders?status=confirmed");
