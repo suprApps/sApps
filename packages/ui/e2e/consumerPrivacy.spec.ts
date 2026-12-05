@@ -36,10 +36,10 @@ const status = (state: string, reason: string | null = null) => ({ status: { ref
 /** What a buggy or hostile Hub might add: every private field, with a value that must not show. */
 const PLANTED: Record<string, unknown> = {
   costOfGoods: 4_242, supplierMargin: "MARGIN-PLANTED-7731", unitCost: 3_131, seatRoster: [{ name: "ROSTER-PLANTED-Thandi" }],
-  billingHistory: [{ amountZAR: 100, note: "BILLING-PLANTED-0001" }], agentConfig: { endpoint: "https://agent.invalid/PLANTED", keyRef: "KEYREF-PLANTED-9" },
-  keyRef: "KEYREF-PLANTED-9", lotId: "LOT-PLANTED-5150",
+  billingHistory: [{ amountZAR: 100, note: "BILLING-PLANTED-0001" }], agentConfig: { endpoint: "https://agent.invalid/PLANTED", keyRef: "fake-key-ref-for-tests" },
+  keyRef: "fake-key-ref-for-tests", lotId: "LOT-PLANTED-5150",
 };
-const PLANTED_VALUES = ["4242", "MARGIN-PLANTED", "3131", "ROSTER-PLANTED", "BILLING-PLANTED", "agent.invalid", "KEYREF-PLANTED", "LOT-PLANTED"];
+const PLANTED_VALUES = ["4242", "MARGIN-PLANTED", "3131", "ROSTER-PLANTED", "BILLING-PLANTED", "agent.invalid", "fake-key-ref-for-tests", "LOT-PLANTED"];
 const leak = <T extends object>(o: T) => ({ ...o, ...PLANTED });
 
 type Mode = "honest" | "leaky";
