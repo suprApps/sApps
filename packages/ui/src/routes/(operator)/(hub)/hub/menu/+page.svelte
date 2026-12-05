@@ -5,10 +5,19 @@
   import { addMenuItem, updateMenuItem, type MenuItem, type Result } from "$lib/services/domainApi.js";
   import { minorToInput, randToMinor } from "$lib/menuForm.js";
   import { money } from "$lib/p2pView.js";
-  import { readOnly } from "$stores/hub.js";
+  import { menuEnabled } from "@sapps/erp-domain/verticals";
+  import { currentVertical, readOnly } from "$stores/hub.js";
   import NotLoaded from "$components/p2i/NotLoaded.svelte";
 
-  let { data }: { data: { title: string; help: string; result: Result<MenuItem[]> } } = $props();
+  let { data }: { data: { result: Result<MenuItem[]> } } = $props();
+
+  const eatery = $derived(menuEnabled($currentVertical));
+  const title = $derived(eatery ? "Guest menu" : "Catalogue");
+  const help = $derived(
+    eatery
+      ? "Guests see these items, with these prices, when they order online."
+      : "Anyone can find these items, with these prices, in your public catalogue.",
+  );
 
   let name = $state("");
   let price = $state("");
@@ -60,8 +69,8 @@
   }
 </script>
 
-<h1 class="text-xl font-semibold">{data.title}</h1>
-<p class="mt-1 text-sm">{data.help}</p>
+<h1 class="text-xl font-semibold">{title}</h1>
+<p class="mt-1 text-sm">{help}</p>
 
 {#if message}<p role="status" class="mt-3 text-sm" data-testid="menu-message">{message}</p>{/if}
 

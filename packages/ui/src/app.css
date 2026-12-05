@@ -1,1 +1,14 @@
 @import "tailwindcss";
+
+/* TASK-UI-050: a visitor who asks the system for less motion gets none, on every page and for any
+   animation added later; things change at once instead. Checked by e2e/a11y.spec.ts. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
