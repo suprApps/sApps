@@ -363,6 +363,26 @@ export const listSalesOrders = (status?: SalesOrderStatus) =>
   getChecked(`/api/o2c/orders${query({ status })}`, z.strictObject({ orders: z.array(SalesOrderSummarySchema) })).then(map((d) => d.orders));
 export const getSalesOrder = (orderId: string) =>
   getChecked(`/api/o2c/orders/${seg(orderId)}`, z.strictObject({ order: SalesOrderDetailSchema })).then(map((d) => d.order));
+/** An invoice line a buyer Hub disputed (this Hub is the supplier). */
+export const InboundDisputeSchema = z.strictObject({
+  disputeId: uuid,
+  buyerDid: z.string().startsWith("did:").max(200),
+  buyerName: z.string().max(100).nullable(),
+  poId: uuid,
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  invoiceNumber: z.string().max(100),
+  sku: z.string().max(100),
+  field: z.enum(["quantity", "price"]),
+  poValue: z.number(),
+  grnValue: z.number(),
+  invoiceValue: z.number(),
+  disputedAt: z.string(),
+  receivedAt: z.string(),
+});
+export type InboundDispute = z.infer<typeof InboundDisputeSchema>;
+export const listInboundDisputes = () =>
+  getChecked("/api/o2c/disputes", z.strictObject({ disputes: z.array(InboundDisputeSchema).max(500) })).then(map((d) => d.disputes));
+
 export const getCustomerInvoice = (invoiceId: string) =>
   getChecked(`/api/o2c/invoices/${seg(invoiceId)}`, z.strictObject({ invoice: CustomerInvoiceSchema })).then(map((d) => d.invoice));
 

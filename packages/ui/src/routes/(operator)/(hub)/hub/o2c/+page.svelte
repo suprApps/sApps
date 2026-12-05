@@ -1,14 +1,42 @@
 <script lang="ts">
-  import { SALES_ORDER_STATUSES, type Result, type SalesOrderStatus, type SalesOrderSummary } from "$lib/services/domainApi.js";
+  import { SALES_ORDER_STATUSES, type InboundDispute, type Result, type SalesOrderStatus, type SalesOrderSummary } from "$lib/services/domainApi.js";
   import { day, SALES_STATUS_LABEL, type SalesLayout } from "$lib/o2cView.js";
   import { money } from "$lib/p2pView.js";
   import NotLoaded from "$components/p2i/NotLoaded.svelte";
+  import HubName from "$components/HubName.svelte";
 
-  let { data }: { data: { layout: SalesLayout; status: SalesOrderStatus | null; result: Result<SalesOrderSummary[]> } } = $props();
+  let { data }: { data: { layout: SalesLayout; status: SalesOrderStatus | null; result: Result<SalesOrderSummary[]>; disputes: Result<InboundDispute[]> } } = $props();
   const href = (o: SalesOrderSummary) => `/hub/o2c/${encodeURIComponent(o.orderId)}`;
+  // Prices travel in minor units (cents); quantities as they are.
+  const figure = (d: InboundDispute, v: number) => (d.field === "price" ? money(v, d.currency) : String(v));
 </script>
 
 <h1 class="text-xl font-semibold">{data.layout.title}</h1>
+
+{#if data.disputes.ok && data.disputes.data.length > 0}
+  <section class="mt-3 rounded-md border-2 border-amber-700 p-3" aria-labelledby="disputes-title" data-testid="inbound-disputes">
+    <h2 id="disputes-title" class="font-semibold"><span aria-hidden="true">⚠ </span>Disputed by customers ({data.disputes.data.length})</h2>
+    <p class="mt-1 text-xs">These customers kept their own figures on one of your invoices. Send a corrected invoice to settle it.</p>
+    <table class="mt-2 w-full text-left text-sm">
+      <caption class="sr-only">Invoice lines customers disputed, newest first</caption>
+      <thead><tr><th scope="col">Customer</th><th scope="col">Invoice</th><th scope="col">Product</th><th scope="col">What</th><th scope="col">Ordered</th><th scope="col">Received</th><th scope="col">Invoiced</th><th scope="col">Disputed</th></tr></thead>
+      <tbody>
+        {#each data.disputes.data as d (d.buyerDid + d.disputeId)}
+          <tr class="border-t border-slate-200 dark:border-slate-700" data-testid="dispute-row">
+            <td><HubName did={d.buyerDid} name={d.buyerName} /></td>
+            <td>{d.invoiceNumber}</td>
+            <td>{d.sku}</td>
+            <td>{d.field === "price" ? "Unit price" : "Quantity"}</td>
+            <td>{figure(d, d.poValue)}</td>
+            <td>{figure(d, d.grnValue)}</td>
+            <td>{figure(d, d.invoiceValue)}</td>
+            <td>{day(d.disputedAt)}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </section>
+{/if}
 
 <ul class="mt-3 flex flex-wrap gap-2" aria-label="Filter by status">
   {#each [null, ...SALES_ORDER_STATUSES] as s (s ?? "all")}

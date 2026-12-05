@@ -53,3 +53,26 @@ describe("o2cRoute", () => {
     expect(call(db, "/api/p2p/orders")).toBeNull();
   });
 });
+
+describe("o2cRoute: disputes from buyers", () => {
+  it("lists what buyers disputed, with the buyer's name; bad queries are 400", async () => {
+    const { db } = setup();
+    const { inboundPurchaseOrders } = await import("@sapps/erp-domain/db");
+    const { receiveInvoiceDispute } = await import("@sapps/erp-domain");
+    const BUYER = "did:key:z6MkBuyerHub";
+    const ME = "did:key:z6MkSeller";
+    const poId = randomUUID();
+    db.insert(inboundPurchaseOrders).values({ buyerDid: BUYER, poId, supplierDid: ME, currency: "ZAR", totalMinor: 100, issuedAt: "x", receivedAt: "x" }).run();
+    const disputeId = randomUUID();
+    receiveInvoiceDispute(db, BUYER, {
+      kind: "InvoiceDispute", disputeId, poId, invoiceNumber: "INV-7", sku: "SEED", field: "price", poValue: 2_500, grnValue: 2_500, invoiceValue: 2_600,
+      disputedAt: "2026-12-07T00:00:00.000Z",
+    }, { myDid: ME, now: new Date("2026-12-07T01:00:00.000Z") });
+
+    const body = o2cRoute({ erpDb: db, vertical: "Manufacturer", nameOf: () => null, hubNameOf: (d) => (d === BUYER ? "Green Farm" : null) }, "GET", new URL("/api/o2c/disputes", "http://x"));
+    expect(body).toEqual({ disputes: [expect.objectContaining({ disputeId, buyerDid: BUYER, buyerName: "Green Farm", invoiceNumber: "INV-7", invoiceValue: 2_600 })] });
+    expect(status(() => call(db, "/api/o2c/disputes?evil=1"))).toBe(400);
+    expect(status(() => call(db, "/api/o2c/disputes?limit=0"))).toBe(400);
+    expect(status(() => call(db, "/api/o2c/disputes", "Reseller", "POST"))).toBe(405);
+  });
+});

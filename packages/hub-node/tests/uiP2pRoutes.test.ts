@@ -85,3 +85,22 @@ describe("p2pRoute", () => {
     expect(call(db, "/api/bom")).toBeNull();
   });
 });
+
+describe("p2pRoute: a dispute goes to the supplier", () => {
+  const BUYER = "did:key:z6MkBuyerHub";
+  it("dispute sends one InvoiceDispute to the PO's supplier; resolve sends nothing", () => {
+    const sent: Array<{ toHubDID: string; message: { toHub: string; fromHub: string; module: string; payload: Record<string, unknown> } }> = [];
+    const notify = { bus: { emit: (_e: string, p: unknown) => void sent.push(p as (typeof sent)[number]) }, fromHubDid: BUYER, vertical: "Farm" as const, newId: randomUUID };
+    const run = (db: ReturnType<typeof setup>["db"], path: string) =>
+      p2pRoute({ erpDb: db, vertical: "Farm", writable: () => true, notify, now: () => new Date("2026-12-07T00:00:00.000Z") }, "POST", new URL(path, "http://127.0.0.1"));
+
+    const a = setup();
+    run(a.db, `/api/p2p/exceptions/${a.exceptionId}/dispute`);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ toHubDID: SUPPLIER, message: { toHub: SUPPLIER, fromHub: BUYER, module: "P2P", payload: { kind: "InvoiceDispute", disputeId: a.exceptionId, poId: a.poId } } });
+
+    const b = setup();
+    run(b.db, `/api/p2p/exceptions/${b.exceptionId}/resolve`);
+    expect(sent).toHaveLength(1);
+  });
+});

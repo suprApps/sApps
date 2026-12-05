@@ -102,7 +102,7 @@ export function exceptionConflict(
     remoteVersion: price
       ? { Item: e.sku, "Unit price": money(e.invoiceValue, currency) }
       : { Item: e.sku, Ordered: String(e.poValue), "Quantity (received / billed)": String(e.invoiceValue) },
-    localMeans: "Dispute the invoice. The order stays unpaid until the supplier corrects it.",
+    localMeans: "Dispute the invoice. The supplier's Hub is told. The order stays unpaid until the supplier corrects it.",
     remoteMeans: "Accept the invoice as billed.",
     onAcceptLocal: actions.dispute,
     onAcceptRemote: actions.accept,
