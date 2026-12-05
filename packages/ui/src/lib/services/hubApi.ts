@@ -10,6 +10,7 @@ import { setTenancyPort, loadHubSnapshot, type TenancyPort } from "./tenancyApi.
 import { DomainHttpError, setDomainPort, type DomainPort } from "./domainApi.js";
 import { agentChat, type AgentPort } from "../stores/agent.js";
 import { hubStatus, networkMode } from "../stores/hub.js";
+import { startBusSubscriber, type OpenEventStream, type StaleModule } from "./busSubscriber.js";
 
 const TOKEN_KEY = "sapps.hubToken";
 const TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/;
@@ -87,6 +88,17 @@ export function hubPorts(token: string, doFetch: typeof fetch = fetch): { tenanc
   };
 }
 
+/** Opens GET /api/events with the token as a header (EventSource cannot send one), same origin only. */
+export function eventsOpener(token: string, doFetch: typeof fetch = fetch): OpenEventStream {
+  return async (signal) => {
+    const res = await doFetch("/api/events", { credentials: "omit", signal, headers: { authorization: `Bearer ${token}`, accept: "text/event-stream" } });
+    if (!res.ok || !res.body) throw new HubApiError(res.status);
+    return res.body;
+  };
+}
+
+let openEvents: OpenEventStream | null = null;
+
 /** Plug the Hub in. Returns false when there is no token (the app stays "not connected"). */
 export function connectHub(env: Env, doFetch: typeof fetch = fetch): boolean {
   const token = takeToken(env);
@@ -95,7 +107,33 @@ export function connectHub(env: Env, doFetch: typeof fetch = fetch): boolean {
   setTenancyPort(ports.tenancy);
   agentChat.setPort(ports.agent);
   setDomainPort(ports.domain);
+  openEvents = eventsOpener(token, doFetch);
   return true;
+}
+
+/**
+ * Keep the stores current from the Hub's live events (busSubscriber.ts). While the stream is down,
+ * status and network mode are polled instead, so the shell never shows a stale state for long.
+ * `onData` runs when a module's data changed on the Hub. Returns a stop function.
+ */
+export function startHubEvents(onData: (module: StaleModule) => void, opts: { pollMs?: number } = {}): () => void {
+  if (!openEvents) return () => {};
+  let stopPoll: (() => void) | null = null;
+  const stopEvents = startBusSubscriber(openEvents, {
+    onData,
+    onState: (state) => {
+      if (state === "live") {
+        stopPoll?.();
+        stopPoll = null;
+      } else if (state === "down" && !stopPoll) {
+        stopPoll = pollHubStatus(opts.pollMs);
+      }
+    },
+  });
+  return () => {
+    stopEvents();
+    stopPoll?.();
+  };
 }
 
 /** Re-read status and network mode every `intervalMs`. Returns a stop function. */

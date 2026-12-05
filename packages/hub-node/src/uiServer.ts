@@ -6,6 +6,7 @@
  *
  * Routes:
  *   GET  /api/hub         → { name, vertical, status, networkMode }       (Hub record + live network)
+ *   GET  /api/events      → server-sent events: network mode, Hub status, queue size, stale modules (uiEvents.ts)
  *   POST /api/agent/chat  → { code: "OK", content, toolResults } | { code, message }
  *                           body { messages: [{ role: "user" | "assistant", content }] }
  *   GET  /api/p2i/...     → plans, inventory log, lots (uiP2iRoutes.ts)
@@ -42,6 +43,7 @@ import { p2pRoute } from "./uiP2pRoutes.js";
 import { o2cRoute } from "./uiO2cRoutes.js";
 import { supplyChainRoute } from "./uiSupplyChainRoutes.js";
 import { onboardingRoute } from "./uiOnboardingRoutes.js";
+import { createUiEventStreams } from "./uiEvents.js";
 import { RouteError } from "./uiRouteKit.js";
 
 export type UiServerOptions = {
@@ -59,6 +61,8 @@ export type UiServerOptions = {
   token?: string;
   /** For tests: how long a seat purchase waits for the Seednode ACK. Default 10 s. */
   seatAckTimeoutMs?: number;
+  /** For tests: how often the event stream sends a keep-alive comment. Default 15 s. */
+  heartbeatMs?: number;
 };
 
 export type UiServer = {
@@ -137,6 +141,7 @@ export async function startUiServer(hub: Hub, options: UiServerOptions): Promise
   const root = options.staticDir ? resolve(options.staticDir) : null;
   let port = 0;
 
+  const events = createUiEventStreams(hub, { hubId: options.hubId, ...(options.heartbeatMs !== undefined ? { heartbeatMs: options.heartbeatMs } : {}) });
   const allowedHosts = () => new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
   const allowedOrigins = () => new Set([...allowedHosts()].map((h) => `http://${h}`));
 
@@ -148,6 +153,12 @@ export async function startUiServer(hub: Hub, options: UiServerOptions): Promise
       const profile = getHubPublicProfile(hub.tenancyDb, options.hubId);
       if (!profile) throw new HttpError(404, "HUB_NOT_PROVISIONED");
       return send(res, 200, { name: profile.name, vertical: profile.vertical, status: profile.status, networkMode: hub.networkStatus() });
+    }
+
+    if (path === "/api/events") {
+      if (req.method !== "GET") throw new HttpError(405, "METHOD_NOT_ALLOWED");
+      if (!events.open(req, res)) throw new HttpError(503, "TOO_MANY_STREAMS");
+      return;
     }
 
     if (path === "/api/agent/chat" && req.method === "POST") {
