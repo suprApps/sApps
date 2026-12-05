@@ -8,7 +8,7 @@
   import { readOnly } from "$stores/hub.js";
   import NotLoaded from "$components/p2i/NotLoaded.svelte";
 
-  let { data }: { data: { result: Result<MenuItem[]> } } = $props();
+  let { data }: { data: { title: string; help: string; result: Result<MenuItem[]> } } = $props();
 
   let name = $state("");
   let price = $state("");
@@ -60,8 +60,8 @@
   }
 </script>
 
-<h1 class="text-xl font-semibold">Guest menu</h1>
-<p class="mt-1 text-sm">Guests see these items, with these prices, when they order online.</p>
+<h1 class="text-xl font-semibold">{data.title}</h1>
+<p class="mt-1 text-sm">{data.help}</p>
 
 {#if message}<p role="status" class="mt-3 text-sm" data-testid="menu-message">{message}</p>{/if}
 

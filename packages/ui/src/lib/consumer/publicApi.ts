@@ -75,3 +75,32 @@ export async function submitGuestOrder(hubId: string, order: GuestOrder, doFetch
     return { ok: false, why: "failed" };
   }
 }
+
+// ── Public catalogue (TASK-UI-032) ───────────────────────────────────────────
+
+export const PublicCatalogueSchema = z.strictObject({
+  hub: z.strictObject({ name: z.string().max(100) }),
+  categories: z.array(z.string().max(50)).max(500),
+  total: z.number().int().nonnegative(),
+  items: z.array(PublicMenuItemSchema).max(100),
+});
+export type PublicCatalogue = z.infer<typeof PublicCatalogueSchema>;
+export type CatalogueSearch = { q?: string; category?: string };
+
+/** Pure: the search as the Hub reads it: trimmed, empty parts left out, too-long text cut. */
+export function cleanSearch(search: CatalogueSearch): CatalogueSearch {
+  const q = (search.q ?? "").trim().slice(0, 100);
+  const category = (search.category ?? "").trim().slice(0, 50);
+  return { ...(q ? { q } : {}), ...(category ? { category } : {}) };
+}
+
+export async function getPublicCatalogue(hubId: string, search: CatalogueSearch = {}, doFetch: typeof fetch = fetch): Promise<PublicResult<PublicCatalogue>> {
+  if (!HUB_ID.test(hubId)) return { ok: false, why: "closed" };
+  const query = new URLSearchParams(cleanSearch(search)).toString();
+  try {
+    const res = await doFetch(`/public/v1/hubs/${hubId}/catalogue${query ? `?${query}` : ""}`, { credentials: "omit" });
+    return await readChecked(res, PublicCatalogueSchema, (b) => b);
+  } catch {
+    return { ok: false, why: "failed" };
+  }
+}

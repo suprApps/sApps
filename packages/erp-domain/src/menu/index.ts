@@ -204,3 +204,38 @@ export function guestContactFor(db: ErpDb, orderId: string): { reference: string
   const g = db.select().from(guestOrders).where(eq(guestOrders.orderId, orderId)).get();
   return g ? { reference: g.reference, guestName: g.guestName, guestPhone: g.guestPhone, note: g.note } : null;
 }
+
+// ── Public catalogue (TASK-UI-032) ───────────────────────────────────────────
+// Every Hub's listings are its menu items: an Eatery calls them a menu, other Hubs a catalogue.
+// The catalogue is the same public projection, searchable by name and category. Read-only.
+
+export const CatalogueQuerySchema = z.strictObject({
+  q: z.string().trim().max(100).optional(),
+  category: z.string().trim().min(1).max(50).optional(),
+});
+export type CatalogueQuery = z.input<typeof CatalogueQuerySchema>;
+
+export type PublicCatalogue = { categories: string[]; total: number; items: PublicMenuItem[] };
+
+const MAX_RESULTS = 100;
+
+/**
+ * Pure: the items matching `query`. `q` matches words in the name, description or category (each
+ * word must appear, any case); `category` must match exactly. Categories are listed from all items,
+ * so a guest can pick one before searching. At most 100 results; `total` counts every match.
+ */
+export function searchCatalogue(items: readonly PublicMenuItem[], query: z.output<typeof CatalogueQuerySchema>): PublicCatalogue {
+  const words = (query.q ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = items.filter((i) => {
+    if (query.category && i.category !== query.category) return false;
+    const text = `${i.name} ${i.description} ${i.category ?? ""}`.toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+  const categories = [...new Set(items.map((i) => i.category).filter((c): c is string => c !== null))].sort((a, b) => a.localeCompare(b));
+  return { categories, total: matches.length, items: matches.slice(0, MAX_RESULTS) };
+}
+
+/** A Hub's public catalogue, searched. Throws ZodError for a query that does not check out. */
+export function publicCatalogue(db: ErpDb, hubId: string, query: unknown = {}): PublicCatalogue {
+  return searchCatalogue(publicMenu(db, hubId), CatalogueQuerySchema.parse(query));
+}
