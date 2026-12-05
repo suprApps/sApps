@@ -34,6 +34,9 @@ import { initPeerCache } from "./network/peerCache.js";
 import { initHubDirectory } from "./network/hubDirectory.js";
 import { createLibp2pTransport, registerB2BHandler } from "./network/b2bTransport.js";
 import { closeHelia, initHelia, type StorageEnv } from "./storage/helia.js";
+import { initBlockClasses, type ClassifiedStore } from "./storage/blockPolicy.js";
+import { fetchBlock, registerBlockHandler, BlockUnavailable, type BlockSource } from "./network/blockExchange.js";
+import type { CID } from "multiformats/cid";
 
 export type P2PCoreOptions = {
   /** Signs for the Hub: pass the keystore handle. */
@@ -59,6 +62,14 @@ export type P2PCore = {
   readonly node: HubNode | null;
   /** Helia block storage, or null when `storage` was not given. */
   readonly helia: Helia | null;
+  /**
+   * Blocks with a visibility class (P2P-021), or null without storage. With a libp2p node, other Hubs
+   * can read them over `/sapps/block/1.0.0`, through the block policy only; `fetch` asks another Hub.
+   */
+  readonly blocks: {
+    store: ClassifiedStore;
+    fetch(source: BlockSource, cid: CID, signal: AbortSignal): Promise<Uint8Array>;
+  } | null;
   readonly dispatch: {
     /** Validate, sign and send now; queued for retry if delivery fails. */
     send(toHubDid: string, message: B2BTransaction): ReturnType<typeof send>;
@@ -120,14 +131,28 @@ export async function createP2PCore(options: P2PCoreOptions): Promise<P2PCore> {
 
   let networkMode: "online" | "island" | null = null;
   let stopHandler: (() => Promise<void>) | null = null;
+  let stopBlockHandler: (() => Promise<void>) | null = null;
   let started = false;
   let stopped = false;
+
+  let store: ClassifiedStore | null = null;
+  if (helia) {
+    initBlockClasses(db);
+    store = { helia, db };
+  }
 
   const core: P2PCore = {
     did,
     bus,
     node,
     helia,
+    blocks: store && {
+      store,
+      fetch: (source, cid, signal) => {
+        if (!node) return Promise.reject(new BlockUnavailable("this Hub has no network node"));
+        return fetchBlock(node, source, cid, signal);
+      },
+    },
     dispatch: {
       send: (toHubDid, message) => send(toHubDid, message, ctx),
       receive: (envelopeJson) => receiveEnvelope(envelopeJson, { bus, hubDid: did, replayGuard: ctx.replayGuard }),
@@ -143,6 +168,7 @@ export async function createP2PCore(options: P2PCoreOptions): Promise<P2PCore> {
       started = true;
       if (!node || !options.network) return null;
       stopHandler = await registerB2BHandler(node, { bus, hubDid: did, replayGuard: ctx.replayGuard! });
+      if (store) stopBlockHandler = await registerBlockHandler(node, store, { onError: (error) => bus.emit("BusError", { event: "block-serve", error }) });
       const onReady = (e: { mode: "online" | "island" }) => { networkMode = e.mode; };
       bus.once("NodeReady", onReady);
       await startNode(node, bus, { peerCache: db });
@@ -157,6 +183,7 @@ export async function createP2PCore(options: P2PCoreOptions): Promise<P2PCore> {
       stopSend();
       stopDrain();
       try { await stopHandler?.(); } catch { /* the node is stopping anyway */ }
+      try { await stopBlockHandler?.(); } catch { /* the node is stopping anyway */ }
       try { if (node) await stopNode(node); } catch { /* nothing more to do */ }
       try { if (helia) await closeHelia(helia); } catch { /* nothing more to do */ }
     },

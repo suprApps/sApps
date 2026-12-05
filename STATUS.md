@@ -17,7 +17,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 1 | Core primitives | 6 of 6 | none |
 | 2 | Identity, network base, DB consumers | 5 of 5 | none |
 | 3 | Network layer | 4 of 4 | none |
-| 4 | Storage policy + seats | 2 of 3 | P2P-021 partial |
+| 4 | Storage policy + seats | 3 of 3 | none |
 | 5 | Dispatch + async seats | 3 of 3 | none |
 | 6 | Public API, ERP scaffold, UI stores | 3 of 3 | none |
 | 7 | ERP schemas, BYO scaffold, VerticalGate | 8 of 8 | none |
@@ -49,7 +49,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 3 | P2P-012 NAT traversal | ✅ | `fc21a0d`: direct/STUN, TURN, Seednode relay with config time limits. The TURN step cannot force relay-only (libp2p limit); no real TURN server tested |
 | 3 | P2P-020 Helia storage | ✅ | blockstore-fs on Node, tested. Browser (IndexedDB) path written, not tested. Storage only: Helia 7 cannot attach to our libp2p node |
 | 3 | TEN-011 Hub provisioning | ✅ | `de16ba9` |
-| 4 | P2P-021 block policy | 🟡 | Policy and `serveBlock` done and tested. Not wired to a network handler: no block-serving path exists yet (Helia 7 cannot attach to our libp2p node) |
+| 4 | P2P-021 block policy | ✅ | Policy and `serveBlock` (`storage/blockPolicy.ts`). Wired to the network by our own protocol instead of Helia's (Helia 7 cannot take the Hub's libp2p node, and bitswap serves any block to any peer): `network/blockExchange.ts`, `/sapps/block/1.0.0` on the Hub's own node. Server: the asker is the DID the Noise handshake proved, never one in the request; answers only through `serveBlock`; a missing block, a denied block, a bad request and a non-raw-sha256 CID all get the same `unavailable`; blocks up to 1 MiB. Client `fetchBlock`: the dialed peer must be the Hub asked for, the bytes must hash to the CID. `createP2PCore` with storage and a network registers the handler on start and exposes `blocks.{store, fetch}`. Tests `p2p-core/tests/blockExchange.test.ts` (real libp2p nodes): PUBLIC to any Hub, SHARED_B2B only to listed DIDs, PRIVATE to none (same answer as missing), a DID in the request ignored, bad requests, lying bytes and an impostor refused, size limit, two cores end to end |
 | 4 | P2P-022 Filecoin stub | ✅ | `createFilecoinPinService`: PinPending for PUBLIC blocks only; no real deals |
 | 4 | TEN-012 seat roster | ✅ | `1688004` |
 | 5 | P2P-033 dispatch pipeline | ✅ | `84947b6`; replay guard, addressee check added later |
