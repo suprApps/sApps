@@ -1,0 +1,54 @@
+<div class="flex min-h-screen flex-col bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100" data-testid="consumer-shell">
+<header class="border-b border-slate-200 px-4 py-2 dark:border-slate-700">
+<span class="font-semibold">sApps</span>
+</header>
+<main class="flex-1 p-4">
+<h1 class="text-xl font-semibold">Cafe Rosa</h1>
+<p class="mt-1 text-sm">What Cafe Rosa offers.</p>
+<form method="GET" class="mt-4 flex flex-wrap items-end gap-2" role="search" aria-label="Search the catalogue" data-sveltekit-keepfocus="" data-testid="catalogue-search">
+<label class="text-sm">Search <input class="mt-1 block w-56 rounded border border-slate-400 px-2 py-1 dark:bg-slate-900" type="search" name="q" maxlength="100">
+</label>
+<label class="text-sm">Category <select class="mt-1 block rounded border border-slate-400 px-2 py-1 dark:bg-slate-900" name="category">
+<option value="" selected="">All</option>
+<option value="Mains">Mains</option>
+<option value="Starters">Starters</option>
+</select>
+</label>
+<button type="submit" class="rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2">Search</button>
+</form>
+<p role="status" class="mt-4 text-sm" data-testid="result-count">3 items</p>
+<ul class="mt-2 divide-y divide-slate-200 dark:divide-slate-700" data-testid="catalogue-results">
+<li class="flex flex-wrap items-baseline justify-between gap-2 py-2" data-testid="catalogue-item" data-item="Tomato soup">
+<div>
+<h2 class="font-medium">Tomato soup</h2>
+<p class="text-sm">With bread</p>
+<p class="text-xs">Starters</p>
+</div>
+<div class="text-right text-sm">
+<p class="font-medium">R 65.00</p>
+</div>
+</li>
+<li class="flex flex-wrap items-baseline justify-between gap-2 py-2" data-testid="catalogue-item" data-item="Chicken pie">
+<div>
+<h2 class="font-medium">Chicken pie</h2>
+<p class="text-xs">Mains</p>
+</div>
+<div class="text-right text-sm">
+<p class="font-medium">R 90.00</p>
+</div>
+</li>
+<li class="flex flex-wrap items-baseline justify-between gap-2 py-2" data-testid="catalogue-item" data-item="Lamb curry">
+<div>
+<h2 class="font-medium">Lamb curry</h2>
+<p class="text-xs">Mains</p>
+</div>
+<div class="text-right text-sm">
+<p class="font-medium">R 140.00</p>
+<p data-testid="not-available">
+<span aria-hidden="true">–</span>Not available right now</p>
+</div>
+</li>
+</ul>
+</main>
+<footer class="border-t border-slate-200 px-4 py-2 text-xs dark:border-slate-700">Powered by sApps</footer>
+</div>

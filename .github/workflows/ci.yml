@@ -111,7 +111,9 @@ jobs:
       - name: Install Chromium for Playwright
         run: pnpm --filter @sapps/ui exec playwright install --with-deps chromium
       # Builds the app in e2e mode and serves it on 127.0.0.1 (see packages/ui/playwright.config.ts).
-      - name: Run Playwright
+      # Runs on every PR, so the consumer privacy suite (e2e/consumerPrivacy.spec.ts, TASK-UI-052)
+      # gates every change to a consumer route or the domain service layer.
+      - name: Run Playwright (includes the consumer privacy suite)
         run: pnpm --filter @sapps/ui exec playwright test --reporter=line
       - uses: actions/upload-artifact@v4
         if: failure()

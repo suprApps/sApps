@@ -6,3 +6,6 @@
 6c2d13b2df7854f6b5c47284c68a8223bdc16e47:packages/byo-agent/tests/validation.test.ts:generic-api-key:6
 # hub-node onboarding test: a made-up Hub DID ("did:key:z6MkHub..."), not a key; shortened in the next commit.
 8843963c4f7acca37af0663454837e45c20b71db:packages/hub-node/tests/uiOnboardingRoutes.test.ts:generic-api-key:15
+# ui consumer privacy suite: a made-up planted keyRef value in a test, replaced by a low-entropy one in the next commit.
+37c5c5f81f2f7fa29bee6711b498b663280f62df:packages/ui/e2e/consumerPrivacy.spec.ts:generic-api-key:39
+37c5c5f81f2f7fa29bee6711b498b663280f62df:packages/ui/e2e/consumerPrivacy.spec.ts:generic-api-key:40
