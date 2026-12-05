@@ -4,4 +4,5 @@ export * from "./rules.js";
 export * from "./ledger.js";
 export * from "./service.js";
 export * from "./queries.js";
+export * from "./views.js";
 

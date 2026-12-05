@@ -8,6 +8,7 @@
  *   GET  /api/hub         → { name, vertical, status, networkMode }       (Hub record + live network)
  *   POST /api/agent/chat  → { code: "OK", content, toolResults } | { code, message }
  *                           body { messages: [{ role: "user" | "assistant", content }] }
+ *   GET  /api/p2i/...     → plans, inventory log, lots (uiP2iRoutes.ts)
  *   anything else         → a file from `staticDir`, or the SPA shell (index.html)
  *
  * Who may call it:
@@ -30,6 +31,7 @@ import { z } from "zod";
 import { getHubPublicProfile } from "@sapps/hub-tenancy";
 import type { Hub } from "./startHub.js";
 import { AgentUserNotAllowed } from "./agentWiring.js";
+import { p2iRoute, RouteError } from "./uiP2iRoutes.js";
 
 export type UiServerOptions = {
   /** The Hub's id in the tenancy record (hubs.hub_id). */
@@ -148,6 +150,14 @@ export async function startUiServer(hub: Hub, options: UiServerOptions): Promise
       }
       if (reply.code !== "OK") return send(res, 200, { code: reply.code, message: reply.message });
       return send(res, 200, { code: "OK", content: reply.content, toolResults: reply.toolResults });
+    }
+
+    try {
+      const body = p2iRoute({ erpDb: hub.erpDb, vertical: hub.vertical }, req.method ?? "GET", new URL(req.url ?? "/", "http://x"));
+      if (body !== null) return send(res, 200, body);
+    } catch (error) {
+      if (error instanceof RouteError) throw new HttpError(error.status, error.code);
+      throw error;
     }
 
     throw new HttpError(path.startsWith("/api/agent") || path === "/api/hub" ? 405 : 404, "NOT_FOUND");

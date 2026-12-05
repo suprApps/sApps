@@ -65,7 +65,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 7 | ERP-040 O2C schemas | ✅ | `c261e3b` |
 | 7 | ERP-050 supply chain schemas | ✅ | `b889041` |
 | 7 | BYO-001 scaffold | ✅ | `packages/byo-agent` |
-| 7 | UI-010 VerticalGate | 🟡 | component exists; nav gating (`lib/nav.ts`) has a Playwright test (BOM item for Manufacturer, not Reseller). Missing: `canAccess(vertical, module, minAccess)` with partial levels, and `VerticalGate` is still Svelte 4 syntax with no test |
+| 7 | UI-010 VerticalGate | 🟡 | component exists; nav gating (`lib/nav.ts`) has a Playwright test (BOM item for Manufacturer, not Reseller). `VerticalGate` rewritten in Svelte 5 (`module` and/or `vertical`, fallback notice) with unit tests, used on the P2I routes. Missing: `canAccess(vertical, module, minAccess)` with partial levels |
 | 8 | ERP-011 P2I logic | ✅ | `dbeb66e`, `44eeed2` |
 | 8 | ERP-021 BOM cost roll-up | ✅ | `3369bd2` |
 | 8 | ERP-031 P2P workflow | ✅ | `db3ff0c` |
@@ -83,7 +83,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 9 | BYO-031 dispatcher | ✅ | `routing/dispatcher.ts` `createToolDispatcher(domainApi)`: zod check, then the handler gets the parsed params; a thrown domain error becomes `DOMAIN_ERROR` (error name plus one cleaned line), runtime and driver errors become `InternalError`. `tools/catalogue.ts` holds the 11-tool `TOOL_MANIFEST` from the design. Real erp-domain handlers not wired yet (BYO-032) |
 | 9 | UI-012 sync badge + conflict | 🟡 | `SyncBadge.svelte` only; no conflict panel |
 | 9 | UI-013 onboarding wizard | ⬜ | |
-| 9 | UI-020 P2I views | ⬜ | |
+| 9 | UI-020 P2I views | 🟡 | Routes `(hub)/hub/p2i/plans`, `plans/[id]`, `inventory` (403 page for a vertical without P2I, plus `VerticalGate module="P2I"`): plan list with status chips, plan detail (BOM link), inventory log with SKU, lot, reason and date filters, lot column when any item tracks lots, lot drawer, page sync badge from pending inventory changes. Data: UI `lib/services/domainApi.ts` (strict schemas, injected port) -> Hub `GET /api/p2i/...` (`hub-node/src/uiP2iRoutes.ts`, server-side P2I gate, strict query) -> erp-domain `plan-to-inventory/views.ts` (no actor DIDs, no lot metadata, capped lists). Playwright `ui/e2e/p2i.spec.ts` (Reseller 403, Manufacturer views, Farm lot column and drawer) against a mocked API. Gaps: "Execute plan" is shown disabled (no plan-execution service yet); no per-row sync badge on plans (plans are not replicated) |
 | 9 | UI-021 BOM tree | ⬜ | |
 | 9 | UI-022 P2P views | ⬜ | |
 | 9 | UI-023 O2C views | ⬜ | |
