@@ -22,6 +22,7 @@ import { P2PCoreConfigSchema } from "@sapps/p2p-core";
 import { bootstrapOwner, createHub, getActiveHubUser, getHubPublicProfile, OwnerAlreadySet } from "@sapps/hub-tenancy";
 import { startHub, type Hub } from "./startHub.js";
 import { startUiServer, type UiServer } from "./uiServer.js";
+import { startPublicServer, type PublicServer } from "./publicServer.js";
 
 export const HubRunConfigSchema = z.strictObject({
   /** Names the keystore entry: letters, digits, '.', '-', '_'. */
@@ -48,6 +49,14 @@ export const HubRunConfigSchema = z.strictObject({
   network: P2PCoreConfigSchema.optional(),
   /** Announce the Hub on the DHT (needs `network`). */
   announce: z.boolean().default(false),
+  /**
+   * The guest door (EatOut: public menu and guest orders). Off unless given. It is reachable by
+   * whoever can reach `host:port`, so put a TLS proxy in front before opening it to the internet.
+   */
+  public: z.strictObject({
+    host: z.string().min(1).max(253),
+    port: z.number().int().min(1).max(65_535),
+  }).optional(),
   /** The Seednode that confirms seat purchases (needs `network`); printed by `pnpm -F @sapps/seednode start`. */
   seednode: z.strictObject({
     did: z.string().startsWith("did:key:").max(200),
@@ -66,6 +75,8 @@ export class InvalidRunConfig extends Error {
 export type RunningHub = {
   hub: Hub;
   ui: UiServer;
+  /** The guest door (EatOut), or null when `public` is not in the config. */
+  publicServer: PublicServer | null;
   /** True when this start made `userDid` the Hub's first owner. */
   ownerCreated: boolean;
   /** False when `userDid` is not an active Hub user: the UI works, the agent chat refuses. */
@@ -126,6 +137,7 @@ export async function runHub(config: HubRunConfig, env: { SAPPS_KS_PASS?: string
   // No network: say so, so the UI shows the offline banner and the agent drops online-only tools.
   if (!config.network) hub.bus.emit("PeerDisconnected", { peerId: "no-network-configured" });
 
+  const servers: Array<{ close(): Promise<void> }> = [];
   try {
     const record = getHubPublicProfile(hub.tenancyDb, config.tenancyHubId);
     if (!record) {
@@ -145,26 +157,30 @@ export async function runHub(config: HubRunConfig, env: { SAPPS_KS_PASS?: string
       }
     }
     const userActive = getActiveHubUser(hub.tenancyDb, config.tenancyHubId, config.userDid) !== null;
-    const ui = await startUiServer(hub, {
-      hubId: config.tenancyHubId,
-      userDid: config.userDid,
-      staticDir: config.ui.dir ?? DEFAULT_UI_DIR,
-      port: config.ui.port,
-    });
+    const staticDir = config.ui.dir ?? DEFAULT_UI_DIR;
+    const ui = await startUiServer(hub, { hubId: config.tenancyHubId, userDid: config.userDid, staticDir, port: config.ui.port });
+    servers.push(ui);
+    // The guest door (EatOut) only when the config asks for it.
+    const publicServer = config.public
+      ? await startPublicServer(hub, { hubId: config.tenancyHubId, host: config.public.host, port: config.public.port, staticDir })
+      : null;
+    if (publicServer) servers.push(publicServer);
     let stopped = false;
     return {
       hub,
       ui,
+      publicServer,
       ownerCreated,
       userActive,
       async stop() {
         if (stopped) return;
         stopped = true;
-        await ui.close();
+        for (const s of servers.reverse()) await s.close();
         await hub.stop();
       },
     };
   } catch (error) {
+    for (const s of servers.reverse()) await s.close().catch(() => {});
     await hub.stop();
     throw error;
   }

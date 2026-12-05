@@ -17,6 +17,10 @@
     <h1 class="text-xl font-semibold">{o.variant === "Lease" ? "Lease" : "Sales order"} {o.orderId.slice(0, 8)}</h1>
     <dl class="mt-2 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm" data-testid="order-fields">
       <dt class="font-medium">{o.variant === "Lease" ? "Tenant" : "Customer"}</dt><dd>{o.customerRef}</dd>
+      {#if o.guest}
+        <dt class="font-medium">Guest</dt><dd data-testid="guest-contact">{o.guest.guestName}, {o.guest.guestPhone}</dd>
+        {#if o.guest.note}<dt class="font-medium">Guest note</dt><dd>{o.guest.note}</dd>{/if}
+      {/if}
       <dt class="font-medium">Status</dt><dd>{SALES_STATUS_LABEL[o.status]}</dd>
       {#if o.lease}
         <dt class="font-medium">Lease Start</dt><dd>{o.lease.leaseStartDate}</dd>

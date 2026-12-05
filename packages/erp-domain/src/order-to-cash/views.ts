@@ -14,6 +14,7 @@ import {
   customerInvoiceLines, customerInvoices, dispatchLines, dispatchRecords, invoiceAmendments, leases, salesOrderLines, salesOrders,
 } from "../db/schema.js";
 import { AMENDMENT_FIELDS, INVOICE_STATUSES, SALES_ORDER_STATUSES } from "./schemas.js";
+import { guestContactFor } from "../menu/index.js";
 
 export const SALES_VARIANTS = ["Standard", "Lease"] as const;
 
@@ -65,6 +66,8 @@ export type SalesOrderDetail = SalesOrderSummary & {
   lines: SalesOrderLineView[];
   dispatches: DispatchView[];
   invoices: InvoiceSummaryView[];
+  /** The guest behind an EatOut order (name, phone, note), for the Hub's own users; null otherwise. */
+  guest: { reference: string; guestName: string; guestPhone: string; note: string | null } | null;
 };
 
 export type AmendmentView = {
@@ -165,6 +168,7 @@ export function getSalesOrderView(db: ErpDb, orderId: string): SalesOrderDetail 
       lines: sent.filter((s) => s.dispatchId === h.id).map((s) => ({ lineId: s.orderLineId, sku: skuOf.get(s.orderLineId) ?? "", quantity: s.quantity })),
     })),
     invoices: invoiceSummaries(db, invoices),
+    guest: guestContactFor(db, orderId),
   };
 }
 

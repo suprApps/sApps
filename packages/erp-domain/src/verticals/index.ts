@@ -16,3 +16,7 @@ export function enabledModules(vertical: Vertical): ErpModule[] {
 export function isModuleEnabled(vertical: Vertical, module: ErpModule): boolean {
   return !!(VERTICAL_MODULES[vertical] as Record<string, unknown>)[module];
 }
+
+/** Verticals that have a guest menu (EatOut). Browser-safe, so the UI's nav can ask too. */
+export const MENU_VERTICALS: ReadonlySet<Vertical> = new Set<Vertical>(["Eatery"]);
+export const menuEnabled = (vertical: Vertical): boolean => MENU_VERTICALS.has(vertical);

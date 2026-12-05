@@ -82,6 +82,11 @@ describe("loadRunConfig", () => {
     expect(() => loadRunConfig(writeConfig(dir, { seednode }))).toThrow(/seednode needs network/);
     expect(() => loadRunConfig(writeConfig(dir, { seednode: { ...seednode, addrs: [] } }))).toThrow(/seednode/);
     expect(() => loadRunConfig(writeConfig(dir, { seednode: { ...seednode, did: "did:web:x" } }))).toThrow(/seednode/);
+    // The guest door is off unless asked for, and needs a host and a real port.
+    expect(loadRunConfig(writeConfig(dir)).public).toBeUndefined();
+    expect(loadRunConfig(writeConfig(dir, { public: { host: "0.0.0.0", port: 8080 } })).public).toEqual({ host: "0.0.0.0", port: 8080 });
+    expect(() => loadRunConfig(writeConfig(dir, { public: { host: "0.0.0.0", port: 0 } }))).toThrow(/public/);
+    expect(() => loadRunConfig(writeConfig(dir, { public: { port: 8080 } }))).toThrow(/public/);
   });
 });
 
