@@ -10,6 +10,7 @@
  *                           body { messages: [{ role: "user" | "assistant", content }] }
  *   GET  /api/p2i/...     → plans, inventory log, lots (uiP2iRoutes.ts)
  *   GET  /api/bom[/<id>]  → BOM list, one costed BOM tree (uiBomRoutes.ts)
+ *   GET  /api/p2p/orders[/<id>], POST /api/p2p/exceptions/<id>/resolve → purchasing (uiP2pRoutes.ts)
  *   anything else         → a file from `staticDir`, or the SPA shell (index.html)
  *
  * Who may call it:
@@ -34,6 +35,7 @@ import type { Hub } from "./startHub.js";
 import { AgentUserNotAllowed } from "./agentWiring.js";
 import { p2iRoute } from "./uiP2iRoutes.js";
 import { bomRoute } from "./uiBomRoutes.js";
+import { p2pRoute } from "./uiP2pRoutes.js";
 import { RouteError } from "./uiRouteKit.js";
 
 export type UiServerOptions = {
@@ -156,10 +158,13 @@ export async function startUiServer(hub: Hub, options: UiServerOptions): Promise
     }
 
     try {
-      const deps = { erpDb: hub.erpDb, vertical: hub.vertical };
+      const deps = {
+        erpDb: hub.erpDb, vertical: hub.vertical,
+        writable: () => getHubPublicProfile(hub.tenancyDb, options.hubId)?.status === "active",
+      };
       const url = new URL(req.url ?? "/", "http://x");
       const method = req.method ?? "GET";
-      const body = p2iRoute(deps, method, url) ?? bomRoute(deps, method, url);
+      const body = p2iRoute(deps, method, url) ?? bomRoute(deps, method, url) ?? p2pRoute(deps, method, url);
       if (body !== null) return send(res, 200, body);
     } catch (error) {
       if (error instanceof RouteError) throw new HttpError(error.status, error.code);

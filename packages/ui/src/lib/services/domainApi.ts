@@ -5,7 +5,8 @@
 // Without a port, every call returns `{ ok: false, reason: "not-connected" }`.
 import { z } from "zod";
 
-export type DomainPort = { get(path: string): Promise<unknown> };
+/** `post` sends a command with no body (e.g. resolve a match exception). */
+export type DomainPort = { get(path: string): Promise<unknown>; post?(path: string): Promise<unknown> };
 
 let port: DomainPort | null = null;
 export function setDomainPort(p: DomainPort | null): void {
@@ -20,19 +21,24 @@ export class DomainHttpError extends Error {
   }
 }
 
-export type Result<T> = { ok: true; data: T } | { ok: false; reason: "not-connected" | "not-found" | "not-enabled" | "failed" };
+/** `rejected`: the Hub refused a command (409: read-only Hub, or already done). */
+export type Result<T> = { ok: true; data: T } | { ok: false; reason: "not-connected" | "not-found" | "not-enabled" | "rejected" | "failed" };
 
-async function getChecked<T>(path: string, schema: z.ZodType<T>): Promise<Result<T>> {
-  if (!port) return { ok: false, reason: "not-connected" };
+async function checked<T>(call: (p: DomainPort) => Promise<unknown> | null, schema: z.ZodType<T>): Promise<Result<T>> {
+  const pending = port ? call(port) : null;
+  if (!pending) return { ok: false, reason: "not-connected" };
   try {
-    const parsed = schema.safeParse(await port.get(path));
+    const parsed = schema.safeParse(await pending);
     return parsed.success ? { ok: true, data: parsed.data } : { ok: false, reason: "failed" };
   } catch (error) {
     if (error instanceof DomainHttpError && error.status === 404) return { ok: false, reason: "not-found" };
     if (error instanceof DomainHttpError && error.status === 403) return { ok: false, reason: "not-enabled" };
+    if (error instanceof DomainHttpError && error.status === 409) return { ok: false, reason: "rejected" };
     return { ok: false, reason: "failed" };
   }
 }
+const getChecked = <T>(path: string, schema: z.ZodType<T>) => checked((p) => p.get(path), schema);
+const postChecked = <T>(path: string, schema: z.ZodType<T>) => checked((p) => p.post?.(path) ?? null, schema);
 
 // ── P2I ──────────────────────────────────────────────────────────────────────
 
@@ -166,3 +172,73 @@ export type BomView = z.infer<typeof BomViewSchema>;
 
 export const listBoms = () => getChecked("/api/bom", z.strictObject({ boms: z.array(BomSummarySchema) })).then(map((d) => d.boms));
 export const getBom = (bomId: string) => getChecked(`/api/bom/${seg(bomId)}`, z.strictObject({ bom: BomViewSchema })).then(map((d) => d.bom));
+
+// ── Procure-to-Pay ───────────────────────────────────────────────────────────
+
+export const PO_STATUSES = ["draft", "pending", "acknowledged", "received", "invoiced", "paid", "cancelled"] as const;
+export type PoStatus = (typeof PO_STATUSES)[number];
+
+const uuid = z.string().uuid();
+
+export const PoSummarySchema = z.strictObject({
+  poId: uuid,
+  supplierDid: z.string().startsWith("did:").max(200),
+  status: z.enum(PO_STATUSES),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  totalMinor: z.number().int(),
+  lineCount: z.number().int(),
+  openExceptions: z.number().int().nonnegative(),
+  sync: z.enum(["synced", "pending", "conflict"]).nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type PoSummary = z.infer<typeof PoSummarySchema>;
+
+export const PoLineSchema = z.strictObject({
+  lineId: uuid,
+  sku: z.string(),
+  description: z.string(),
+  quantity: z.number(),
+  unitPriceMinor: z.number().int(),
+  lineTotalMinor: z.number().int(),
+  received: z.number(),
+  invoiced: z.number().nullable(),
+  match: z.enum(["not-invoiced", "matched", "exception", "resolved"]),
+});
+export type PoLine = z.infer<typeof PoLineSchema>;
+
+export const MatchExceptionViewSchema = z.strictObject({
+  exceptionId: uuid,
+  lineId: uuid,
+  sku: z.string(),
+  invoiceNumber: z.string(),
+  field: z.enum(["quantity", "price"]),
+  poValue: z.number(),
+  grnValue: z.number(),
+  invoiceValue: z.number(),
+  status: z.enum(["open", "resolved"]),
+  createdAt: z.string(),
+  resolvedAt: z.string().nullable(),
+});
+export type MatchExceptionView = z.infer<typeof MatchExceptionViewSchema>;
+
+export const PoDetailSchema = PoSummarySchema.extend({
+  lines: z.array(PoLineSchema).max(500),
+  grns: z.array(z.strictObject({
+    grnId: uuid,
+    receivedAt: z.string(),
+    notes: z.string().nullable(),
+    lines: z.array(z.strictObject({ lineId: uuid, sku: z.string(), received: z.number() })).max(500),
+  })).max(500),
+  invoices: z.array(z.strictObject({ invoiceId: uuid, invoiceNumber: z.string(), issuedAt: z.string(), totalMinor: z.number().int() })).max(500),
+  exceptions: z.array(MatchExceptionViewSchema).max(1000),
+});
+export type PoDetail = z.infer<typeof PoDetailSchema>;
+
+export const listPurchaseOrders = (status?: PoStatus) =>
+  getChecked(`/api/p2p/orders${query({ status })}`, z.strictObject({ orders: z.array(PoSummarySchema) })).then(map((d) => d.orders));
+export const getPurchaseOrder = (poId: string) =>
+  getChecked(`/api/p2p/orders/${seg(poId)}`, z.strictObject({ order: PoDetailSchema })).then(map((d) => d.order));
+/** Accept an invoice difference. `rejected`: the Hub is read-only, or it was already resolved. */
+export const resolveMatchException = (exceptionId: string) =>
+  postChecked(`/api/p2p/exceptions/${seg(exceptionId)}/resolve`, z.strictObject({ exceptionId: uuid, poId: uuid, poStatus: z.enum(PO_STATUSES) }));

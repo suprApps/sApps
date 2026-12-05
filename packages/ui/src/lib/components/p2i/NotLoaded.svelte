@@ -7,6 +7,7 @@
     "not-connected": "Not connected to a Hub — no data to show.",
     "not-found": "Not found on this Hub.",
     "not-enabled": "This part of sApps is not available for your kind of Hub.",
+    rejected: "The Hub refused this change. It may be read-only, or the change was already made.",
     failed: "The Hub could not send this data. Try again in a moment.",
   } as const;
 </script>
