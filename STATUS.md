@@ -19,7 +19,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 3 | Network layer | 4 of 4 | none |
 | 4 | Storage policy + seats | 2 of 3 | P2P-021 partial |
 | 5 | Dispatch + async seats | 3 of 3 | none |
-| 6 | Public API, ERP scaffold, UI stores | 2 of 3 | UI-003 partial |
+| 6 | Public API, ERP scaffold, UI stores | 3 of 3 | none |
 | 7 | ERP schemas, BYO scaffold, VerticalGate | 7 of 8 | UI-010 partial |
 | 8 | ERP logic, BYO registry, UI shell | 11 of 11 | none |
 | 9 | ERP hardening, BYO dispatch, UI views | 9 of 12 | see table |
@@ -57,7 +57,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 5 | TEN-020 billing cycle | ✅ | `billing/cycle.ts` `closeCycle`: month close, once per month, charge via stubbed processor with idempotency key, retry after failure. Seats release by month (no `seatReleasedAt` column). Runs on its own via `startBillingScheduler` (`HubConfig.billing`): hourly, catches up missed months, retries failed charges |
 | 6 | P2P-040 public API | ✅ | `core.ts` `createP2PCore({ signer, db, network \| transport, storage? })` returns `{ did, bus, node, helia, dispatch, start, stop }`; `startHub` now builds its P2P layer with it. Browser entry `@sapps/p2p-core/browser` (DID, bus, message validation, memory replay guard, config); `tests/browserBundle.test.ts` bundles it for the browser with esbuild and fails on better-sqlite3, Node built-ins, fs stores or TCP. The node, queue and Helia are Node-only until a browser storage backend exists. Named exports kept for single parts; only `.` and `./browser` paths are exported |
 | 6 | ERP-001 erp-domain scaffold | ✅ | `61cf300` |
-| 6 | UI-003 stores + bus subscriber | 🟡 | `stores/hub.ts` only; no bus subscriber |
+| 6 | UI-003 stores + bus subscriber | ✅ | Hub: `GET /api/events` (`hub-node/src/uiEvents.ts`), server-sent events behind the token: a snapshot on connect, then `network` (NodeReady, PeerReconnected, PeerDisconnected), `hubStatus` (hub-tenancy `onHubStatusChange`, e.g. HubActivated), `queue` (outbound queue size, new `Hub.outboundPending()`) and `data` (B2BMessageReceived: module only). No payloads, DIDs or transaction ids; at most 8 streams (503); keep-alive comment every 15 s. UI: `lib/services/busSubscriber.ts` reads it with fetch (the token is a header; EventSource cannot send one), checks each event with a strict schema, writes `networkMode`, `hubStatus`, `queuedCount`; a `data` event reloads the page data (at most every 0.5 s). It reopens after a loss (1 s, 2 s ... 30 s), and the old 15 s status poll runs only while the stream is down. New `stores/sync.ts` (`eventStream`, `lastEventAt`); the other stores stay in `stores/hub.ts` and `stores/agent.ts` (no `auth` store: the token is kept by `hubApi.ts`). Tests: `ui/tests/busSubscriber.test.ts` (island and online, snapshot, status, queue, stale module, bad events ignored, SSE parsing, reconnect backoff, size cap), `uiServer.test.ts` (stream contents, nothing private, token, GET only, limit), Playwright `ui/e2e/events.spec.ts` (offline banner and queue count from events; suspension without reload) |
 | 7 | ERP-002 B2B routing | ✅ | `a30734e` |
 | 7 | ERP-010 P2I schemas | ✅ | `e5a064f` |
 | 7 | ERP-020 BOM schemas | ✅ | `89444aa` |

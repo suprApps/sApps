@@ -4,7 +4,8 @@
   import "../app.css";
   import { installTestHooks } from "$lib/testHooks.js";
   import { offlineQueue } from "$lib/services/offlineQueue.js";
-  import { pollHubStatus } from "$lib/services/hubApi.js";
+  import { invalidateAll } from "$app/navigation";
+  import { startHubEvents } from "$lib/services/hubApi.js";
 
   let { data, children }: { data: { hubConnected: boolean }; children: Snippet } = $props();
   // Only the e2e build (vite build --mode e2e) exposes the stores to Playwright.
@@ -13,8 +14,21 @@
   onMount(() => {
     // Actions queued in an earlier visit still count after a reload.
     void offlineQueue().refresh();
-    // Keep status and network mode current while a Hub is connected.
-    return data.hubConnected ? pollHubStatus() : undefined;
+    // Keep status, network mode and the queue current from the Hub's live events (polled while the
+    // stream is down). A B2B message that changed a module's data reloads the page data, at most
+    // once every half second.
+    if (!data.hubConnected) return undefined;
+    let pending: ReturnType<typeof setTimeout> | null = null;
+    const stop = startHubEvents(() => {
+      pending ??= setTimeout(() => {
+        pending = null;
+        void invalidateAll();
+      }, 500);
+    });
+    return () => {
+      stop();
+      if (pending) clearTimeout(pending);
+    };
   });
 </script>
 

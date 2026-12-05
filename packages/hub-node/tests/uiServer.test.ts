@@ -200,6 +200,66 @@ describe("startUiServer", () => {
     expect(r.body).not.toContain(USER);
   });
 
+  it("GET /api/events streams the network mode, Hub status, queue size and stale modules; nothing private", async () => {
+    const { ui, hub } = await setup();
+    const events: Array<Record<string, unknown>> = [];
+    let raw = "";
+    const req = httpRequest({ host: "127.0.0.1", port: ui.port, path: "/api/events", headers: { host: `127.0.0.1:${ui.port}`, ...auth } });
+    const response = await new Promise<import("node:http").IncomingMessage>((ok, fail) => {
+      req.on("response", ok);
+      req.on("error", fail);
+      req.end();
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-type"]).toMatch(/^text\/event-stream/);
+    response.on("data", (c: Buffer) => {
+      raw += c.toString("utf8");
+      for (const m of raw.matchAll(/^data: (.*)$/gm)) {
+        if (!events.some((e) => JSON.stringify(e) === m[1])) events.push(JSON.parse(m[1]!));
+      }
+    });
+    const waitFor = async (n: number) => {
+      const end = Date.now() + 5_000;
+      while (events.length < n) {
+        if (Date.now() > end) throw new Error(`only ${events.length} events: ${JSON.stringify(events)}`);
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    };
+
+    await waitFor(1);
+    expect(events[0]).toEqual({ type: "snapshot", networkMode: "online", status: "active", queued: 0 });
+    hub.bus.emit("PeerDisconnected", { peerId: "p" });
+    await waitFor(2);
+    expect(events[1]).toEqual({ type: "network", mode: "island" });
+    transitionHubStatus(hub.tenancyDb, TENANCY_ID, "suspended");
+    await waitFor(3);
+    expect(events[2]).toEqual({ type: "hubStatus", status: "suspended" });
+    hub.bus.emit("B2BMessageReceived", { transactionId: "t-secret", fromHub: SUPPLIER, vertical: "Farm", module: "P2P", payload: { price: 123 } });
+    hub.bus.emit("B2BMessageReceived", { transactionId: "t2", fromHub: SUPPLIER, vertical: "Farm", module: "Unknown", payload: {} });
+    hub.bus.emit("B2BMessageQueued", { transactionId: "t3", toHubDID: SUPPLIER, queueId: 1 });
+    await waitFor(5);
+    expect(events.slice(3)).toEqual([{ type: "data", module: "P2P" }, { type: "queue", queued: 0 }]);
+    for (const secret of [SUPPLIER, "t-secret", "price", hub.did]) expect(raw).not.toContain(secret);
+
+    req.destroy();
+    await new Promise((r) => setTimeout(r, 100));
+    hub.bus.emit("PeerReconnected", { peerId: "p" }); // no listener left behind: nothing throws, nothing written
+  });
+
+  it("GET /api/events needs the token, GET only, and has a stream limit", async () => {
+    const { ui } = await setup();
+    expect((await call(ui, "/api/events")).status).toBe(401);
+    expect((await call(ui, "/api/events", { method: "POST", headers: auth })).status).toBe(405);
+    const open: Array<ReturnType<typeof httpRequest>> = [];
+    for (let i = 0; i < 8; i++) {
+      const r = httpRequest({ host: "127.0.0.1", port: ui.port, path: "/api/events", headers: { host: `127.0.0.1:${ui.port}`, ...auth } });
+      await new Promise((ok) => { r.on("response", ok); r.end(); });
+      open.push(r);
+    }
+    expect((await call(ui, "/api/events", { headers: auth })).status).toBe(503);
+    open.forEach((r) => r.destroy());
+  });
+
   it("unknown routes and methods get plain errors", async () => {
     const { ui } = await setup();
     expect((await call(ui, "/api/nope", { headers: auth })).status).toBe(404);
