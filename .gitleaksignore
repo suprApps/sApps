@@ -11,3 +11,4 @@
 37c5c5f81f2f7fa29bee6711b498b663280f62df:packages/ui/e2e/consumerPrivacy.spec.ts:generic-api-key:40
 # hub-node o2c route test: a made-up supplier DID ("did:key:z6MkSupplierHub"), not a key; shortened in the next commit.
 93548540e5c08d8b8b5162ce3388677eabb10081:packages/hub-node/tests/uiO2cRoutes.test.ts:generic-api-key:63
+43489b56159901c80c4575aea829f6fe5d86b3b7:packages/hub-node/tests/uiO2cRoutes.test.ts:generic-api-key:63
