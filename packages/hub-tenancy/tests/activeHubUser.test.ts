@@ -3,7 +3,7 @@ import { createHubDb } from "../src/db/client.js";
 import { runMigrations } from "../src/db/migrations.js";
 import { hubUsers } from "../src/db/schema.js";
 import { createHub } from "../src/lifecycle/provisioning.js";
-import { getActiveHubUser } from "../src/seats/service.js";
+import { getActiveHubUser, getHubUserName } from "../src/seats/service.js";
 
 const A = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
 const B = "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH";
@@ -23,5 +23,11 @@ describe("getActiveHubUser", () => {
     expect(getActiveHubUser(db, h1, B)).toBeNull(); // deactivated
     expect(getActiveHubUser(db, h2, A)).toBeNull(); // another Hub's user
     expect(getActiveHubUser(db, h1, "did:key:z6MkNobody")).toBeNull();
+
+    // A name for an audit record: deactivated users too, but only this Hub's.
+    expect(getHubUserName(db, h1, A)).toBe("A");
+    expect(getHubUserName(db, h1, B)).toBe("B");
+    expect(getHubUserName(db, h2, A)).toBeNull();
+    expect(getHubUserName(db, h1, "did:key:z6MkNobody")).toBeNull();
   });
 });
