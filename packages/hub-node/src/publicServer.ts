@@ -15,10 +15,15 @@
  * Eatery); otherwise every route is 404 NOT_FOUND (a closed Hub looks like no Hub). It sends only the
  * public listing fields and the guest's own receipt. Limits: JSON only, 16 KiB body; per address 60
  * menu or catalogue reads a minute and 5 orders in 10 minutes; at most 60 orders a minute in all
- * (429 TOO_MANY_REQUESTS). It speaks plain HTTP: put it behind a TLS-terminating proxy before
- * exposing it to the internet.
+ * (429 TOO_MANY_REQUESTS).
+ *
+ * With `tls` (a certificate and its key, PEM) it speaks HTTPS only: TLS 1.2 or newer, and every
+ * answer carries Strict-Transport-Security so a browser keeps to HTTPS. Without `tls` it speaks plain
+ * HTTP, which is only fit for a LAN or behind a proxy that does TLS.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createServer as createTlsServer } from "node:https";
+import { createPrivateKey, X509Certificate } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -34,9 +39,45 @@ export type PublicServerOptions = {
   port: number;
   /** The UI build (packages/ui/build). Without it, only /public/v1/ is served. */
   staticDir?: string;
+  /** Serve HTTPS with this certificate (chain) and private key, both PEM. Without it: plain HTTP. */
+  tls?: { cert: string; key: string };
   limits?: Partial<typeof DEFAULT_LIMITS>;
   now?: () => number;
 };
+
+export class InvalidTlsConfig extends Error {
+  constructor(detail: string) {
+    super(`InvalidTlsConfig: ${detail}`);
+    this.name = "InvalidTlsConfig";
+  }
+}
+
+/** One year; no includeSubDomains, since the Hub cannot speak for other hosts on the domain. */
+const HSTS = "max-age=31536000";
+
+/**
+ * Check a certificate and key before listening, so a bad pair stops the start with a plain message
+ * instead of failing on the first guest. Returns the certificate's end of validity.
+ */
+export function checkTlsPair(tls: { cert: string; key: string }, now: Date = new Date()): { validTo: Date } {
+  let cert: X509Certificate;
+  try {
+    cert = new X509Certificate(tls.cert);
+  } catch {
+    throw new InvalidTlsConfig("the certificate is not a PEM certificate");
+  }
+  let key;
+  try {
+    key = createPrivateKey(tls.key);
+  } catch {
+    throw new InvalidTlsConfig("the key is not a PEM private key");
+  }
+  if (!cert.checkPrivateKey(key)) throw new InvalidTlsConfig("the key does not belong to the certificate");
+  const validTo = new Date(cert.validTo);
+  if (validTo.getTime() <= now.getTime()) throw new InvalidTlsConfig(`the certificate expired on ${validTo.toISOString()}`);
+  if (new Date(cert.validFrom).getTime() > now.getTime()) throw new InvalidTlsConfig("the certificate is not valid yet");
+  return { validTo };
+}
 
 export const DEFAULT_LIMITS = {
   menuPerMinute: 60,
@@ -46,7 +87,13 @@ export const DEFAULT_LIMITS = {
   trackedClients: 10_000,
 };
 
-export type PublicServer = { readonly url: string; readonly port: number; close(): Promise<void> };
+export type PublicServer = {
+  readonly url: string;
+  readonly port: number;
+  /** True when it speaks HTTPS. */
+  readonly secure: boolean;
+  close(): Promise<void>;
+};
 
 const MAX_BODY = 16 * 1024;
 const TYPES: Record<string, string> = {
@@ -55,7 +102,7 @@ const TYPES: Record<string, string> = {
   ".png": "image/png", ".ico": "image/x-icon",
 };
 const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
-const BASE_HEADERS = { "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY" };
+const PLAIN_HEADERS: Record<string, string> = { "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY" };
 
 class PublicError extends Error {
   constructor(readonly status: number, readonly code: string, readonly reason?: string) {
@@ -81,6 +128,9 @@ function windowCounter(limit: number, windowMs: number, maxKeys: number, now: ()
 }
 
 export async function startPublicServer(hub: Hub, options: PublicServerOptions): Promise<PublicServer> {
+  if (options.tls) checkTlsPair(options.tls);
+  const secure = Boolean(options.tls);
+  const BASE_HEADERS = secure ? { ...PLAIN_HEADERS, "strict-transport-security": HSTS } : PLAIN_HEADERS;
   const limits = { ...DEFAULT_LIMITS, ...options.limits };
   const now = options.now ?? Date.now;
   const root = options.staticDir ? resolve(options.staticDir) : null;
@@ -189,7 +239,7 @@ export async function startPublicServer(hub: Hub, options: PublicServerOptions):
     res.end(req.method === "HEAD" ? undefined : bytes);
   }
 
-  const server: Server = createServer((req, res) => {
+  const handler = (req: IncomingMessage, res: ServerResponse) => {
     void (async () => {
       try {
         const url = new URL(req.url ?? "/", "http://x");
@@ -204,7 +254,12 @@ export async function startPublicServer(hub: Hub, options: PublicServerOptions):
         send(res, 500, { code: "INTERNAL" });
       }
     })();
-  });
+  };
+  const server: Server = options.tls
+    ? createTlsServer({ cert: options.tls.cert, key: options.tls.key, minVersion: "TLSv1.2" }, handler)
+    : createServer(handler);
+  // A failed handshake (plain HTTP to the TLS port, an old client) is the client's problem, not the Hub's.
+  server.on("tlsClientError", (_error, socket) => socket.destroy());
   server.headersTimeout = 10_000;
   server.requestTimeout = 15_000;
   server.maxHeadersCount = 50;
@@ -216,7 +271,8 @@ export async function startPublicServer(hub: Hub, options: PublicServerOptions):
   const port = (server.address() as AddressInfo).port;
   const shown = options.host.includes(":") ? `[${options.host}]` : options.host;
   return {
-    url: `http://${shown}:${port}/eatout/${options.hubId}`,
+    url: `${secure ? "https" : "http"}://${shown}:${port}/eatout/${options.hubId}`,
+    secure,
     port,
     close: () => new Promise<void>((ok) => {
       server.closeAllConnections();

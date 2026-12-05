@@ -50,12 +50,15 @@ export const HubRunConfigSchema = z.strictObject({
   /** Announce the Hub on the DHT (needs `network`). */
   announce: z.boolean().default(false),
   /**
-   * The guest door (EatOut: public menu and guest orders). Off unless given. It is reachable by
-   * whoever can reach `host:port`, so put a TLS proxy in front before opening it to the internet.
+   * The guest door (EatOut, catalogue: public menu and guest orders). Off unless given. It is reachable by
+   * whoever can reach `host:port`. With `tls` it speaks HTTPS; without it, plain HTTP (a LAN, or
+   * behind a proxy that does TLS).
    */
   public: z.strictObject({
     host: z.string().min(1).max(253),
     port: z.number().int().min(1).max(65_535),
+    /** PEM files, relative to this config file. The key file should be readable by the Hub's user only. */
+    tls: z.strictObject({ certFile: z.string().min(1), keyFile: z.string().min(1) }).optional(),
   }).optional(),
   /** The Seednode that confirms seat purchases (needs `network`); printed by `pnpm -F @sapps/seednode start`. */
   seednode: z.strictObject({
@@ -93,6 +96,18 @@ export function parseArgs(argv: readonly string[]): { configPath: string } {
   return { configPath: path };
 }
 
+/** Read the PEM files named in `public.tls`. The key's text never goes into an error message. */
+function readTlsFiles(tls: { certFile: string; keyFile: string }): { cert: string; key: string } {
+  const read = (path: string, what: string) => {
+    try {
+      return readFileSync(path, "utf8");
+    } catch {
+      throw new InvalidRunConfig(`public.tls: cannot read the ${what} file ${path}`);
+    }
+  };
+  return { cert: read(tls.certFile, "certificate"), key: read(tls.keyFile, "key") };
+}
+
 const DEFAULT_UI_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../ui/build");
 
 /** Read and check a config file. Paths in it are taken relative to the file. */
@@ -113,7 +128,10 @@ export function loadRunConfig(configPath: string): HubRunConfig {
   const base = dirname(resolve(configPath));
   const at = (p: string) => (isAbsolute(p) ? p : resolve(base, p));
   const c = parsed.data;
-  return { ...c, dataDir: at(c.dataDir), keystoreDir: at(c.keystoreDir), ui: { ...c.ui, ...(c.ui.dir ? { dir: at(c.ui.dir) } : {}) } };
+  return {
+    ...c, dataDir: at(c.dataDir), keystoreDir: at(c.keystoreDir), ui: { ...c.ui, ...(c.ui.dir ? { dir: at(c.ui.dir) } : {}) },
+    ...(c.public ? { public: { ...c.public, ...(c.public.tls ? { tls: { certFile: at(c.public.tls.certFile), keyFile: at(c.public.tls.keyFile) } } : {}) } } : {}),
+  };
 }
 
 export async function runHub(config: HubRunConfig, env: { SAPPS_KS_PASS?: string | undefined }): Promise<RunningHub> {
@@ -162,7 +180,10 @@ export async function runHub(config: HubRunConfig, env: { SAPPS_KS_PASS?: string
     servers.push(ui);
     // The guest door (EatOut) only when the config asks for it.
     const publicServer = config.public
-      ? await startPublicServer(hub, { hubId: config.tenancyHubId, host: config.public.host, port: config.public.port, staticDir })
+      ? await startPublicServer(hub, {
+        hubId: config.tenancyHubId, host: config.public.host, port: config.public.port, staticDir,
+        ...(config.public.tls ? { tls: readTlsFiles(config.public.tls) } : {}),
+      })
       : null;
     if (publicServer) servers.push(publicServer);
     let stopped = false;

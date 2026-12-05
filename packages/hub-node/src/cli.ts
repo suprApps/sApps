@@ -10,7 +10,9 @@ async function main(): Promise<void> {
     `sApps Hub started: ${running.hub.did} (${mode})\n` +
       `Open the Hub in your browser:\n  ${running.ui.url}\n` +
       `Keep this link private: it lets anyone on this computer use the Hub as you.\n` +
-      (running.publicServer ? `Guests can order at (public, plain HTTP):\n  ${running.publicServer.url}\n` : "") +
+      (running.publicServer
+      ? `Guests can order at (public, ${running.publicServer.secure ? "HTTPS" : "plain HTTP: use a LAN or a TLS proxy"}):\n  ${running.publicServer.url}\n`
+      : "") +
       (running.ownerCreated ? `You are now this Hub's owner.\n` : "") +
       (running.userActive ? "" : `Note: your DID is not an active user of this Hub, so the agent chat will refuse.\n`) +
       `Press Ctrl+C to stop.\n`
