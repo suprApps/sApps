@@ -60,7 +60,7 @@ describe("o2cRoute: disputes from buyers", () => {
     const { inboundPurchaseOrders } = await import("@sapps/erp-domain/db");
     const { receiveInvoiceDispute } = await import("@sapps/erp-domain");
     const BUYER = "did:key:z6MkBuyerHub";
-    const ME = "did:key:z6MkSupplierHub";
+    const ME = "did:key:z6MkSeller";
     const poId = randomUUID();
     db.insert(inboundPurchaseOrders).values({ buyerDid: BUYER, poId, supplierDid: ME, currency: "ZAR", totalMinor: 100, issuedAt: "x", receivedAt: "x" }).run();
     const disputeId = randomUUID();
