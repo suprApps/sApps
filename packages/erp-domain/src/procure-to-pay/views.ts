@@ -19,7 +19,7 @@ import {
 import { MATCH_FIELDS, MATCH_STATUSES, PO_STATUSES } from "./schemas.js";
 
 export const PO_SYNC_STATES = ["synced", "pending", "conflict"] as const;
-export const LINE_MATCH_STATES = ["not-invoiced", "matched", "exception", "resolved"] as const;
+export const LINE_MATCH_STATES = ["not-invoiced", "matched", "exception", "disputed", "resolved"] as const;
 
 export const PoSummarySchema = z.strictObject({
   poId: z.uuid(),
@@ -31,6 +31,8 @@ export const PoSummarySchema = z.strictObject({
   totalMinor: z.number().int(),
   lineCount: z.number().int(),
   openExceptions: z.number().int(),
+  /** Exceptions where this Hub kept its own figures; the PO waits for a corrected invoice. */
+  disputedExceptions: z.number().int(),
   sync: z.enum(PO_SYNC_STATES).nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -88,17 +90,22 @@ export const PoListFilterSchema = z.strictObject({
 });
 export type PoListFilter = z.input<typeof PoListFilterSchema>;
 
-/** Pure: how a PO's sync state reads in the UI. */
-export function poSyncState(po: { status: string; openExceptions: number }): PoSummary["sync"] {
+/**
+ * Pure: how a PO's sync state reads in the UI. An open exception needs a person (conflict); a
+ * disputed one waits for the supplier's corrected invoice (pending).
+ */
+export function poSyncState(po: { status: string; openExceptions: number; disputedExceptions?: number }): PoSummary["sync"] {
   if (po.openExceptions > 0) return "conflict";
+  if ((po.disputedExceptions ?? 0) > 0) return "pending";
   if (po.status === "draft") return null;
   if (po.status === "pending") return "pending";
   return "synced";
 }
 
-/** Pure: the three-way-match state of one PO line. */
+/** Pure: the three-way-match state of one PO line. Open wins, then disputed, then resolved. */
 export function lineMatchState(invoiced: number | null, exceptions: readonly { status: string }[]): PoLineView["match"] {
   if (exceptions.some((e) => e.status === "open")) return "exception";
+  if (exceptions.some((e) => e.status === "disputed")) return "disputed";
   if (exceptions.length > 0) return "resolved";
   return invoiced === null ? "not-invoiced" : "matched";
 }
@@ -115,16 +122,20 @@ function summaries(db: ErpDb, rows: PoRow[], hubNameOf?: HubNameOf): PoSummary[]
     db.select({ poId: purchaseOrderLines.poId, n: count() }).from(purchaseOrderLines)
       .where(inArray(purchaseOrderLines.poId, ids)).groupBy(purchaseOrderLines.poId).all().map((r) => [r.poId, r.n]),
   );
-  const open = new Map(
+  const byStatus = (status: "open" | "disputed") => new Map(
     db.select({ poId: matchExceptions.poId, n: count() }).from(matchExceptions)
-      .where(and(inArray(matchExceptions.poId, ids), eq(matchExceptions.status, "open")))
+      .where(and(inArray(matchExceptions.poId, ids), eq(matchExceptions.status, status)))
       .groupBy(matchExceptions.poId).all().map((r) => [r.poId, r.n]),
   );
+  const open = byStatus("open");
+  const disputed = byStatus("disputed");
   return rows.map((r) => {
     const openExceptions = open.get(r.id) ?? 0;
+    const disputedExceptions = disputed.get(r.id) ?? 0;
     return PoSummarySchema.parse({
       poId: r.id, supplierDid: r.supplierDid, supplierName: hubNameOf?.(r.supplierDid) ?? null, status: r.status, currency: r.currency, totalMinor: r.totalMinor,
-      lineCount: lineCounts.get(r.id) ?? 0, openExceptions, sync: poSyncState({ status: r.status, openExceptions }),
+      lineCount: lineCounts.get(r.id) ?? 0, openExceptions, disputedExceptions,
+      sync: poSyncState({ status: r.status, openExceptions, disputedExceptions }),
       createdAt: r.createdAt, updatedAt: r.updatedAt,
     });
   });

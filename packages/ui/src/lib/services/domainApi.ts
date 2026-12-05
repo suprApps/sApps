@@ -189,6 +189,7 @@ export const PoSummarySchema = z.strictObject({
   totalMinor: z.number().int(),
   lineCount: z.number().int(),
   openExceptions: z.number().int().nonnegative(),
+  disputedExceptions: z.number().int().nonnegative(),
   sync: z.enum(["synced", "pending", "conflict"]).nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -204,7 +205,7 @@ export const PoLineSchema = z.strictObject({
   lineTotalMinor: z.number().int(),
   received: z.number(),
   invoiced: z.number().nullable(),
-  match: z.enum(["not-invoiced", "matched", "exception", "resolved"]),
+  match: z.enum(["not-invoiced", "matched", "exception", "disputed", "resolved"]),
 });
 export type PoLine = z.infer<typeof PoLineSchema>;
 
@@ -217,7 +218,7 @@ export const MatchExceptionViewSchema = z.strictObject({
   poValue: z.number(),
   grnValue: z.number(),
   invoiceValue: z.number(),
-  status: z.enum(["open", "resolved"]),
+  status: z.enum(["open", "resolved", "disputed"]),
   createdAt: z.string(),
   resolvedAt: z.string().nullable(),
 });
@@ -240,9 +241,13 @@ export const listPurchaseOrders = (status?: PoStatus) =>
   getChecked(`/api/p2p/orders${query({ status })}`, z.strictObject({ orders: z.array(PoSummarySchema) })).then(map((d) => d.orders));
 export const getPurchaseOrder = (poId: string) =>
   getChecked(`/api/p2p/orders/${seg(poId)}`, z.strictObject({ order: PoDetailSchema })).then(map((d) => d.order));
-/** Accept an invoice difference. `rejected`: the Hub is read-only, or it was already resolved. */
+const DecisionSchema = z.strictObject({ exceptionId: uuid, poId: uuid, poStatus: z.enum(PO_STATUSES) });
+/** Accept the supplier's invoice (accept remote). `rejected`: the Hub is read-only, or it was already decided. */
 export const resolveMatchException = (exceptionId: string) =>
-  postChecked(`/api/p2p/exceptions/${seg(exceptionId)}/resolve`, z.strictObject({ exceptionId: uuid, poId: uuid, poStatus: z.enum(PO_STATUSES) }));
+  postChecked(`/api/p2p/exceptions/${seg(exceptionId)}/resolve`, DecisionSchema);
+/** Keep this Hub's figures (accept local): the invoice is disputed and the PO stays unpaid. */
+export const disputeMatchException = (exceptionId: string) =>
+  postChecked(`/api/p2p/exceptions/${seg(exceptionId)}/dispute`, DecisionSchema);
 
 // ── Order-to-Cash ────────────────────────────────────────────────────────────
 

@@ -191,15 +191,15 @@ export const matchExceptions = sqliteTable("match_exceptions", {
   poValue:       real("po_value").notNull(),
   grnValue:      real("grn_value").notNull(),
   invoiceValue:  real("invoice_value").notNull(),
-  status:        text("status").notNull().default("open"), // open | resolved
+  status:        text("status").notNull().default("open"), // open | resolved (invoice accepted) | disputed (our figures kept)
   createdAt:     text("created_at").notNull(),
-  resolvedAt:    text("resolved_at"),
+  resolvedAt:    text("resolved_at"),                      // when a person decided (resolved or disputed)
 }, (t) => ({
   invoiceIdx:    index("match_exceptions_invoice_idx").on(t.invoiceId),
   statusIdx:     index("match_exceptions_status_idx").on(t.status),
   fieldValid:    check("match_exceptions_field_valid", sql`${t.field} in ('quantity','price')`),
-  statusValid:   check("match_exceptions_status_valid", sql`${t.status} in ('open','resolved')`),
-  resolvedValid: check("match_exceptions_resolved_at_valid", sql`(${t.status} = 'resolved') = (${t.resolvedAt} is not null)`),
+  statusValid:   check("match_exceptions_status_valid", sql`${t.status} in ('open','resolved','disputed')`),
+  resolvedValid: check("match_exceptions_resolved_at_valid", sql`(${t.status} = 'open') = (${t.resolvedAt} is null)`),
 }));
 // ── INBOUND PURCHASE ORDERS (supplier side) ──────────────────────────────────
 // A PO received from another Hub is a signed document, stored as received and

@@ -1,6 +1,7 @@
-// Procure-to-Pay view helpers (TASK-UI-022): sorting, labels, money and the plain-words exception diff.
-// Pure functions, unit-tested; the pages only render what these return.
+// Procure-to-Pay view helpers (TASK-UI-022, UI-012): sorting, labels, money, and a match exception as a
+// conflict record. Pure functions, unit-tested; the pages only render what these return.
 import { PO_STATUSES, type MatchExceptionView, type PoLine, type PoSummary } from "./services/domainApi.js";
+import type { AcceptResult, ConflictRecord } from "./stores/conflict.js";
 import { rand } from "./bomLabels.js";
 
 export const SORT_KEYS = ["age", "status", "supplier", "value"] as const;
@@ -66,28 +67,44 @@ export const MATCH_LABEL: Record<PoLine["match"], { icon: string; text: string }
   "not-invoiced": { icon: "–", text: "Not invoiced" },
   matched: { icon: "✓", text: "Matched" },
   exception: { icon: "!", text: "Mismatch" },
+  disputed: { icon: "≠", text: "Disputed" },
   resolved: { icon: "✓", text: "Accepted" },
 };
 
-export type DiffRow = { label: string; value: string; differs: boolean };
+export const EXCEPTION_LABEL: Record<MatchExceptionView["status"], string> = { open: "Needs a decision", resolved: "Invoice accepted", disputed: "Disputed: our figures kept" };
 
-/** A match exception as three rows a person can read, with the row that differs marked. */
-export function exceptionDiff(e: MatchExceptionView, currency: string): { title: string; rows: DiffRow[] } {
-  if (e.field === "price") {
-    return {
-      title: `Unit price differs on ${e.sku}`,
-      rows: [
-        { label: "Order price", value: money(e.poValue, currency), differs: false },
-        { label: `Invoice ${e.invoiceNumber} price`, value: money(e.invoiceValue, currency), differs: true },
-      ],
-    };
-  }
+/** How an exception's sync badge reads: open needs a person, disputed waits for the supplier. */
+export const exceptionSync = (e: MatchExceptionView): "conflict" | "pending" | "synced" =>
+  e.status === "open" ? "conflict" : e.status === "disputed" ? "pending" : "synced";
+
+export const exceptionTitle = (e: MatchExceptionView): string =>
+  `${e.field === "price" ? "Unit price" : "Quantity"} differs on ${e.sku}`;
+
+/**
+ * Pure: a match exception as a conflict record for the shared panel. Local = this Hub's figures (the
+ * PO and what was received); remote = the supplier's invoice. Accept local disputes the invoice,
+ * accept remote accepts it. The actions are passed in, so this stays free of I/O.
+ */
+export function exceptionConflict(
+  e: MatchExceptionView,
+  currency: string,
+  actions: { dispute: () => Promise<AcceptResult>; accept: () => Promise<AcceptResult> },
+): ConflictRecord {
+  const price = e.field === "price";
   return {
-    title: `Quantity differs on ${e.sku}`,
-    rows: [
-      { label: "Ordered", value: String(e.poValue), differs: false },
-      { label: "Received", value: String(e.grnValue), differs: e.grnValue !== e.invoiceValue },
-      { label: `Invoice ${e.invoiceNumber}`, value: String(e.invoiceValue), differs: true },
-    ],
+    id: e.exceptionId,
+    title: exceptionTitle(e),
+    localLabel: "Your order and receipt",
+    remoteLabel: `Supplier invoice ${e.invoiceNumber}`,
+    localVersion: price
+      ? { Item: e.sku, "Unit price": money(e.poValue, currency) }
+      : { Item: e.sku, Ordered: String(e.poValue), "Quantity (received / billed)": String(e.grnValue) },
+    remoteVersion: price
+      ? { Item: e.sku, "Unit price": money(e.invoiceValue, currency) }
+      : { Item: e.sku, Ordered: String(e.poValue), "Quantity (received / billed)": String(e.invoiceValue) },
+    localMeans: "Dispute the invoice. The order stays unpaid until the supplier corrects it.",
+    remoteMeans: "Accept the invoice as billed.",
+    onAcceptLocal: actions.dispute,
+    onAcceptRemote: actions.accept,
   };
 }
