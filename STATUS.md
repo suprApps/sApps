@@ -22,7 +22,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 6 | Public API, ERP scaffold, UI stores | 2 of 3 | UI-003 partial |
 | 7 | ERP schemas, BYO scaffold, VerticalGate | 7 of 8 | UI-010 partial |
 | 8 | ERP logic, BYO registry, UI shell | 11 of 11 | none |
-| 9 | ERP hardening, BYO dispatch, UI views | 3 of 12 | see table |
+| 9 | ERP hardening, BYO dispatch, UI views | 4 of 12 | see table |
 | 10 | Gateway, consumer UI, hardening | 5 of 7 | UI-031, UI-032 |
 | 11 | Activity log, UI hardening | 1 of 4 | UI-050, UI-051, UI-052 |
 | 12 | Final hardening | 2 of 2 | none |
@@ -84,7 +84,7 @@ Work so far has not followed wave order. ERP, tenancy and dispatch ran ahead of 
 | 9 | UI-012 sync badge + conflict | 🟡 | `SyncBadge.svelte` only; no conflict panel |
 | 9 | UI-013 onboarding wizard | ⬜ | |
 | 9 | UI-020 P2I views | 🟡 | Routes `(hub)/hub/p2i/plans`, `plans/[id]`, `inventory` (403 page for a vertical without P2I, plus `VerticalGate module="P2I"`): plan list with status chips, plan detail (BOM link), inventory log with SKU, lot, reason and date filters, lot column when any item tracks lots, lot drawer, page sync badge from pending inventory changes. Data: UI `lib/services/domainApi.ts` (strict schemas, injected port) -> Hub `GET /api/p2i/...` (`hub-node/src/uiP2iRoutes.ts`, server-side P2I gate, strict query) -> erp-domain `plan-to-inventory/views.ts` (no actor DIDs, no lot metadata, capped lists). Playwright `ui/e2e/p2i.spec.ts` (Reseller 403, Manufacturer views, Farm lot column and drawer) against a mocked API. Gaps: "Execute plan" is shown disabled (no plan-execution service yet); no per-row sync badge on plans (plans are not replicated) |
-| 9 | UI-021 BOM tree | ⬜ | |
+| 9 | UI-021 BOM tree | ✅ | Routes `(hub)/hub/bom` (list) and `bom/[id]` (tree), 403 page plus `VerticalGate module="BOM"` for a vertical without BOM. `BOMTree` + recursive `BOMNode` (`<details>`, keyboard open and close): variant label (Bill of Materials, Recipe, Job Card) and headline figure (total cost, portion cost, labour minutes); Recipe and Job Card hide the raw total cost. Data: UI `domainApi.ts` `listBoms`/`getBom` (strict schemas, tree depth capped at 10) -> Hub `GET /api/bom`, `/api/bom/<id>` (`hub-node/src/uiBomRoutes.ts`, server-side BOM gate; shared `uiRouteKit.ts`) -> erp-domain `bom/views.ts`. Rand formatted by hand (`lib/bomLabels.ts`), same in every engine. Tests: `bomViews.test.ts`, `uiBomRoutes.test.ts`, `bomTree.test.ts`, Playwright `ui/e2e/bom.spec.ts` (Eatery Recipe, Workshop Job Card, Reseller 403, Manufacturer keyboard) |
 | 9 | UI-022 P2P views | ⬜ | |
 | 9 | UI-023 O2C views | ⬜ | |
 | 9 | UI-024 supply chain timeline | ⬜ | |

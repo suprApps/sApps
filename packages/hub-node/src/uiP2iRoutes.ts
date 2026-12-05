@@ -16,26 +16,9 @@ import {
   pendingChangeCount, InventoryFilterSchema, PlanFilterSchema,
 } from "@sapps/erp-domain";
 
-export class RouteError extends Error {
-  constructor(readonly status: number, readonly code: string) {
-    super(code);
-  }
-}
+import { RouteError, queryOf } from "./uiRouteKit.js";
 
-const NUMERIC = new Set(["limit"]);
-
-/** Query string to a plain object; `limit` as a number. Repeated keys are refused. */
-function queryOf(url: URL): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of url.searchParams) {
-    if (key in out) throw new RouteError(400, "BAD_QUERY");
-    if (NUMERIC.has(key)) {
-      if (!/^\d{1,4}$/.test(value)) throw new RouteError(400, "BAD_QUERY");
-      out[key] = Number(value);
-    } else out[key] = value;
-  }
-  return out;
-}
+export { RouteError };
 
 /** Answer a /api/p2i/ request, or return null when the path is not one of these routes. */
 export function p2iRoute(deps: { erpDb: ErpDb; vertical: Vertical }, method: string, url: URL): unknown | null {
