@@ -104,7 +104,7 @@ describe("public server: guest orders", () => {
     expect(r.body).not.toContain("082 555 0101"); // the receipt does not echo the phone number
     const [so] = listSalesOrders(hub.erpDb);
     expect(so).toMatchObject({ customerRef: receipt.reference, status: "draft" });
-    expect(getSalesOrderView(hub.erpDb, so!.orderId)!.guest).toEqual({ reference: receipt.reference, guestName: "Ayanda", guestPhone: "082 555 0101", note: "Table 4" });
+    expect(getSalesOrderView(hub.erpDb, so!.orderId)!.guest).toEqual({ reference: receipt.reference, guestName: "Ayanda", guestPhone: "082 555 0101", note: "Table 4", decision: "waiting", declineReason: null });
   });
 
   it("refusals say why in words a guest can read; nothing is stored", async () => {
@@ -208,5 +208,50 @@ describe("public server: catalogue", () => {
     expect((await call(pub.port, `/public/v1/hubs/${TENANCY_ID}/menu?x=1`)).status).toBe(400);
     const draft = await eatery({ active: false });
     expect((await catalogue(draft.pub.port)).status).toBe(404);
+  });
+});
+
+describe("guest order status", () => {
+  async function ordered() {
+    const s = await eatery();
+    const ui = await startUiServer(s.hub, { hubId: TENANCY_ID, userDid: USER, token: TOKEN });
+    servers.push(ui);
+    const receipt = json(await order(s.pub.port, { guestName: "Ayanda", guestPhone: "0825550101", lines: [{ itemId: s.soup.itemId, quantity: 1 }] })).order;
+    const orderId = listSalesOrders(s.hub.erpDb)[0]!.orderId;
+    const owner = (path: string, body?: unknown) =>
+      call(ui.port, path, { method: "POST", headers: { authorization: `Bearer ${TOKEN}`, ...(body !== undefined ? { "content-type": "application/json" } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+    const status = (token: string) => call(s.pub.port, `/public/v1/hubs/${TENANCY_ID}/orders/status/${token}`);
+    return { ...s, receipt, orderId, owner, status };
+  }
+
+  it("waiting, then accepted by the owner; the guest sees only the reference and the state", async () => {
+    const { receipt, orderId, owner, status } = await ordered();
+    expect(receipt.statusToken).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect(json(await status(receipt.statusToken))).toEqual({ status: { reference: receipt.reference, state: "waiting", reason: null, decidedAt: null } });
+    const accepted = await owner(`/api/guest-orders/${orderId}/accept`);
+    expect(json(accepted).guest).toMatchObject({ decision: "accepted", guestName: "Ayanda" });
+    const r = await status(receipt.statusToken);
+    expect(json(r).status).toMatchObject({ state: "accepted", reason: null, decidedAt: expect.any(String) });
+    expect(r.body).not.toMatch(/Ayanda|0825550101|orderId|totalMinor/);
+    expect(json(await owner(`/api/guest-orders/${orderId}/decline`, {}))).toEqual({ code: "ALREADY_DECIDED" });
+  });
+
+  it("declined with a reason; unknown tokens and wrong methods get nothing", async () => {
+    const { receipt, orderId, owner, status, pub } = await ordered();
+    expect((await owner(`/api/guest-orders/${orderId}/decline`, { reason: "x".repeat(201) })).status).toBe(400);
+    expect(json(await owner(`/api/guest-orders/${orderId}/decline`, { reason: "Kitchen closed early" })).guest).toMatchObject({ decision: "declined" });
+    expect(json(await status(receipt.statusToken)).status).toMatchObject({ state: "declined", reason: "Kitchen closed early" });
+    expect((await status("another-token-of-good-length")).status).toBe(404);
+    expect((await status("%27%20OR%201%3D1")).status).toBe(404);
+    expect((await call(pub.port, `/public/v1/hubs/${TENANCY_ID}/orders/status/${receipt.statusToken}`, { method: "POST" })).status).toBe(405);
+    expect((await owner("/api/guest-orders/11111111-2222-4333-8444-555555555555/accept")).status).toBe(404);
+    expect((await owner(`/api/guest-orders/${orderId}/ship`)).status).toBe(404);
+  });
+
+  it("a suspended Hub cannot decide; the status page is closed with it", async () => {
+    const { hub, receipt, orderId, owner, status } = await ordered();
+    transitionHubStatus(hub.tenancyDb, TENANCY_ID, "suspended");
+    expect(json(await owner(`/api/guest-orders/${orderId}/accept`))).toEqual({ code: "HUB_READ_ONLY" });
+    expect((await status(receipt.statusToken)).status).toBe(404);
   });
 });

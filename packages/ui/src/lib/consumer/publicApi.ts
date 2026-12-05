@@ -22,6 +22,8 @@ export type PublicMenu = z.infer<typeof PublicMenuSchema>;
 
 export const GuestReceiptSchema = z.strictObject({
   reference: z.string().regex(/^EO-[2-9A-Z]{6}$/),
+  /** Secret: the guest's only way to see whether the restaurant accepted. Kept in the page and the link. */
+  statusToken: z.string().regex(/^[A-Za-z0-9_-]{20,64}$/),
   currency: z.string().regex(/^[A-Z]{3}$/),
   totalMinor: z.number().int().nonnegative(),
   lines: z.array(z.strictObject({ name: z.string().max(100), quantity: z.number().int().positive(), unitPriceMinor: z.number().int(), lineTotalMinor: z.number().int() })).max(30),
@@ -104,3 +106,29 @@ export async function getPublicCatalogue(hubId: string, search: CatalogueSearch 
     return { ok: false, why: "failed" };
   }
 }
+
+// ── Guest order status ───────────────────────────────────────────────────────
+
+export const GuestOrderStatusSchema = z.strictObject({
+  reference: z.string().regex(/^EO-[2-9A-Z]{6}$/),
+  state: z.enum(["waiting", "accepted", "declined"]),
+  reason: z.string().max(200).nullable(),
+  decidedAt: z.string().nullable(),
+});
+export type GuestOrderStatus = z.infer<typeof GuestOrderStatusSchema>;
+
+const TOKEN = /^[A-Za-z0-9_-]{20,64}$/;
+
+/** Whether the restaurant accepted the order. `closed`: unknown token, or the restaurant is not open online. */
+export async function getGuestOrderStatus(hubId: string, token: string, doFetch: typeof fetch = fetch): Promise<PublicResult<GuestOrderStatus>> {
+  if (!HUB_ID.test(hubId) || !TOKEN.test(token)) return { ok: false, why: "closed" };
+  try {
+    const res = await doFetch(`/public/v1/hubs/${hubId}/orders/status/${token}`, { credentials: "omit", cache: "no-store" });
+    return await readChecked(res, GuestOrderStatusSchema, (b) => (b as { status?: unknown } | null)?.status);
+  } catch {
+    return { ok: false, why: "failed" };
+  }
+}
+
+/** The link a guest can keep: the token goes after #, so it is never sent to a server or a log. */
+export const statusLink = (hubId: string, token: string): string => `/eatout/${hubId}/status#${token}`;

@@ -563,7 +563,13 @@ export const guestOrders = sqliteTable("guest_orders", {
   guestPhone:  text("guest_phone").notNull(),
   note:        text("note"),
   createdAt:   text("created_at").notNull(),
+  /** SHA-256 (hex) of the guest's status token; the token itself is only in the guest's link. */
+  statusTokenHash: text("status_token_hash").unique(),
+  /** When the restaurant accepted or declined, and why it declined (shown to the guest). */
+  decidedAt:     text("decided_at"),
+  declineReason: text("decline_reason"),
 }, (t) => ({
   nameValid:  check("guest_orders_name_valid", sql`length(trim(${t.guestName})) between 1 and 80`),
   phoneValid: check("guest_orders_phone_valid", sql`length(${t.guestPhone}) between 6 and 20`),
+  reasonValid: check("guest_orders_reason_valid", sql`${t.declineReason} is null or length(${t.declineReason}) <= 200`),
 }));

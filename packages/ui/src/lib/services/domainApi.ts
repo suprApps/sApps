@@ -299,6 +299,7 @@ export const SalesOrderDetailSchema = SalesOrderSummarySchema.extend({
   /** The guest behind an EatOut order; this Hub's own users only. */
   guest: z.strictObject({
     reference: z.string().max(20), guestName: z.string().max(80), guestPhone: z.string().max(20), note: z.string().max(200).nullable(),
+    decision: z.enum(["waiting", "accepted", "declined"]), declineReason: z.string().max(200).nullable(),
   }).nullable().optional(),
 });
 export type SalesOrderDetail = z.infer<typeof SalesOrderDetailSchema>;
@@ -404,3 +405,17 @@ export const addMenuItem = (draft: MenuItemDraft) =>
   sendChecked("POST", "/api/menu", draft, z.strictObject({ item: MenuItemSchema })).then(map((d) => d.item));
 export const updateMenuItem = (itemId: string, patch: Partial<MenuItemDraft>) =>
   sendChecked("PATCH", `/api/menu/${seg(itemId)}`, patch, z.strictObject({ item: MenuItemSchema })).then(map((d) => d.item));
+
+// ── Guest order decisions (EatOut, owner side) ───────────────────────────────
+
+const GuestDecisionSchema = z.strictObject({
+  guest: z.strictObject({
+    reference: z.string().max(20), guestName: z.string().max(80), guestPhone: z.string().max(20), note: z.string().max(200).nullable(),
+    decision: z.enum(["waiting", "accepted", "declined"]), declineReason: z.string().max(200).nullable(),
+  }),
+});
+/** Accept a guest order: the sales order is confirmed. `rejected`: already decided, or the Hub is read-only. */
+export const acceptGuestOrder = (orderId: string) => postChecked(`/api/guest-orders/${seg(orderId)}/accept`, GuestDecisionSchema);
+/** Decline a guest order; the reason (optional, max 200) is shown to the guest. */
+export const declineGuestOrder = (orderId: string, reason: string) =>
+  sendChecked("POST", `/api/guest-orders/${seg(orderId)}/decline`, reason ? { reason } : {}, GuestDecisionSchema);

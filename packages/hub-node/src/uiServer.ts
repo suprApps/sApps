@@ -16,6 +16,7 @@
  *   GET  /api/supply-chain/shipments[/<id>] → shipments, custody timeline (uiSupplyChainRoutes.ts)
  *   GET  /api/onboarding, POST /api/onboarding/seat-block | activate → draft Hub setup (uiOnboardingRoutes.ts)
  *   GET|POST /api/menu, PATCH /api/menu/<id> → the Eatery's menu, owner side (uiMenuRoutes.ts)
+ *   POST /api/guest-orders/<id>/accept | decline → the owner decides on a guest order (uiGuestOrderRoutes.ts)
  *   anything else         → a file from `staticDir`, or the SPA shell (index.html)
  *
  * Who may call it:
@@ -46,6 +47,7 @@ import { supplyChainRoute } from "./uiSupplyChainRoutes.js";
 import { onboardingRoute } from "./uiOnboardingRoutes.js";
 import { createUiEventStreams } from "./uiEvents.js";
 import { isMenuPath, menuRoute } from "./uiMenuRoutes.js";
+import { guestOrderNeedsBody, guestOrderRoute, isGuestOrderPath } from "./uiGuestOrderRoutes.js";
 import { RouteError } from "./uiRouteKit.js";
 
 export type UiServerOptions = {
@@ -196,6 +198,10 @@ export async function startUiServer(hub: Hub, options: UiServerOptions): Promise
       if (isMenuPath(url.pathname)) {
         const input = method === "POST" || method === "PATCH" ? await readJson(req) : undefined;
         return send(res, 200, menuRoute({ ...deps, menuHubId: options.hubId }, method, url, input));
+      }
+      if (isGuestOrderPath(url.pathname)) {
+        const input = guestOrderNeedsBody(url.pathname, method) ? await readJson(req) : undefined;
+        return send(res, 200, guestOrderRoute(deps, method, url, input));
       }
       const body = p2iRoute(deps, method, url) ?? bomRoute(deps, method, url) ?? p2pRoute(deps, method, url)
         ?? o2cRoute(deps, method, url) ?? supplyChainRoute(deps, method, url);

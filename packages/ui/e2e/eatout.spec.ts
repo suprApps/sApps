@@ -29,7 +29,7 @@ async function guestSide(page: Page, opts: { menuStatus?: number; orderStatus?: 
     if (route.request().headers()["cookie"] || route.request().headers()["authorization"]) return route.fulfill({ status: 400, json: { code: "CREDENTIALS_SENT" } });
     if (opts.orderStatus) return route.fulfill({ status: opts.orderStatus, json: opts.orderBody ?? {} });
     return route.fulfill({ status: 201, json: { order: {
-      reference: "EO-7K2Q9M", currency: "ZAR", totalMinor: 22_000, createdAt: "2026-12-05T12:00:00.000Z",
+      reference: "EO-7K2Q9M", statusToken: "fake-status-token-for-tests", currency: "ZAR", totalMinor: 22_000, createdAt: "2026-12-05T12:00:00.000Z",
       lines: [{ name: "Tomato soup", quantity: 2, unitPriceMinor: 6_500, lineTotalMinor: 13_000 }, { name: "Chicken pie", quantity: 1, unitPriceMinor: 9_000, lineTotalMinor: 9_000 }],
     } } });
   });
@@ -143,4 +143,72 @@ test("owner: the guest menu page adds an item and takes one off the menu", async
     { method: "POST", path: "/api/menu", body: { name: "Malva pudding", priceMinor: 4_550, description: "", category: null } },
     { method: "PATCH", path: `/api/menu/${SOUP}`, body: { available: false } },
   ]);
+});
+
+test("after ordering, the guest sees 'waiting', then 'accepted' without reloading; the saved link works", async ({ page }) => {
+  await guestSide(page);
+  let state = "waiting";
+  const tokens: string[] = [];
+  await page.route(`**/public/v1/hubs/${HUB}/orders/status/**`, (route) => {
+    tokens.push(new URL(route.request().url()).pathname.split("/").pop()!);
+    return route.fulfill({ status: 200, json: { status: { reference: "EO-7K2Q9M", state, reason: null, decidedAt: state === "waiting" ? null : "2026-12-05T12:05:00.000Z" } } });
+  });
+  await page.clock.install();
+  await page.goto(`/eatout/${HUB}`);
+  await page.getByRole("button", { name: "One more Chicken pie" }).click();
+  await page.getByLabel("Your name").fill("Ayanda");
+  await page.getByLabel("Phone number").fill("0825550101");
+  await page.getByRole("button", { name: "Place order" }).click();
+
+  const status = page.getByTestId("order-status");
+  await expect(status).toHaveAttribute("data-state", "waiting");
+  await expect(status).toContainText("Waiting for the restaurant");
+  state = "accepted";
+  await page.clock.runFor(16_000);
+  await expect(status).toHaveAttribute("data-state", "accepted");
+  await expect(status).toContainText("Accepted.");
+  expect(new Set(tokens)).toEqual(new Set(["fake-status-token-for-tests"]));
+
+  const link = await page.getByTestId("status-link").getAttribute("href");
+  expect(link).toBe(`/eatout/${HUB}/status#fake-status-token-for-tests`);
+  state = "declined";
+  await page.unroute(`**/public/v1/hubs/${HUB}/orders/status/**`);
+  await page.route(`**/public/v1/hubs/${HUB}/orders/status/**`, (route) =>
+    route.fulfill({ status: 200, json: { status: { reference: "EO-7K2Q9M", state: "declined", reason: "Kitchen closed early", decidedAt: "x" } } }));
+  await page.goto(link!);
+  await expect(page.getByTestId("order-status")).toContainText("Declined. The restaurant said: Kitchen closed early");
+});
+
+test("owner: a waiting guest order can be accepted from the sales order page", async ({ page }) => {
+  const ORDER = "dddddddd-4444-4444-8444-444444444444";
+  let decision = "waiting";
+  const posts: string[] = [];
+  await page.route("**/api/**", async (route) => {
+    const url = new URL(route.request().url());
+    const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
+    if (route.request().headers()["authorization"] !== `Bearer ${TOKEN}`) return json({ code: "UNAUTHORIZED" }, 401);
+    const guest = () => ({ reference: "EO-7K2Q9M", guestName: "Ayanda", guestPhone: "0825550101", note: null, decision, declineReason: null });
+    if (url.pathname === "/api/hub") return json({ name: "Cafe Rosa", vertical: "Eatery", status: "active", networkMode: "online" });
+    if (url.pathname === `/api/o2c/orders/${ORDER}`) {
+      return json({ order: {
+        orderId: ORDER, customerRef: "EO-7K2Q9M", customerDid: null, variant: "Standard", status: decision === "accepted" ? "confirmed" : "draft", currency: "ZAR", totalMinor: 9_000, lineCount: 1,
+        lease: null, createdAt: "2026-12-05T12:00:00.000Z", updatedAt: "2026-12-05T12:00:00.000Z",
+        lines: [{ lineId: SOUP, sku: `menu:${PIE}`, description: "Chicken pie", quantity: 1, unitPriceMinor: 9_000, lineTotalMinor: 9_000, dispatched: 0 }],
+        dispatches: [], invoices: [], guest: guest(),
+      } });
+    }
+    if (url.pathname === `/api/guest-orders/${ORDER}/accept` && route.request().method() === "POST") {
+      posts.push("accept");
+      decision = "accepted";
+      return json({ guest: guest() });
+    }
+    return json({ code: "NOT_FOUND" }, 404);
+  });
+  await page.goto(`/hub/o2c/${ORDER}#token=${TOKEN}`);
+  await expect(page.getByTestId("guest-decision")).toHaveAttribute("data-decision", "waiting");
+  await page.getByRole("button", { name: "Accept order" }).click();
+  await expect(page.getByTestId("decision-message")).toContainText("Accepted.");
+  await expect(page.getByTestId("guest-decision")).toHaveAttribute("data-decision", "accepted");
+  await expect(page.getByTestId("guest-decide")).toHaveCount(0);
+  expect(posts).toEqual(["accept"]);
 });

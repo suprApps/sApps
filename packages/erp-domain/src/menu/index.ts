@@ -7,13 +7,14 @@
  * menu (never from the request), stores it as a draft sales order whose customer_ref is the order's
  * reference, and keeps the guest's name and phone in guest_orders for the Hub's own users only.
  */
-import { randomInt, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
+import type { Vertical } from "@sapps/shared-schemas";
 import type { ErpDb } from "../db/client.js";
-import { guestOrders, menuItems } from "../db/schema.js";
+import { guestOrders, menuItems, salesOrders } from "../db/schema.js";
 import { createSalesOrder } from "../order-to-cash/rules.js";
-import { saveSalesOrder } from "../order-to-cash/service.js";
+import { confirmOrder, saveSalesOrder } from "../order-to-cash/service.js";
 import { lineTotalMinor } from "../procure-to-pay/schemas.js";
 
 
@@ -76,6 +77,8 @@ export type GuestOrderRequest = z.input<typeof GuestOrderRequestSchema>;
 
 export type GuestOrderReceipt = {
   reference: string;
+  /** Secret: lets the guest (and only the guest) check whether the order was accepted. Not stored. */
+  statusToken: string;
   currency: string;
   totalMinor: number;
   lines: { name: string; quantity: number; unitPriceMinor: number; lineTotalMinor: number }[];
@@ -168,7 +171,7 @@ export function placeGuestOrder(
   db: ErpDb,
   hubId: string,
   input: unknown,
-  deps: { newId?: () => string; now?: Date; nextIndex?: (max: number) => number } = {},
+  deps: { newId?: () => string; now?: Date; nextIndex?: (max: number) => number; newToken?: () => string } = {},
 ): GuestOrderReceipt {
   const parsed = GuestOrderRequestSchema.safeParse(input);
   if (!parsed.success) throw new GuestOrderRefused(parsed.error.issues[0]?.message ?? "the order is not valid");
@@ -189,20 +192,96 @@ export function placeGuestOrder(
       lines: lines.map((l) => ({ id: newId(), sku: `menu:${l.itemId}`, description: l.name, quantity: l.quantity, unitPriceMinor: l.unitPriceMinor })),
     });
     saveSalesOrder(db, order);
+    const statusToken = (deps.newToken ?? (() => randomBytes(24).toString("base64url")))();
     db.insert(guestOrders).values({
       reference, orderId: order.id, guestName: req.guestName, guestPhone: req.guestPhone, note: req.note ?? null, createdAt: now.toISOString(),
+      statusTokenHash: hashToken(statusToken),
     }).run();
     return {
-      reference, currency: order.currency, totalMinor: order.totalMinor, createdAt: now.toISOString(),
+      reference, statusToken, currency: order.currency, totalMinor: order.totalMinor, createdAt: now.toISOString(),
       lines: lines.map(({ name, quantity, unitPriceMinor, lineTotalMinor: t }) => ({ name, quantity, unitPriceMinor, lineTotalMinor: t })),
     };
   });
 }
 
 /** The guest behind a sales order (for the Hub's own users), or null when it is not a guest order. */
-export function guestContactFor(db: ErpDb, orderId: string): { reference: string; guestName: string; guestPhone: string; note: string | null } | null {
+export function guestContactFor(db: ErpDb, orderId: string): GuestContact | null {
   const g = db.select().from(guestOrders).where(eq(guestOrders.orderId, orderId)).get();
-  return g ? { reference: g.reference, guestName: g.guestName, guestPhone: g.guestPhone, note: g.note } : null;
+  if (!g) return null;
+  const status = db.select({ s: salesOrders.status }).from(salesOrders).where(eq(salesOrders.id, orderId)).get()?.s ?? "draft";
+  return { reference: g.reference, guestName: g.guestName, guestPhone: g.guestPhone, note: g.note, decision: guestDecision(status), declineReason: g.declineReason };
+}
+
+// ── Accept, decline, and the guest's status ──────────────────────────────────
+// The restaurant decides once: accept confirms the draft sales order (menu lines are service
+// lines for an Eatery), decline cancels it with an optional reason the guest can read. The guest
+// learns the outcome only through the secret status token from the receipt; the Hub keeps its hash.
+
+export type GuestDecision = "waiting" | "accepted" | "declined";
+export type GuestContact = { reference: string; guestName: string; guestPhone: string; note: string | null; decision: GuestDecision; declineReason: string | null };
+export type GuestOrderStatus = { reference: string; state: GuestDecision; reason: string | null; decidedAt: string | null };
+
+/** Pure: how a sales order's status reads to its guest. */
+export const guestDecision = (salesStatus: string): GuestDecision =>
+  salesStatus === "draft" ? "waiting" : salesStatus === "cancelled" ? "declined" : "accepted";
+
+export const hashToken = (token: string): string => createHash("sha256").update(token, "utf8").digest("hex");
+
+export const DeclineSchema = z.strictObject({ reason: z.string().trim().max(200).optional() });
+
+export class GuestOrderNotFound extends Error {
+  constructor(public readonly orderId: string) {
+    super(`GuestOrderNotFound: ${orderId}`);
+    this.name = "GuestOrderNotFound";
+  }
+}
+
+export class GuestOrderAlreadyDecided extends Error {
+  constructor(public readonly orderId: string, public readonly decision: GuestDecision) {
+    super(`GuestOrderAlreadyDecided: ${orderId} is ${decision}`);
+    this.name = "GuestOrderAlreadyDecided";
+  }
+}
+
+function openGuestOrder(db: ErpDb, orderId: string): typeof guestOrders.$inferSelect {
+  const g = z.uuid().safeParse(orderId).success ? db.select().from(guestOrders).where(eq(guestOrders.orderId, orderId)).get() : undefined;
+  if (!g) throw new GuestOrderNotFound(orderId);
+  const status = db.select({ s: salesOrders.status }).from(salesOrders).where(eq(salesOrders.id, orderId)).get()!.s;
+  if (status !== "draft") throw new GuestOrderAlreadyDecided(orderId, guestDecision(status));
+  return g;
+}
+
+/** Accept a waiting guest order: the draft sales order is confirmed. */
+export function acceptGuestOrder(db: ErpDb, orderId: string, deps: { vertical: Vertical; now?: Date }): GuestContact {
+  const now = deps.now ?? new Date();
+  openGuestOrder(db, orderId);
+  confirmOrder(db, orderId, { vertical: deps.vertical, now });
+  db.update(guestOrders).set({ decidedAt: now.toISOString() }).where(eq(guestOrders.orderId, orderId)).run();
+  return guestContactFor(db, orderId)!;
+}
+
+/** Decline a waiting guest order, with an optional reason the guest will see. */
+export function declineGuestOrder(db: ErpDb, orderId: string, input: unknown, deps: { now?: Date } = {}): GuestContact {
+  const { reason } = DeclineSchema.parse(input ?? {});
+  const at = (deps.now ?? new Date()).toISOString();
+  db.transaction((tx) => {
+    openGuestOrder(db, orderId);
+    const changed = tx.update(salesOrders).set({ status: "cancelled", updatedAt: at })
+      .where(and(eq(salesOrders.id, orderId), eq(salesOrders.status, "draft"))).run().changes;
+    if (changed !== 1) throw new GuestOrderAlreadyDecided(orderId, "accepted");
+    tx.update(guestOrders).set({ decidedAt: at, declineReason: reason || null }).where(eq(guestOrders.orderId, orderId)).run();
+  });
+  return guestContactFor(db, orderId)!;
+}
+
+/** What a guest may know about their order, from the token in their link; null for any other token. */
+export function guestOrderStatus(db: ErpDb, token: string): GuestOrderStatus | null {
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
+  const g = db.select().from(guestOrders).where(eq(guestOrders.statusTokenHash, hashToken(token))).get();
+  if (!g) return null;
+  const status = db.select({ s: salesOrders.status }).from(salesOrders).where(eq(salesOrders.id, g.orderId)).get()!.s;
+  const state = guestDecision(status);
+  return { reference: g.reference, state, reason: state === "declined" ? g.declineReason : null, decidedAt: state === "waiting" ? null : g.decidedAt };
 }
 
 // ── Public catalogue (TASK-UI-032) ───────────────────────────────────────────
