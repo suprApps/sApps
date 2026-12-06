@@ -54,7 +54,7 @@
   <OrderConfirmation {receipt} hubName={data.menu.data.hub.name} hubId={data.hubId} />
 {:else}
   <h1 class="text-xl font-semibold">{data.menu.data.hub.name}</h1>
-  <p class="mt-1 text-sm">Choose what you would like, then send your order.</p>
+  <p class="mt-1 text-sm">Choose what you would like, then send your order. Or <a class="underline" href={`/eatout/${data.hubId}/book`} data-testid="book-link">book a table</a>.</p>
 
   {#if items.length === 0}
     <p class="mt-4 text-sm">The menu is empty right now.</p>

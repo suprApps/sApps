@@ -63,6 +63,14 @@ async function publicHub(page: Page, mode: Mode, state = { status: "waiting", re
       const order = mode === "leaky" ? { ...leak(placed), lines: placed.lines.map(leak) } : placed;
       return route.fulfill({ status: 201, json: shape({ order }) });
     }
+    if (path === `/public/v1/hubs/${HUB}/reservations/status/${STATUS_TOKEN}`) {
+      const body = { status: { reference: "RS-7K2Q9M", state: "waiting", reason: null, decidedAt: null, date: "2026-12-12", time: "19:00", partySize: 4 } };
+      return route.fulfill({ json: mode === "leaky" ? leak({ status: leak(body.status) }) : body });
+    }
+    if (path === `/public/v1/hubs/${HUB}/reservations/availability`) {
+      const body = { availability: { date: "2026-12-12", open: true, partySize: 2, maxParty: 6, slots: [{ time: "19:00", seatsLeft: 4, fits: true }] } };
+      return route.fulfill({ json: mode === "leaky" ? leak({ availability: leak(body.availability) }) : body });
+    }
     if (path === `/public/v1/hubs/${HUB}/orders/status/${STATUS_TOKEN}`) {
       const body = status(state.status, state.reason);
       return route.fulfill({ json: mode === "leaky" ? leak({ status: leak(body.status) }) : body });
@@ -102,6 +110,16 @@ const VISITS: Visit[] = [
   { name: "status-accepted", route: "eatout/[hubId]/status", url: `/eatout/${HUB}/status#${STATUS_TOKEN}`, state: { status: "accepted", reason: null }, honest: async (p) => { await expect(p.getByTestId("order-status")).toHaveAttribute("data-state", "accepted"); } },
   { name: "status-declined", route: "eatout/[hubId]/status", url: `/eatout/${HUB}/status#${STATUS_TOKEN}`, state: { status: "declined", reason: "Kitchen closed early" }, honest: async (p) => { await expect(p.getByTestId("order-status")).toContainText("Kitchen closed early"); } },
   { name: "catalogue", route: "catalogue/[hubId]", url: `/catalogue/${HUB}`, honest: async (p) => { await expect(p.getByTestId("result-count")).toHaveText("3 items"); } },
+  {
+    name: "book-times", route: "eatout/[hubId]/book", url: `/eatout/${HUB}/book`,
+    honest: async (p) => { await expect(p.getByTestId("slots")).toContainText("19:00"); },
+    act: async (p) => {
+      await expect(p.getByRole("heading", { name: "Book a table at Cafe Rosa" })).toBeVisible();
+      await p.getByLabel("Day").fill("2026-12-12");
+      await p.getByRole("button", { name: "Find times" }).click();
+    },
+  },
+  { name: "reservation-waiting", route: "eatout/[hubId]/reservation", url: `/eatout/${HUB}/reservation#${STATUS_TOKEN}`, honest: async (p) => { await expect(p.getByTestId("reservation-status")).toHaveAttribute("data-state", "waiting"); } },
 ];
 
 /** The consumer shell as stable text: no comment anchors, one space between tags. */
@@ -152,7 +170,7 @@ for (const visit of VISITS) {
     await expect(page.getByTestId("consumer-shell")).toBeVisible();
     if (visit.act) {
       // The planted menu is refused, so there is nothing to order: the page says the menu is closed.
-      await expect(page.getByTestId("menu-unavailable")).toBeVisible();
+      await expect(page.locator('[data-testid="menu-unavailable"], [data-testid="booking-unavailable"]')).toBeVisible();
     }
     await page.waitForLoadState("networkidle");
     expect(await leaks(page)).toEqual([]);

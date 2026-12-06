@@ -9,7 +9,7 @@ import { z } from "zod";
 export type DomainPort = {
   get(path: string): Promise<unknown>;
   post?(path: string): Promise<unknown>;
-  send?(method: "POST" | "PATCH", path: string, body: unknown): Promise<unknown>;
+  send?(method: "POST" | "PATCH" | "PUT", path: string, body: unknown): Promise<unknown>;
 };
 
 let port: DomainPort | null = null;
@@ -42,7 +42,7 @@ async function checked<T>(call: (p: DomainPort) => Promise<unknown> | null, sche
   }
 }
 const getChecked = <T>(path: string, schema: z.ZodType<T>) => checked((p) => p.get(path), schema);
-const sendChecked = <T>(method: "POST" | "PATCH", path: string, body: unknown, schema: z.ZodType<T>) =>
+const sendChecked = <T>(method: "POST" | "PATCH" | "PUT", path: string, body: unknown, schema: z.ZodType<T>) =>
   checked((p) => p.send?.(method, path, body) ?? null, schema);
 const postChecked = <T>(path: string, schema: z.ZodType<T>) => checked((p) => p.post?.(path) ?? null, schema);
 
@@ -468,3 +468,46 @@ export const acceptGuestOrder = (orderId: string) => postChecked(`/api/guest-ord
 /** Decline a guest order; the reason (optional, max 200) is shown to the guest. */
 export const declineGuestOrder = (orderId: string, reason: string) =>
   sendChecked("POST", `/api/guest-orders/${seg(orderId)}/decline`, reason ? { reason } : {}, GuestDecisionSchema);
+
+// ── Reservations (Eatery, owner side) ────────────────────────────────────────
+
+const hhmm = z.string().regex(/^\d{2}:\d{2}$/);
+export const ReservationSettingsSchema = z.strictObject({
+  timeZone: z.string().max(64),
+  slotMinutes: z.number().int(),
+  seatsPerSlot: z.number().int(),
+  maxParty: z.number().int(),
+  daysAhead: z.number().int(),
+  minNoticeMinutes: z.number().int(),
+  hours: z.array(z.strictObject({ weekday: z.number().int().min(0).max(6), opens: hhmm, closes: hhmm })).max(7),
+});
+export type ReservationSettings = z.infer<typeof ReservationSettingsSchema>;
+
+export const ReservationViewSchema = z.strictObject({
+  reservationId: uuid,
+  reference: z.string().regex(/^RS-[2-9A-Z]{6}$/),
+  date: z.string(),
+  time: hhmm,
+  partySize: z.number().int().positive(),
+  guestName: z.string().max(80),
+  guestPhone: z.string().max(20),
+  note: z.string().max(200).nullable(),
+  state: z.enum(["waiting", "accepted", "declined"]),
+  declineReason: z.string().max(200).nullable(),
+  createdAt: z.string(),
+  decidedAt: z.string().nullable(),
+});
+export type ReservationView = z.infer<typeof ReservationViewSchema>;
+
+export const getReservationSettings = () =>
+  getChecked("/api/reservations/settings", z.strictObject({ settings: ReservationSettingsSchema.nullable() })).then(map((d) => d.settings));
+/** Replace the settings. `failed`: the Hub refused them (it checks every field). */
+export const saveReservationSettings = (settings: ReservationSettings) =>
+  sendChecked("PUT", "/api/reservations/settings", settings, z.strictObject({ settings: ReservationSettingsSchema })).then(map((d) => d.settings));
+export const listReservations = (date?: string) =>
+  getChecked(`/api/reservations${query({ date })}`, z.strictObject({ reservations: z.array(ReservationViewSchema).max(500) })).then(map((d) => d.reservations));
+const OneReservation = z.strictObject({ reservation: ReservationViewSchema });
+/** `rejected`: already decided, or the Hub is read-only. */
+export const acceptReservation = (id: string) => postChecked(`/api/reservations/${seg(id)}/accept`, OneReservation).then(map((d) => d.reservation));
+export const declineReservation = (id: string, reason: string) =>
+  sendChecked("POST", `/api/reservations/${seg(id)}/decline`, reason ? { reason } : {}, OneReservation).then(map((d) => d.reservation));

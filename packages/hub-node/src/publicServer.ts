@@ -5,6 +5,9 @@
  *   GET  /public/v1/hubs/<hubId>/catalogue?q=&category=  → { hub: { name }, categories, total, items }   any active Hub
  *   GET  /public/v1/hubs/<hubId>/menu    → { hub: { name }, items }   the public menu projection (Eatery)
  *   POST /public/v1/hubs/<hubId>/orders  → { order }                  a guest order (Eatery); body: GuestOrderRequest
+ *   GET  /public/v1/hubs/<hubId>/reservations/availability?date=&partySize=  → { availability }  (Eatery)
+ *   POST /public/v1/hubs/<hubId>/reservations  → { reservation }   a reservation request; body: ReservationRequest
+ *   GET  /public/v1/hubs/<hubId>/reservations/status/<token> → { status }  waiting | accepted | declined
  *   GET  /public/v1/hubs/<hubId>/orders/status/<token> → { status }   waiting | accepted | declined, for the token's holder only
  *   GET  /eatout/..., /catalogue/...     → the UI's SPA shell (consumer pages only)
  *   GET  /_app/..., /manifest.webmanifest, /favicon.*, /icon*  → UI build assets
@@ -28,7 +31,10 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import type { AddressInfo } from "node:net";
 import { getHubPublicProfile } from "@sapps/hub-tenancy";
-import { CatalogueQuerySchema, GuestOrderRefused, guestOrderStatus, menuEnabled, placeGuestOrder, publicCatalogue, publicMenu } from "@sapps/erp-domain";
+import {
+  AvailabilityQuerySchema, CatalogueQuerySchema, GuestOrderRefused, guestOrderStatus, menuEnabled, placeGuestOrder, placeReservation,
+  publicCatalogue, publicMenu, reservationAvailability, ReservationRefused, reservationStatus,
+} from "@sapps/erp-domain";
 import type { Hub } from "./startHub.js";
 
 export type PublicServerOptions = {
@@ -188,7 +194,38 @@ export async function startPublicServer(hub: Hub, options: PublicServerOptions):
       if (!query.success) throw new PublicError(400, "BAD_QUERY");
       return send(res, 200, { hub: { name: profile.name }, ...publicCatalogue(hub.erpDb, options.hubId, query.data) });
     }
+    if (path === `${base}/reservations/availability`) {
+      if (req.method !== "GET") throw new PublicError(405, "METHOD_NOT_ALLOWED");
+      if (!menuLimit(client)) throw new PublicError(429, "TOO_MANY_REQUESTS");
+      if (!openHub(true)) throw new PublicError(404, "NOT_FOUND");
+      const q = catalogueQuery(url);
+      if (Object.keys(q).some((k) => k !== "date" && k !== "partySize") || !/^\d{1,3}$/.test(q.partySize ?? "")) throw new PublicError(400, "BAD_QUERY");
+      const query = AvailabilityQuerySchema.safeParse({ date: q.date, partySize: Number(q.partySize) });
+      if (!query.success) throw new PublicError(400, "BAD_QUERY");
+      return send(res, 200, { availability: reservationAvailability(hub.erpDb, options.hubId, query.data, new Date(now())) });
+    }
     if (url.search !== "") throw new PublicError(400, "BAD_QUERY");
+    const reservationOf = /^\/reservations\/status\/([^/]+)$/.exec(path.slice(base.length));
+    if (path.startsWith(`${base}/`) && reservationOf) {
+      if (req.method !== "GET") throw new PublicError(405, "METHOD_NOT_ALLOWED");
+      if (!menuLimit(client)) throw new PublicError(429, "TOO_MANY_REQUESTS");
+      if (!openHub(true)) throw new PublicError(404, "NOT_FOUND");
+      const status = reservationStatus(hub.erpDb, decodeURIComponent(reservationOf[1]!));
+      if (!status) throw new PublicError(404, "NOT_FOUND");
+      return send(res, 200, { status });
+    }
+    if (path === `${base}/reservations`) {
+      if (req.method !== "POST") throw new PublicError(405, "METHOD_NOT_ALLOWED");
+      if (!openHub(true)) throw new PublicError(404, "NOT_FOUND");
+      if (!orderLimit(client) || !orderTotal("all")) throw new PublicError(429, "TOO_MANY_REQUESTS");
+      const input = await readJson(req);
+      try {
+        return send(res, 201, { reservation: placeReservation(hub.erpDb, options.hubId, input, { now: new Date(now()) }) });
+      } catch (error) {
+        if (error instanceof ReservationRefused) throw new PublicError(422, "RESERVATION_REFUSED", error.reason);
+        throw error;
+      }
+    }
     const statusOf = /^\/orders\/status\/([^/]+)$/.exec(path.slice(base.length));
     if (path.startsWith(`${base}/`) && statusOf) {
       if (req.method !== "GET") throw new PublicError(405, "METHOD_NOT_ALLOWED");

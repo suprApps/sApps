@@ -26,6 +26,10 @@ const leaf = (componentId: string, cost: number) => ({ nodeId: `${componentId}-n
 const po = { poId: ID.po, supplierDid: SUPPLIER, supplierName: "Seed Co", status: "received", currency: "ZAR", totalMinor: 25_000, lineCount: 1, openExceptions: 1, disputedExceptions: 0, sync: "conflict", createdAt: T, updatedAt: T };
 const order = { orderId: ID.order, customerRef: "EO-7K2Q9M", customerDid: null, variant: "Standard", status: "draft", currency: "ZAR", totalMinor: 9_000, lineCount: 1, lease: null, createdAt: T, updatedAt: T };
 const invoiceSummary = { invoiceId: ID.invoice, invoiceNumber: "SI-001", status: "issued", totalMinor: 9_000, issuedAt: T, dueAt: null, amendmentCount: 1 };
+const RES_SETTINGS = {
+  timeZone: "Africa/Johannesburg", slotMinutes: 60, seatsPerSlot: 10, maxParty: 6, daysAhead: 30, minNoticeMinutes: 120,
+  hours: [{ weekday: 6, opens: "18:00", closes: "21:00" }],
+};
 const menuItem = { itemId: ID.item, name: "Tomato soup", description: "With bread", category: "Starters", priceMinor: 6_500, currency: "ZAR", available: true };
 
 function ownerApi(path: string, vertical: string, status: string): unknown {
@@ -63,6 +67,11 @@ function ownerApi(path: string, vertical: string, status: string): unknown {
       { kind: "event", sequenceNumber: 3, eventKind: "received", reportedBy: { did: SUPPLIER, name: null }, goingTo: { did: SUPPLIER, name: null }, location: "Depot", occurredAt: T, inChain: false },
     ] } };
     case "/api/menu": return { items: [{ ...menuItem, position: 0, updatedAt: T }] };
+    case "/api/reservations/settings": return { settings: RES_SETTINGS };
+    case "/api/reservations": return { reservations: [{
+      reservationId: ID.exc, reference: "RS-7K2Q9M", date: "2026-12-12", time: "19:00", partySize: 4, guestName: "Ayanda", guestPhone: "0825550101",
+      note: "Window seat", state: "waiting", declineReason: null, createdAt: T, decidedAt: null,
+    }] };
     default: return undefined;
   }
 }
@@ -72,6 +81,8 @@ function publicApi(path: string): unknown {
     case `/public/v1/hubs/${HUB}/menu`: return { hub: { name: "Cafe Rosa" }, items: [menuItem, { ...menuItem, itemId: ID.line, name: "Lamb curry", available: false }] };
     case `/public/v1/hubs/${HUB}/catalogue`: return { hub: { name: "Cafe Rosa" }, categories: ["Starters"], total: 1, items: [menuItem] };
     case `/public/v1/hubs/${HUB}/orders/status/${STATUS_TOKEN}`: return { status: { reference: "EO-7K2Q9M", state: "waiting", reason: null, decidedAt: null } };
+    case `/public/v1/hubs/${HUB}/reservations/status/${STATUS_TOKEN}`:
+      return { status: { reference: "RS-7K2Q9M", state: "waiting", reason: null, decidedAt: null, date: "2026-12-12", time: "19:00", partySize: 4 } };
     default: return undefined;
   }
 }
@@ -120,6 +131,9 @@ const AUDITS: Audit[] = [
   { route: "(consumer)/eatout/[hubId]", url: `/eatout/${HUB}`, ready: heading("Cafe Rosa") },
   { route: "(consumer)/eatout/[hubId]/status", url: `/eatout/${HUB}/status#${STATUS_TOKEN}`, ready: async (p) => { await expect(p.getByTestId("order-status")).toHaveAttribute("data-state", "waiting"); } },
   { route: "(consumer)/catalogue/[hubId]", url: `/catalogue/${HUB}`, ready: heading("Cafe Rosa") },
+  { route: "(consumer)/eatout/[hubId]/book", url: `/eatout/${HUB}/book`, ready: heading("Book a table at Cafe Rosa") },
+  { route: "(consumer)/eatout/[hubId]/reservation", url: `/eatout/${HUB}/reservation#${STATUS_TOKEN}`, ready: async (p) => { await expect(p.getByTestId("reservation-status")).toHaveAttribute("data-state", "waiting"); } },
+  { route: "(operator)/(hub)/hub/reservations", url: "/hub/reservations?date=2026-12-12", vertical: "Eatery", ready: async (p) => { await expect(p.getByTestId("reservation-row")).toBeVisible(); } },
 ];
 
 test("every page has an audit entry", () => {
