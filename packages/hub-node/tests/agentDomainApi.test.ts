@@ -127,11 +127,18 @@ describe("ERP agent handlers", () => {
     for (const [vertical, tool, params] of [
       ["Farm", "forecast_harvest", { lotId: randomUUID(), forecastDateTo: "2027-03-01" }],
       ["Eatery", "create_menu_item", { name: "Soup", price: 45 }],
-      ["Eatery", "check_reservation_availability", { date: "2027-01-01", partySize: 2 }],
       ["Workshop", "create_job_card", { description: "Fix", labourMinutes: 30 }],
     ] as const) {
       expect(await setup(vertical).call(tool, params)).toMatchObject({ code: "DOMAIN_ERROR", errorCode: "ToolNotSupported" });
     }
+  });
+
+  it("check_reservation_availability gives seats per slot, and no guest details", async () => {
+    const { call } = setup("Eatery");
+    // No reservation settings on this Hub: closed, no slots.
+    const r = await call("check_reservation_availability", { date: "2027-01-01", partySize: 2 });
+    expect(JSON.stringify(r)).toContain("\"open\":false");
+    expect(JSON.stringify(r)).not.toMatch(/guestName|guestPhone/);
   });
 
   it("the handler file has no SQL or database driver", () => {

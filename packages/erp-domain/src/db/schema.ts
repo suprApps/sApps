@@ -575,6 +575,64 @@ export const menuItems = sqliteTable("menu_items", {
   priceValid: check("menu_items_price_nonneg", sql`${t.priceMinor} >= 0`),
 }));
 
+/** How an Eatery takes reservations. No row: it takes none. Times are the Hub's local wall time. */
+export const reservationSettings = sqliteTable("reservation_settings", {
+  hubId:            text("hub_id").primaryKey(),
+  /** IANA zone the opening hours are in, e.g. Africa/Johannesburg. */
+  timeZone:         text("time_zone").notNull(),
+  slotMinutes:      integer("slot_minutes").notNull(),
+  seatsPerSlot:     integer("seats_per_slot").notNull(),
+  maxParty:         integer("max_party").notNull(),
+  daysAhead:        integer("days_ahead").notNull(),
+  minNoticeMinutes: integer("min_notice_minutes").notNull(),
+  updatedAt:        text("updated_at").notNull(),
+}, (t) => ({
+  slotValid:   check("reservation_settings_slot_valid", sql`${t.slotMinutes} between 15 and 240`),
+  seatsValid:  check("reservation_settings_seats_valid", sql`${t.seatsPerSlot} between 1 and 500`),
+  partyValid:  check("reservation_settings_party_valid", sql`${t.maxParty} between 1 and ${t.seatsPerSlot}`),
+  aheadValid:  check("reservation_settings_ahead_valid", sql`${t.daysAhead} between 0 and 365`),
+  noticeValid: check("reservation_settings_notice_valid", sql`${t.minNoticeMinutes} between 0 and 10080`),
+}));
+
+/** Opening hours for reservations, one range per weekday (0 = Sunday). No row: closed that day. */
+export const reservationHours = sqliteTable("reservation_hours", {
+  hubId:   text("hub_id").notNull().references(() => reservationSettings.hubId, { onDelete: "cascade" }),
+  weekday: integer("weekday").notNull(),
+  opens:   text("opens").notNull(),   // HH:MM
+  closes:  text("closes").notNull(),  // HH:MM, after opens
+}, (t) => ({
+  pk:           primaryKey({ columns: [t.hubId, t.weekday] }),
+  weekdayValid: check("reservation_hours_weekday_valid", sql`${t.weekday} between 0 and 6`),
+  orderValid:   check("reservation_hours_order_valid", sql`${t.opens} < ${t.closes}`),
+}));
+
+/** A guest's reservation request. The guest's name and phone are for the Hub's own users only. */
+export const reservations = sqliteTable("reservations", {
+  id:              text("id").primaryKey(),
+  hubId:           text("hub_id").notNull(),
+  reference:       text("reference").notNull().unique(),   // e.g. RS-7K2Q9M, shown to the guest
+  date:            text("date").notNull(),                 // YYYY-MM-DD, Hub local
+  time:            text("time").notNull(),                 // HH:MM, Hub local: the slot's start
+  partySize:       integer("party_size").notNull(),
+  guestName:       text("guest_name").notNull(),
+  guestPhone:      text("guest_phone").notNull(),
+  note:            text("note"),
+  status:          text("status").notNull().default("waiting"), // waiting | accepted | declined
+  /** SHA-256 (hex) of the guest's status token; the token itself is only in the guest's link. */
+  statusTokenHash: text("status_token_hash").notNull().unique(),
+  declineReason:   text("decline_reason"),
+  createdAt:       text("created_at").notNull(),
+  decidedAt:       text("decided_at"),
+}, (t) => ({
+  slotIdx:     index("reservations_slot_idx").on(t.hubId, t.date, t.time),
+  statusValid: check("reservations_status_valid", sql`${t.status} in ('waiting','accepted','declined')`),
+  partyValid:  check("reservations_party_valid", sql`${t.partySize} between 1 and 500`),
+  nameValid:   check("reservations_name_valid", sql`length(trim(${t.guestName})) between 1 and 80`),
+  phoneValid:  check("reservations_phone_valid", sql`length(${t.guestPhone}) between 6 and 20`),
+  reasonValid: check("reservations_reason_valid", sql`${t.declineReason} is null or length(${t.declineReason}) <= 200`),
+  decidedValid: check("reservations_decided_valid", sql`(${t.status} = 'waiting') = (${t.decidedAt} is null)`),
+}));
+
 export const guestOrders = sqliteTable("guest_orders", {
   reference:   text("reference").primaryKey(),                 // e.g. EO-7K2Q9M, shown to the guest
   orderId:     text("order_id").notNull().unique().references(() => salesOrders.id),

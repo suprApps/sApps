@@ -17,6 +17,7 @@
  *   GET  /api/onboarding, POST /api/onboarding/seat-block | activate → draft Hub setup (uiOnboardingRoutes.ts)
  *   GET|POST /api/menu, PATCH /api/menu/<id> → the Eatery's menu, owner side (uiMenuRoutes.ts)
  *   POST /api/guest-orders/<id>/accept | decline → the owner decides on a guest order (uiGuestOrderRoutes.ts)
+ *   GET|PUT /api/reservations/settings, GET /api/reservations, POST .../<id>/accept|decline  reservations (uiReservationRoutes.ts)
  *   anything else         → a file from `staticDir`, or the SPA shell (index.html)
  *
  * Who may call it:
@@ -48,6 +49,7 @@ import { onboardingRoute } from "./uiOnboardingRoutes.js";
 import { createUiEventStreams } from "./uiEvents.js";
 import { isMenuPath, menuRoute } from "./uiMenuRoutes.js";
 import { guestOrderNeedsBody, guestOrderRoute, isGuestOrderPath } from "./uiGuestOrderRoutes.js";
+import { isReservationPath, reservationNeedsBody, reservationRoute } from "./uiReservationRoutes.js";
 import { RouteError } from "./uiRouteKit.js";
 
 export type UiServerOptions = {
@@ -200,6 +202,10 @@ export async function startUiServer(hub: Hub, options: UiServerOptions): Promise
       if (isMenuPath(url.pathname)) {
         const input = method === "POST" || method === "PATCH" ? await readJson(req) : undefined;
         return send(res, 200, menuRoute({ ...deps, menuHubId: options.hubId }, method, url, input));
+      }
+      if (isReservationPath(url.pathname)) {
+        const input = reservationNeedsBody(url.pathname, method) ? await readJson(req) : undefined;
+        return send(res, 200, reservationRoute({ ...deps, reservationHubId: options.hubId }, method, url, input));
       }
       if (isGuestOrderPath(url.pathname)) {
         const input = guestOrderNeedsBody(url.pathname, method) ? await readJson(req) : undefined;

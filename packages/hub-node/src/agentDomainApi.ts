@@ -11,14 +11,14 @@
  *   productId -> sku (also used as the line description), unitPrice (rand) -> unitPriceMinor (cents).
  *
  * Tools with no domain function yet throw `ToolNotSupported`, which the agent gets as a DOMAIN_ERROR:
- * forecast_harvest, create_menu_item, check_reservation_availability, create_job_card.
+ * forecast_harvest, create_menu_item, create_job_card.
  */
 import { randomUUID } from "node:crypto";
 import type { Vertical } from "@sapps/shared-schemas";
 import type { ErpDb } from "@sapps/erp-domain/db";
 import {
   createPO, savePurchaseOrder, dispatchPurchaseOrder, createSalesOrder, saveSalesOrder,
-  listInventoryLevels, loadBom, rollUpCost, createProductionPlan, saveProductionPlan,
+  listInventoryLevels, loadBom, rollUpCost, createProductionPlan, saveProductionPlan, reservationAvailability,
   type B2BCommandBus,
 } from "@sapps/erp-domain";
 import type { DomainApi } from "@sapps/byo-agent";
@@ -139,7 +139,11 @@ export function createErpAgentDomainApi(deps: ErpAgentDeps): DomainApi {
 
     forecast_harvest: notSupported("forecast_harvest"),
     create_menu_item: notSupported("create_menu_item"),
-    check_reservation_availability: notSupported("check_reservation_availability"),
+    check_reservation_availability: guarded((p) => {
+      // Seats only: no guest names or phones go to the agent.
+      const a = reservationAvailability(db, hubId, { date: p.date, partySize: p.partySize }, now());
+      return { date: a.date, open: a.open, partySize: a.partySize, maxParty: a.maxParty, slots: a.slots };
+    }),
     create_job_card: notSupported("create_job_card"),
   };
 }

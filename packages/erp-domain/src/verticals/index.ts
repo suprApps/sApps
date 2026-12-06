@@ -29,3 +29,5 @@ export function moduleAccess(vertical: Vertical, module: ErpModule): ModuleAcces
 /** Verticals that have a guest menu (EatOut). Browser-safe, so the UI's nav can ask too. */
 export const MENU_VERTICALS: ReadonlySet<Vertical> = new Set<Vertical>(["Eatery"]);
 export const menuEnabled = (vertical: Vertical): boolean => MENU_VERTICALS.has(vertical);
+/** Verticals that take table reservations (EatOut). The same Eateries that have a guest menu. */
+export const reservationsEnabled = (vertical: Vertical): boolean => MENU_VERTICALS.has(vertical);
