@@ -59,33 +59,46 @@ export function encodeFrame(text: string): Uint8Array {
  */
 export async function readFrame(stream: Stream, maxBytes: number, signal: AbortSignal): Promise<string> {
   const it = stream[Symbol.asyncIterator]();
-  let buf = new Uint8Array(0);
+  // Chunks are kept as they come and joined once, so a slow drip costs O(n), not O(n^2).
+  const chunks: Uint8Array[] = [];
+  let total = 0;
   let need: number | null = null;
+
+  const join = (): Uint8Array => {
+    const out = new Uint8Array(total);
+    let at = 0;
+    for (const c of chunks) {
+      out.set(c, at);
+      at += c.length;
+    }
+    return out;
+  };
 
   const onAbort = () => stream.abort(new Error("timed out"));
   signal.addEventListener("abort", onAbort, { once: true });
   try {
     for (;;) {
-      if (need === null && buf.length >= HEADER) {
-        need = new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getUint32(0, false);
+      if (need === null && total >= HEADER) {
+        // Only the first chunks are joined, and only once: the header is 4 bytes.
+        const head = join();
+        chunks.length = 0;
+        chunks.push(head);
+        need = new DataView(head.buffer, head.byteOffset, head.byteLength).getUint32(0, false);
         if (need > maxBytes) throw new Error(`frame of ${need} bytes is over the ${maxBytes} byte limit`);
       }
-      if (need !== null && buf.length >= HEADER + need) {
-        return new TextDecoder("utf-8", { fatal: true }).decode(buf.subarray(HEADER, HEADER + need));
+      if (need !== null && total >= HEADER + need) {
+        return new TextDecoder("utf-8", { fatal: true }).decode(join().subarray(HEADER, HEADER + need));
       }
       const next = await it.next();
       if (next.done) throw new Error("stream ended before the frame was complete");
       const chunk = next.value.subarray();
-      const joined = new Uint8Array(buf.length + chunk.length);
-      joined.set(buf, 0);
-      joined.set(chunk, buf.length);
-      buf = joined;
+      chunks.push(chunk);
+      total += chunk.length;
     }
   } finally {
     signal.removeEventListener("abort", onAbort);
   }
 }
-
 export async function writeFrame(stream: Stream, text: string): Promise<void> {
   if (!stream.send(encodeFrame(text))) await stream.onDrain();
 }

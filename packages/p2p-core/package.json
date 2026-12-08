@@ -25,7 +25,7 @@
     "bench": "vitest bench --run",
     "test:unit": "vitest run --reporter verbose",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "lint": "eslint src --ext .ts",
+    "lint": "eslint src",
     "typecheck": "tsc --noEmit",
     "clean": "rimraf dist *.tsbuildinfo"
   },

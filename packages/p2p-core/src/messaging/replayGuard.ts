@@ -27,6 +27,8 @@ export interface ReplayGuard {
   readonly maxAgeMs: number;
   /** Record (fromHub, transactionId) as seen. Returns false if it was already recorded. Atomic. */
   claim(fromHub: string, transactionId: string): boolean;
+  /** Forget a claim, so the sender's retry is accepted. Used when the message was not applied. */
+  release(fromHub: string, transactionId: string): void;
 }
 
 export type ReplayGuardOptions = {
@@ -67,6 +69,10 @@ export class MemoryReplayGuard implements ReplayGuard {
     return true;
   }
 
+  release(fromHub: string, transactionId: string): void {
+    this.seen.delete(`${fromHub}\n${transactionId}`);
+  }
+
   size(): number {
     return this.seen.size;
   }
@@ -81,6 +87,7 @@ export class SqliteReplayGuard implements ReplayGuard {
   private readonly insert: Database.Statement;
   private readonly prune: Database.Statement;
   private readonly count: Database.Statement;
+  private readonly remove: Database.Statement;
 
   constructor(db: Database.Database, options: ReplayGuardOptions = {}) {
     const r = resolve(options);
@@ -99,6 +106,7 @@ export class SqliteReplayGuard implements ReplayGuard {
     `);
     this.insert = db.prepare('INSERT OR IGNORE INTO seen_messages (from_hub, transaction_id, seen_at) VALUES (?, ?, ?)');
     this.prune = db.prepare('DELETE FROM seen_messages WHERE seen_at < ?');
+    this.remove = db.prepare('DELETE FROM seen_messages WHERE from_hub = ? AND transaction_id = ?');
     this.count = db.prepare('SELECT COUNT(*) AS n FROM seen_messages');
   }
 
@@ -110,6 +118,10 @@ export class SqliteReplayGuard implements ReplayGuard {
       this.lastPrune = now;
     }
     return this.insert.run(fromHub, transactionId, now).changes === 1;
+  }
+
+  release(fromHub: string, transactionId: string): void {
+    this.remove.run(fromHub, transactionId);
   }
 
   size(): number {
