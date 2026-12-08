@@ -107,13 +107,27 @@ export class EventBus {
    * (unless the event IS BusError, to prevent recursion).
    */
   emit<E extends BusEventName>(event: E, payload: BusEvents[E]): void {
+    this.deliver(event, payload);
+  }
+
+  /**
+   * Like emit, but throws the first listener error after every listener has run. For callers that
+   * must not report success when a listener failed (an inbound message that was not applied).
+   */
+  emitStrict<E extends BusEventName>(event: E, payload: BusEvents[E]): void {
+    const errors = this.deliver(event, payload);
+    if (errors.length > 0) throw errors[0];
+  }
+
+  private deliver<E extends BusEventName>(event: E, payload: BusEvents[E]): unknown[] {
+    const errors: unknown[] = [];
     const registrations = this.listeners.get(event);
     if (registrations) {
       // Snapshot before iteration so once() removals don't affect the loop
       const snapshot = [...registrations];
       for (const reg of snapshot) {
         if (reg.once) this.off(event, reg.listener as Listener<E>);
-        this.safeCall(event, () => (reg.listener as Listener<E>)(payload));
+        this.safeCall(event, () => (reg.listener as Listener<E>)(payload), errors);
       }
     }
 
@@ -124,8 +138,9 @@ export class EventBus {
         const idx = this.wildcards.indexOf(wc);
         if (idx >= 0) this.wildcards.splice(idx, 1);
       }
-      this.safeCall(event, () => wc.listener(event, payload));
+      this.safeCall(event, () => wc.listener(event, payload), errors);
     }
+    return errors;
   }
 
   // ── Utilities ──────────────────────────────────────────────────────────────
@@ -185,10 +200,11 @@ export class EventBus {
     return () => this.off(event, listener);
   }
 
-  private safeCall(event: BusEventName, fn: () => void): void {
+  private safeCall(event: BusEventName, fn: () => void, errors: unknown[] = []): void {
     try {
       fn();
     } catch (error) {
+      errors.push(error);
       if (event !== 'BusError') {
         this.emit('BusError', { event, error });
       }

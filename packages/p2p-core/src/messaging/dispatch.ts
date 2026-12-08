@@ -240,13 +240,20 @@ export function receive(rawMessage: unknown, ctx: ReceiveContext): B2BTransactio
   }
 
   // 3. Emit on internal bus for ERP domain / other subscribers
-  ctx.bus.emit('B2BMessageReceived', {
-    transactionId: parsed.transactionId,
-    fromHub: parsed.fromHub,
-    vertical: parsed.vertical,
-    module: parsed.module,
-    payload: parsed.payload,
-  });
+  //    If a listener fails, the message was not applied: release the claim and refuse, so the
+  //    sender keeps it queued and retries. Never answer accepted for a message nobody handled.
+  try {
+    ctx.bus.emitStrict('B2BMessageReceived', {
+      transactionId: parsed.transactionId,
+      fromHub: parsed.fromHub,
+      vertical: parsed.vertical,
+      module: parsed.module,
+      payload: parsed.payload,
+    });
+  } catch (err) {
+    ctx.replayGuard?.release(parsed.fromHub, parsed.transactionId);
+    throw new DispatchReceiveError('a listener failed to process the message', err);
+  }
 
   return parsed;
 }

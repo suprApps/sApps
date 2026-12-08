@@ -418,3 +418,29 @@ describe("whole path with a Hub that was away", () => {
     expect(events).toEqual(["reconnected", "drained:3"]);
   });
 });
+
+describe("a listener that throws", () => {
+  it("is answered 'rejected', not 'accepted', and the retry is applied once the listener works", async () => {
+    const a = await makeHub();
+    const b = await makeHub();
+    await listen(b);
+    let broken = true;
+    const applied: string[] = [];
+    b.bus.on("B2BMessageReceived", (e) => {
+      if (broken) throw new Error("erp down");
+      applied.push(e.transactionId);
+    });
+    const message = tx(a, b.did, 7);
+    const frame = encodeFrame(envelopeFor(a.signer, message));
+
+    const first = await raw(a, b, [frame]);
+    expect(first?.status).toBe("rejected");
+    expect(applied).toHaveLength(0);
+
+    broken = false;
+    const second = await raw(a, b, [frame]);
+    expect(second?.status).toBe("accepted");
+    expect(applied).toEqual([message.transactionId]);
+    expect(b.replayGuard.size()).toBe(1);
+  });
+});
