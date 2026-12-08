@@ -444,3 +444,27 @@ describe("a listener that throws", () => {
     expect(b.replayGuard.size()).toBe(1);
   });
 });
+
+describe("readFrame with a slow drip", () => {
+  it("reads a 512 KiB frame sent one byte at a time in bounded time", async () => {
+    const text = "x".repeat(512 * 1024);
+    const frame = encodeFrame(text);
+    const fake = {
+      abort: () => {},
+      async *[Symbol.asyncIterator]() {
+        for (let i = 0; i < frame.length; i++) yield frame.subarray(i, i + 1);
+      },
+    };
+    const start = Date.now();
+    const got = await readFrame(fake as never, 1024 * 1024, AbortSignal.timeout(20_000));
+    expect(got.length).toBe(text.length);
+    expect(Date.now() - start).toBeLessThan(5_000);
+  });
+
+  it("still refuses an oversize declared length before reading the body", async () => {
+    const header = new Uint8Array(4);
+    new DataView(header.buffer).setUint32(0, 2_000_000, false);
+    const fake = { abort: () => {}, async *[Symbol.asyncIterator]() { for (const b of header) yield Uint8Array.of(b); } };
+    await expect(readFrame(fake as never, 1024 * 1024, AbortSignal.timeout(2_000))).rejects.toThrow(/over the/);
+  });
+});
