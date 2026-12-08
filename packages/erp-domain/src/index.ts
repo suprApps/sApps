@@ -8,3 +8,4 @@ export * from "./procure-to-pay/index.js";
 export * from "./supply-chain/index.js";
 export * from "./menu/index.js";
 export * from "./reservations/index.js";
+export * from "./real-estate/index.js";

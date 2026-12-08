@@ -1,7 +1,7 @@
 // TASK-UI-010 / ERP rule packs: the access level of every module for every vertical, as in the
 // steering rule pack matrix ("partial" = the module is on, some features off).
 import { describe, expect, it } from "vitest";
-import { ERP_MODULES, VERTICALS } from "@sapps/shared-schemas";
+import { ERP_MODULES, PARTIAL_FEATURES, VERTICALS } from "@sapps/shared-schemas";
 import { enabledModules, isModuleEnabled, moduleAccess, type ModuleAccess } from "../src/verticals/index.js";
 
 const MATRIX: Record<(typeof VERTICALS)[number], Record<(typeof ERP_MODULES)[number], ModuleAccess>> = {
@@ -26,4 +26,23 @@ describe("moduleAccess", () => {
       expect(enabledModules(vertical).sort()).toEqual(ERP_MODULES.filter((m) => MATRIX[vertical][m] !== "none").sort());
     }
   });
+});
+
+describe("partial features", () => {
+  it("every partial cell in the matrix has at least one listed feature, and the reverse", () => {
+    for (const vertical of VERTICALS) {
+      for (const module of ERP_MODULES) {
+        const listed = PARTIAL_FEATURES.some((f) => f.vertical === vertical && f.module === module);
+        expect(listed).toBe(MATRIX[vertical][module] === "partial");
+      }
+    }
+  });
+
+  // One test per listed feature: the module is partial for that vertical (so the feature is off).
+  for (const f of PARTIAL_FEATURES) {
+    it(`partial feature ${f.vertical}.${f.module}.${f.feature} is off while the module stays on`, () => {
+      expect(moduleAccess(f.vertical, f.module)).toBe("partial");
+      expect(isModuleEnabled(f.vertical, f.module)).toBe(true);
+    });
+  }
 });
