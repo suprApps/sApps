@@ -1,7 +1,7 @@
 // TASK-P2P-011: the last-known peer cache.
 import { describe, it, expect, beforeEach } from "vitest";
 import Database from "better-sqlite3";
-import { initPeerCache, upsertPeer, getRecent, pruneExpired } from "../src/network/peerCache.js";
+import { initPeerCache, upsertPeer, getRecent, pruneExpired, MAX_PEER_CACHE_ROWS, MAX_ENDPOINTS_PER_DID } from "../src/network/peerCache.js";
 
 const H = 3_600_000;
 const T0 = Date.parse("2026-12-01T10:00:00.000Z");
@@ -75,5 +75,35 @@ describe("peer cache", () => {
     upsertPeer(db, rec("a", "/ip4/1.1.1.1/tcp/1"), { ttlHours: 72, now: T0 });
     upsertPeer(db, rec("a"), { ttlHours: 72, now: T0 });
     expect(getRecent(db, 72, T0)).toEqual([]);
+  });
+});
+
+describe("peer cache keyed by DID", () => {
+  it("two DIDs that share a hubId do not overwrite each other", () => {
+    const victim = { hubId: "shared", did: "did:key:z6Mvictim", publicEndpoints: ["/ip4/1.1.1.1/tcp/1"] };
+    const attacker = { hubId: "shared", did: "did:key:z6Mattacker", publicEndpoints: ["/ip4/6.6.6.6/tcp/6"] };
+    upsertPeer(db, victim, { ttlHours: 72, now: T0 });
+    upsertPeer(db, attacker, { ttlHours: 72, now: T0 + 1 });
+    const rows = getRecent(db, 72, T0 + 1);
+    expect(rows.filter((r) => r.did === victim.did).map((r) => r.multiaddr)).toEqual(["/ip4/1.1.1.1/tcp/1"]);
+    expect(rows.filter((r) => r.did === attacker.did)).toHaveLength(1);
+  });
+
+  it("an address another DID already holds under the same hubId is not taken over", () => {
+    upsertPeer(db, { hubId: "shared", did: "did:key:z6Mv", publicEndpoints: ["/ip4/1.1.1.1/tcp/1"] }, { ttlHours: 72, now: T0 });
+    upsertPeer(db, { hubId: "shared", did: "did:key:z6Ma", publicEndpoints: ["/ip4/1.1.1.1/tcp/1"] }, { ttlHours: 72, now: T0 + 1 });
+    expect(getRecent(db, 72, T0 + 1).map((r) => r.did)).toEqual(["did:key:z6Mv"]);
+  });
+
+  it("keeps at most 16 endpoints per DID and 1000 rows in all", () => {
+    const many = Array.from({ length: 40 }, (_, i) => `/ip4/9.9.9.9/tcp/${i + 1}`);
+    upsertPeer(db, rec("big", ...many), { ttlHours: 72, now: T0 });
+    expect(getRecent(db, 72, T0)).toHaveLength(MAX_ENDPOINTS_PER_DID);
+    for (let i = 0; i < MAX_PEER_CACHE_ROWS + 50; i++) {
+      upsertPeer(db, rec(`h${i}`, "/ip4/2.2.2.2/tcp/1"), { ttlHours: 72, now: T0 + 1 + i });
+    }
+    const rows = getRecent(db, 72, T0 + 5_000);
+    expect(rows).toHaveLength(MAX_PEER_CACHE_ROWS);
+    expect(rows.some((r) => r.hubId === "big")).toBe(false);
   });
 });

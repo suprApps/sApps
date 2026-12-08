@@ -10,6 +10,10 @@ import type { HubPeerRecord } from "./discovery.js";
 import { initHubDirectory, rememberHub } from "./hubDirectory.js";
 
 const HOUR_MS = 3_600_000;
+/** Most rows the cache keeps. The oldest (by lastSeen) go first. */
+export const MAX_PEER_CACHE_ROWS = 1000;
+/** Most endpoints kept per DID. */
+export const MAX_ENDPOINTS_PER_DID = 16;
 
 export type PeerCacheEntry = {
   hubId: string;
@@ -33,13 +37,14 @@ export function initPeerCache(db: Database.Database): void {
       CHECK (ttlExpiry >= lastSeen)
     );
     CREATE INDEX IF NOT EXISTS idx_peer_cache_last_seen ON peer_cache (lastSeen DESC);
+    CREATE INDEX IF NOT EXISTS idx_peer_cache_did ON peer_cache (did);
   `);
   initHubDirectory(db);
 }
 
 /**
  * Remember a verified record. The record's current endpoints replace whatever was cached for
- * that hub, so an address the hub stopped using does not linger.
+ * that DID (never by hubId: a hub's own choice of hubId must not touch another DID's rows), so an address the hub stopped using does not linger.
  */
 export function upsertPeer(
   db: Database.Database,
@@ -51,9 +56,12 @@ export function upsertPeer(
   const expiry = now + opts.ttlHours * HOUR_MS;
   const { name, vertical, publishedAt } = record;
   db.transaction(() => {
-    db.prepare("DELETE FROM peer_cache WHERE hubId = ?").run(record.hubId);
-    const insert = db.prepare("INSERT INTO peer_cache (hubId, did, multiaddr, lastSeen, ttlExpiry) VALUES (?, ?, ?, ?, ?)");
-    for (const addr of new Set(record.publicEndpoints)) insert.run(record.hubId, record.did, addr, now, expiry);
+    db.prepare("DELETE FROM peer_cache WHERE did = ?").run(record.did);
+    const insert = db.prepare("INSERT OR IGNORE INTO peer_cache (hubId, did, multiaddr, lastSeen, ttlExpiry) VALUES (?, ?, ?, ?, ?)");
+    // OR IGNORE: the primary key is still (hubId, multiaddr), so a row another DID holds is not taken over.
+    for (const addr of [...new Set(record.publicEndpoints)].slice(0, MAX_ENDPOINTS_PER_DID)) insert.run(record.hubId, record.did, addr, now, expiry);
+    // shortcut: eviction is by age only, a flood of fresh DIDs can push old rows out; add per-source limits later.
+    db.prepare("DELETE FROM peer_cache WHERE rowid IN (SELECT rowid FROM peer_cache ORDER BY lastSeen DESC, rowid DESC LIMIT -1 OFFSET ?)").run(MAX_PEER_CACHE_ROWS);
     // A full verified record also names the Hub (hubDirectory.ts).
     if (name !== undefined && vertical !== undefined && publishedAt !== undefined) {
       rememberHub(db, { did: record.did, hubId: record.hubId, name, vertical, publishedAt }, now);
