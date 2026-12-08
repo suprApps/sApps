@@ -12,7 +12,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "typecheck": "svelte-check --tsconfig tsconfig.json && tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.sw.json && tsc --noEmit -p tsconfig.tests.json",
-    "lint": "eslint src --ext .ts,.svelte",
+    "lint": "eslint src",
     "clean": "rimraf .svelte-kit dist"
   },
   "dependencies": {

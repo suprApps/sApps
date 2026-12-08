@@ -22,8 +22,11 @@
     "@types/node": "^20.12.12",
     "@vitest/coverage-v8": "4.1.12",
     "eslint": "^9.0.0",
+    "eslint-plugin-svelte": "^3.24.1",
+    "globals": "^17.15.0",
     "prettier": "^3.2.5",
     "typescript": "^5.4.5",
+    "typescript-eslint": "^8.75.0",
     "vitest": "^4.1.12"
   },
   "engines": {

@@ -27,7 +27,7 @@ import type Database from "better-sqlite3";
 import { peerRecordSelectors, peerRecordValidators } from "./discovery.js";
 import { getRecent } from "./peerCache.js";
 
-export type HubNode = Libp2p<any>;
+export type HubNode = Libp2p<Record<string, unknown>>;
 
 /** Each node remembers the config it was built from, so startNode needs no second copy. */
 const settings = new WeakMap<object, P2PCoreConfig>();

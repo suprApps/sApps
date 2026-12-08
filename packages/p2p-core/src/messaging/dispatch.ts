@@ -158,7 +158,7 @@ export async function send(
         queueId,
       });
       return { delivered: false, queueId };
-    } catch (queueErr) {
+    } catch {
       throw new DispatchSendError(transportErr, false);
     }
   }
