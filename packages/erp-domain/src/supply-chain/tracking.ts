@@ -268,7 +268,7 @@ export type ReceiveCtx = {
 };
 
 const SinglePayload = z.object({ kind: z.literal("ShipmentEvent"), event: z.unknown() });
-const HistoryPayload = z.object({ kind: z.literal("ShipmentHistory"), shipmentId: z.string().uuid(), events: z.array(z.unknown()) });
+export const HistoryPayload = z.object({ kind: z.literal("ShipmentHistory"), shipmentId: z.string().uuid(), events: z.array(z.unknown()) });
 
 function parseEvent(raw: unknown, verify: CustodyVerifier): ShipmentEvent {
   const parsed = ShipmentEventSchema.safeParse(raw);

@@ -48,8 +48,8 @@ export class UnauthorizedAck extends Error {
 
 // ── Payloads ─────────────────────────────────────────────────────────────────
 
-const PoPayloadSchema = z.object({ kind: z.literal("PurchaseOrder"), purchaseOrder: z.unknown() });
-const AckPayloadSchema = z.object({ kind: z.literal("PurchaseOrderAck"), poId: z.string().uuid() });
+export const PoPayloadSchema = z.object({ kind: z.literal("PurchaseOrder"), purchaseOrder: z.unknown() });
+export const AckPayloadSchema = z.object({ kind: z.literal("PurchaseOrderAck"), poId: z.string().uuid() });
 
 export function buildPoAckMessage(
   poId: string,
