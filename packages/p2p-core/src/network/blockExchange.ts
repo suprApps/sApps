@@ -27,6 +27,7 @@ import { z } from "zod";
 import { requesterFromPeerId, serveBlock, type ClassifiedStore } from "../storage/blockPolicy.js";
 import { readFrame, writeFrame } from "./b2bTransport.js";
 import type { HubNode } from "./node.js";
+import { parseNodeLimits, peerKey, rateLimiterFor, streamOptions, type NodeLimitsInput } from "./limits.js";
 
 export const SAPPS_BLOCK_PROTOCOL = "/sapps/block/1.0.0";
 /** The largest block this protocol carries. */
@@ -71,13 +72,20 @@ async function matches(cid: CID, bytes: Uint8Array): Promise<boolean> {
 export async function registerBlockHandler(
   node: HubNode,
   store: ClassifiedStore,
-  opts: { readTimeoutMs?: number; onError?: (error: unknown) => void } = {},
+  opts: { readTimeoutMs?: number; onError?: (error: unknown) => void; limits?: NodeLimitsInput; clock?: () => number } = {},
 ): Promise<() => Promise<void>> {
   const unavailable = JSON.stringify({ type: "BlockReply", status: "unavailable" });
+  const limits = parseNodeLimits(opts.limits);
+  const limiter = rateLimiterFor(limits, "block", opts.clock);
 
   await node.handle(SAPPS_BLOCK_PROTOCOL, async (stream: Stream, connection: Connection) => {
     try {
       let answer = unavailable;
+      // Over its rate: the same `unavailable` answer as a missing block, with no read and no store lookup.
+      if (!limiter.allow(peerKey(connection))) {
+        await writeFrame(stream, answer).catch(() => {});
+        return;
+      }
       try {
         const req = BlockRequestSchema.safeParse(JSON.parse(await readFrame(stream, MAX_REQUEST_FRAME, AbortSignal.timeout(opts.readTimeoutMs ?? 10_000))));
         const cid = req.success ? parseRawCid(req.data.cid) : null;
@@ -97,7 +105,7 @@ export async function registerBlockHandler(
     } finally {
       await stream.close().catch(() => {});
     }
-  });
+  }, streamOptions(limits.streams.block));
   return async () => {
     await node.unhandle(SAPPS_BLOCK_PROTOCOL);
   };

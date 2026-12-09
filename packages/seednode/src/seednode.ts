@@ -14,9 +14,9 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   createEventBus, createKey, createNode, keystoreExists, loadKey, publicKeyToDID, registerSeatAckHandler, startNode, stopNode,
-  type HubNode, type P2PCoreConfig, type RelayLimitsInput,
+  parseNodeLimits, type HubNode, type NodeLimitsInput, type P2PCoreConfig, type RelayLimitsInput,
 } from "@sapps/p2p-core";
-import { initSeatRegistry, recordSeatBlock, seatBlocksFor } from "./registry.js";
+import { globalGrantAdmit, initSeatRegistry, parseSeatLimits, recordSeatBlock, seatBlocksFor, type SeatLimitsInput } from "./registry.js";
 
 export type SeednodeConfig = {
   /** Names the keystore file. */
@@ -29,6 +29,10 @@ export type SeednodeConfig = {
   network: P2PCoreConfig;
   /** Circuit relay limits. Unset fields take the safe defaults of `parseRelayLimits` (p2p-core). The relay is always on. */
   relay?: RelayLimitsInput;
+  /** Connection, stream and per-peer rate caps. Unset fields take the safe defaults of `parseNodeLimits` (p2p-core). */
+  limits?: NodeLimitsInput;
+  /** Seat-grant caps: rows per Hub DID, rows in total, and the all-Hubs grant rate. Unset fields take the defaults of `parseSeatLimits`. */
+  seats?: SeatLimitsInput;
   now?: () => Date;
   /** Reported when a reply cannot be sent or a decision fails. Default: ignore. */
   onError?: (error: unknown) => void;
@@ -62,10 +66,12 @@ export async function startSeednode(config: SeednodeConfig): Promise<Seednode> {
   try {
     db.pragma("journal_mode = WAL");
     initSeatRegistry(db);
-    node = await createNode(config.network, { identity: key, relayServer: config.relay ?? {} });
+    const limits = parseNodeLimits(config.limits);
+    const seatLimits = parseSeatLimits(config.seats);
+    node = await createNode(config.network, { identity: key, relayServer: config.relay ?? {}, limits });
     const now = config.now ?? (() => new Date());
-    const stopHandler = await registerSeatAckHandler(node, key, (req) => recordSeatBlock(db, req, now()), {
-      now, ...(config.onError ? { onError: config.onError } : {}),
+    const stopHandler = await registerSeatAckHandler(node, key, (req) => recordSeatBlock(db, req, now(), seatLimits), {
+      now, limits, admit: globalGrantAdmit(seatLimits, () => now().getTime()), ...(config.onError ? { onError: config.onError } : {}),
     });
     await startNode(node, createEventBus());
     const started = node;

@@ -26,6 +26,7 @@ import { connect, SAPPS_B2B_PROTOCOL, type ConnectContext } from "./nat.js";
 import type { HubPeerRecord } from "./discovery.js";
 import type { HubNode } from "./node.js";
 import { upsertPeer } from "./peerCache.js";
+import { parseNodeLimits, peerKey, rateLimiterFor, REFUSED, streamOptions, type NodeLimitsInput } from "./limits.js";
 
 /**
  * The receiver's answer.
@@ -159,6 +160,10 @@ export type HandlerOptions = {
   /** How long a peer has to send its message once the stream is open. */
   readTimeoutMs?: number;
   maxBytes?: number;
+  /** Stream and rate caps (limits.ts). Unset fields take the safe defaults. */
+  limits?: NodeLimitsInput;
+  /** Clock for the rate limiter, in ms. For tests. */
+  clock?: () => number;
 };
 
 /**
@@ -177,8 +182,13 @@ export async function registerB2BHandler(node: HubNode, ctx: ReceiveContext, opt
     }
   };
 
+  const limits = parseNodeLimits(options.limits);
+  const limiter = rateLimiterFor(limits, "b2b", options.clock);
+
   await node.handle(SAPPS_B2B_PROTOCOL, async (stream: Stream, connection: Connection) => {
     try {
+      // Over its rate: the fixed refusal, before anything is read or checked.
+      if (!limiter.allow(peerKey(connection))) return await reply(stream, { status: "rejected", reason: REFUSED });
       let json: string;
       try {
         json = await readFrame(stream, maxBytes, AbortSignal.timeout(readTimeoutMs));
@@ -210,7 +220,7 @@ export async function registerB2BHandler(node: HubNode, ctx: ReceiveContext, opt
     } finally {
       await stream.close().catch(() => {});
     }
-  }, { runOnLimitedConnection: true }); // Hubs are reached through a Seednode relay; the relay's data and time limits still apply
+  }, { runOnLimitedConnection: true, ...streamOptions(limits.streams.b2b) }); // Hubs are reached through a Seednode relay; the relay's data and time limits still apply
 
   return async () => {
     await node.unhandle(SAPPS_B2B_PROTOCOL);
