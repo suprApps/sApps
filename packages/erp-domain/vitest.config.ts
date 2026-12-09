@@ -12,5 +12,10 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
     pool: "forks",
+    coverage: {
+      include: ["src/**/*.ts"],
+      // Floor for this package alone.
+      thresholds: { statements: 95 },
+    },
   },
 });
