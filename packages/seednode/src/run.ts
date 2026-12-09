@@ -27,6 +27,8 @@ export const SeednodeRunConfigSchema = z.strictObject({
   limits: NodeLimitsSchema.optional(),
   /** Seat-grant caps; every field is optional and has a safe default (see registry.ts). */
   seats: SeatLimitsSchema.optional(),
+  /** DIDs that may ask for the signed health report (/sapps/status/1.0.0). Default: none. */
+  statusAllow: z.array(z.string().startsWith("did:key:").max(200)).max(100).default([]),
 });
 export type SeednodeRunConfig = z.infer<typeof SeednodeRunConfigSchema>;
 
@@ -69,5 +71,6 @@ export async function runSeednode(config: SeednodeRunConfig, env: { SAPPS_KS_PAS
     seednodeId: config.seednodeId, dataDir: config.dataDir, keystoreDir: config.keystoreDir, passphrase: env.SAPPS_KS_PASS,
     createKeyIfMissing: config.createKeyIfMissing, network: config.network, ...(config.relay ? { relay: config.relay } : {}),
     ...(config.limits ? { limits: config.limits } : {}), ...(config.seats ? { seats: config.seats } : {}),
+    statusAllow: config.statusAllow,
   });
 }

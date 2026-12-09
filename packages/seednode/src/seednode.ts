@@ -10,13 +10,15 @@
  * limits in `relay`. A Seednode holds no Hub data: only Hub DIDs and ids, purchase ids, block counts and times.
  */
 import Database from "better-sqlite3";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  createEventBus, createKey, createNode, keystoreExists, loadKey, publicKeyToDID, registerSeatAckHandler, startNode, stopNode,
+  createEventBus, createKey, createNode, keystoreExists, loadKey, publicKeyToDID, registerSeatAckHandler, registerStatusHandler, startNode, stopNode,
   parseNodeLimits, type HubNode, type NodeLimitsInput, type P2PCoreConfig, type RelayLimitsInput,
 } from "@sapps/p2p-core";
 import { globalGrantAdmit, initSeatRegistry, parseSeatLimits, recordSeatBlock, seatBlocksFor, type SeatLimitsInput } from "./registry.js";
+
+const PACKAGE_VERSION: string = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
 export type SeednodeConfig = {
   /** Names the keystore file. */
@@ -33,6 +35,8 @@ export type SeednodeConfig = {
   limits?: NodeLimitsInput;
   /** Seat-grant caps: rows per Hub DID, rows in total, and the all-Hubs grant rate. Unset fields take the defaults of `parseSeatLimits`. */
   seats?: SeatLimitsInput;
+  /** DIDs allowed to ask for the signed health report (/sapps/status/1.0.0). Empty (default): nobody. */
+  statusAllow?: readonly string[];
   now?: () => Date;
   /** Reported when a reply cannot be sent or a decision fails. Default: ignore. */
   onError?: (error: unknown) => void;
@@ -73,6 +77,10 @@ export async function startSeednode(config: SeednodeConfig): Promise<Seednode> {
     const stopHandler = await registerSeatAckHandler(node, key, (req) => recordSeatBlock(db, req, now(), seatLimits), {
       now, limits, admit: globalGrantAdmit(seatLimits, () => now().getTime()), ...(config.onError ? { onError: config.onError } : {}),
     });
+    const stopStatus = await registerStatusHandler(node, key, {
+      role: "seednode", version: PACKAGE_VERSION, info: () => ({ mode: "online" }), allow: () => config.statusAllow ?? [], now, limits,
+      ...(config.onError ? { onError: config.onError } : {}),
+    });
     await startNode(node, createEventBus());
     const started = node;
     let stopped = false;
@@ -85,6 +93,7 @@ export async function startSeednode(config: SeednodeConfig): Promise<Seednode> {
         if (stopped) return;
         stopped = true;
         await stopHandler().catch(() => {});
+        await stopStatus().catch(() => {});
         await stopNode(started);
         db.close();
       },

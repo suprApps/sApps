@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import {
-  createEventBus, createNode, createSeatAckClient, generateKeyPair, keyPairSigner, signSeatAckRequest, startNode, stopNode,
+  createEventBus, createNode, createSeatAckClient, fetchStatus, StatusError, generateKeyPair, keyPairSigner, signSeatAckRequest, startNode, stopNode,
   type HubNode, type P2PCoreConfig,
 } from "@sapps/p2p-core";
 import { initSeatRegistry, recordSeatBlock, seatBlocksFor } from "../src/registry.js";
@@ -91,6 +91,27 @@ describe("startSeednode", () => {
   });
 });
 
+describe("status report", () => {
+  it("serves a signed report with role seednode to an allowed DID only", async () => {
+    const d = tmp();
+    const asker = hubKey();
+    const stranger = hubKey();
+    const base = { seednodeId: "seed-1", dataDir: join(d, "data"), keystoreDir: join(d, "keys"), passphrase: PASS, network: network(), createKeyIfMissing: true };
+    const seed = await startSeednode({ ...base, statusAllow: [request(asker).hubDid] });
+    seeds.push(seed);
+    const open = async (signer: ReturnType<typeof hubKey>) => {
+      const n = await createNode(network(), { identity: signer });
+      nodes.push(n);
+      await startNode(n, createEventBus());
+      return n;
+    };
+    const report = await fetchStatus(await open(asker), { did: seed.did, addrs: seed.addrs });
+    expect(report).toMatchObject({ did: seed.did, role: "seednode", mode: "online", queue: null, version: "0.1.0" });
+    const refused = await fetchStatus(await open(stranger), { did: seed.did, addrs: seed.addrs }).catch((e) => e);
+    expect(refused).toBeInstanceOf(StatusError);
+    expect((refused as StatusError).code).toBe("refused");
+  });
+});
 describe("run config", () => {
   it("reads a strict config with paths relative to the file, and needs SAPPS_KS_PASS", async () => {
     const d = tmp();
