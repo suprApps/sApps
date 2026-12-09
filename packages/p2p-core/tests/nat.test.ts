@@ -7,6 +7,7 @@ import { createNode, startNode, stopNode, type HubNode } from "../src/network/no
 import {
   connect, defaultDialers, peerIdFromDid, turnServers, SAPPS_B2B_PROTOCOL, type NatDialers, type NatStage,
 } from "../src/network/nat.js";
+import { peerIdFromString } from "@libp2p/peer-id";
 import { generateKeyPair, keyPairSigner, publicKeyToDID } from "../src/identity/did.js";
 
 const config = (over: Partial<P2PCoreConfig> = {}): P2PCoreConfig => ({
@@ -32,7 +33,7 @@ const PEER_DID = publicKeyToDID(peerSigner.publicKey);
 
 const fakeStream = { id: "fake-stream" } as never;
 const fakeConnection = (opened: string[] = []) =>
-  ({ newStream: vi.fn(async (protocol: string) => { opened.push(protocol); return fakeStream; }) }) as unknown as Connection;
+  ({ remotePeer: peerIdFromString(peerIdFromDid(PEER_DID)), close: vi.fn(async () => {}), newStream: vi.fn(async (protocol: string) => { opened.push(protocol); return fakeStream; }) }) as unknown as Connection;
 
 type Plan = Partial<Record<NatStage, "ok" | "fail" | "hang">>;
 function dialers(plan: Plan) {

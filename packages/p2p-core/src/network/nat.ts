@@ -43,6 +43,15 @@ export type Dialer = (target: DialTarget, signal: AbortSignal) => Promise<Connec
 export type NatDialers = Record<NatStage, Dialer>;
 export type Resolver = (peerDID: string, peerId: string) => Promise<string[]>;
 
+/** The dialed connection is to a different peer than the one asked for (review M7). */
+export class WrongPeer extends Error {
+  readonly code = "WrongPeer";
+  constructor(expected: string) {
+    super(`WrongPeer: the connection reached a peer other than ${expected}`);
+    this.name = "WrongPeer";
+  }
+}
+
 export type NatConnection = { stream: Stream; via: NatStage };
 
 export type ConnectContext = {
@@ -162,7 +171,13 @@ export async function connect(node: HubNode, peerDID: string, config: P2PCoreCon
   for (const stage of NAT_STAGES) {
     try {
       const connection = await runStage(dialers[stage], target, limits[stage]);
-      const stream = await connection.newStream(protocol, { signal: AbortSignal.timeout(limits[stage]) });
+      // Trust the peer the Noise handshake proved, not the address that was dialed.
+      if (connection.remotePeer?.toString() !== peerId) {
+        connection.close().catch(() => {});
+        throw new WrongPeer(peerId);
+      }
+      // A relayed connection is "limited": a protocol only runs on it when asked to.
+      const stream = await connection.newStream(protocol, { signal: AbortSignal.timeout(limits[stage]), runOnLimitedConnection: true });
       return { stream, via: stage };
     } catch (error) {
       why.push(`${stage}: ${error instanceof Error ? error.message : "failed"}`);
