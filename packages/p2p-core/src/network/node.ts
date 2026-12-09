@@ -26,6 +26,7 @@ import { multiaddr } from "@multiformats/multiaddr";
 import type Database from "better-sqlite3";
 import { peerRecordSelectors, peerRecordValidators } from "./discovery.js";
 import { getRecent } from "./peerCache.js";
+import { circuitListenAddr, parseRelayLimits, relayServerService, type RelayLimitsInput } from "./relay.js";
 
 export type HubNode = Libp2p<Record<string, unknown>>;
 
@@ -60,6 +61,10 @@ export function libp2pKeyFromSigner(signer: Signer): Ed25519PrivateKey {
 export type CreateNodeOptions = {
   /** The node's identity. Without it, a fresh random key is made (tests, throwaway nodes). */
   identity?: Signer;
+  /** Run a circuit relay server (a Seednode does). Unset fields take the safe defaults in relay.ts. */
+  relayServer?: RelayLimitsInput;
+  /** Reserve a slot on each of `config.seednodeEndpoints`, so clients can reach this node through them. */
+  reserveOnSeednodes?: boolean;
 };
 
 /** Build a libp2p node from config. It is not listening until `startNode`. */
@@ -70,7 +75,9 @@ export async function createNode(config: P2PCoreConfig, options: CreateNodeOptio
   const node = await createLibp2p({
     privateKey,
     start: false,
-    addresses: { listen: cfg.listenAddrs },
+    addresses: {
+      listen: [...cfg.listenAddrs, ...(options.reserveOnSeednodes ? cfg.seednodeEndpoints.map(circuitListenAddr) : [])],
+    },
     transports: [
       tcp(),
       circuitRelayTransport(), // WebRTC needs it: relayed dials are how two NATed hubs find each other first
@@ -81,6 +88,7 @@ export async function createNode(config: P2PCoreConfig, options: CreateNodeOptio
     streamMuxers: [yamux()],
     peerDiscovery: cfg.bootstrapPeers.length > 0 ? [bootstrap({ list: cfg.bootstrapPeers })] : [],
     services: {
+      ...(options.relayServer ? { relay: relayServerService(parseRelayLimits(options.relayServer)) } : {}),
       identify: identify(),
       ping: ping(),
       dht: kadDHT({
