@@ -210,7 +210,7 @@ export async function registerB2BHandler(node: HubNode, ctx: ReceiveContext, opt
     } finally {
       await stream.close().catch(() => {});
     }
-  });
+  }, { runOnLimitedConnection: true }); // Hubs are reached through a Seednode relay; the relay's data and time limits still apply
 
   return async () => {
     await node.unhandle(SAPPS_B2B_PROTOCOL);

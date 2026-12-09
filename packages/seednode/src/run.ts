@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { z } from "zod";
-import { P2PCoreConfigSchema } from "@sapps/p2p-core";
+import { P2PCoreConfigSchema, RelayLimitsSchema } from "@sapps/p2p-core";
 import { startSeednode, type Seednode } from "./seednode.js";
 
 export const SeednodeRunConfigSchema = z.strictObject({
@@ -20,6 +20,8 @@ export const SeednodeRunConfigSchema = z.strictObject({
   /** Make the key on the first start. Default false: a lost key file should stop the Seednode. */
   createKeyIfMissing: z.boolean().default(false),
   network: P2PCoreConfigSchema,
+  /** Relay limits; every field is optional and has a safe default (see p2p-core relay.ts). */
+  relay: RelayLimitsSchema.optional(),
 });
 export type SeednodeRunConfig = z.infer<typeof SeednodeRunConfigSchema>;
 
@@ -60,6 +62,6 @@ export async function runSeednode(config: SeednodeRunConfig, env: { SAPPS_KS_PAS
   if (!env.SAPPS_KS_PASS) throw new InvalidSeednodeConfig("set SAPPS_KS_PASS to the keystore passphrase");
   return startSeednode({
     seednodeId: config.seednodeId, dataDir: config.dataDir, keystoreDir: config.keystoreDir, passphrase: env.SAPPS_KS_PASS,
-    createKeyIfMissing: config.createKeyIfMissing, network: config.network,
+    createKeyIfMissing: config.createKeyIfMissing, network: config.network, ...(config.relay ? { relay: config.relay } : {}),
   });
 }

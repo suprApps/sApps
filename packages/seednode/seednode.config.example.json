@@ -3,6 +3,7 @@
   "dataDir": "./.seednode/data",
   "keystoreDir": "./.seednode/keys",
   "createKeyIfMissing": true,
+  "relay": { "maxReservations": 64, "reservationTtlMs": 3600000, "dataLimitBytes": 2097152, "durationLimitMs": 120000, "maxInboundHopStreams": 64, "maxOutboundStopStreams": 64 },
   "network": {
     "listenAddrs": ["/ip4/0.0.0.0/tcp/4100"],
     "bootstrapPeers": [],

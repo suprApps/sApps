@@ -8,3 +8,4 @@ export * from "./b2bTransport.js";
 export * from "./presence.js";
 export * from "./seatAck.js";
 export * from "./blockExchange.js";
+export * from "./relay.js";
