@@ -11,3 +11,5 @@ export * from "./blockExchange.js";
 export * from "./relay.js";
 export * from "./limits.js";
 export * from "./rateLimit.js";
+export * from "./status.js";
+export * from "./monitor.js";
