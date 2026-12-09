@@ -27,6 +27,7 @@ import type Database from "better-sqlite3";
 import { peerRecordSelectors, peerRecordValidators } from "./discovery.js";
 import { getRecent } from "./peerCache.js";
 import { circuitListenAddr, parseRelayLimits, relayServerService, type RelayLimitsInput } from "./relay.js";
+import { parseNodeLimits, type NodeLimitsInput } from "./limits.js";
 
 export type HubNode = Libp2p<Record<string, unknown>>;
 
@@ -65,6 +66,8 @@ export type CreateNodeOptions = {
   relayServer?: RelayLimitsInput;
   /** Reserve a slot on each of `config.seednodeEndpoints`, so clients can reach this node through them. */
   reserveOnSeednodes?: boolean;
+  /** Connection caps (see limits.ts). Unset fields take the safe defaults. Stream and rate caps are applied by each protocol handler. */
+  limits?: NodeLimitsInput;
 };
 
 /** Build a libp2p node from config. It is not listening until `startNode`. */
@@ -72,8 +75,20 @@ export async function createNode(config: P2PCoreConfig, options: CreateNodeOptio
   const cfg = parseP2PConfig(config);
   const privateKey = options.identity ? libp2pKeyFromSigner(options.identity) : await generateKeyPair("Ed25519");
 
+  const limits = parseNodeLimits(options.limits);
+  let created: HubNode | null = null;
+
   const node = await createLibp2p({
     privateKey,
+    connectionManager: {
+      maxConnections: limits.maxConnections,
+      maxIncomingPendingConnections: limits.maxIncomingPendingConnections,
+      inboundConnectionThreshold: limits.inboundConnectionThreshold,
+    },
+    connectionGater: {
+      // One peer may not fill the connection table: its extra inbound connections are closed.
+      denyInboundUpgradedConnection: (peerId) => (created?.getConnections(peerId).length ?? 0) >= limits.maxConnectionsPerPeer,
+    },
     start: false,
     addresses: {
       listen: [...cfg.listenAddrs, ...(options.reserveOnSeednodes ? cfg.seednodeEndpoints.map(circuitListenAddr) : [])],
@@ -100,6 +115,7 @@ export async function createNode(config: P2PCoreConfig, options: CreateNodeOptio
       }),
     },
   }) as HubNode;
+  created = node;
   settings.set(node, cfg);
   return node;
 }

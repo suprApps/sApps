@@ -9,7 +9,8 @@
 import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { z } from "zod";
-import { P2PCoreConfigSchema, RelayLimitsSchema } from "@sapps/p2p-core";
+import { NodeLimitsSchema, P2PCoreConfigSchema, RelayLimitsSchema } from "@sapps/p2p-core";
+import { SeatLimitsSchema } from "./registry.js";
 import { startSeednode, type Seednode } from "./seednode.js";
 
 export const SeednodeRunConfigSchema = z.strictObject({
@@ -22,6 +23,10 @@ export const SeednodeRunConfigSchema = z.strictObject({
   network: P2PCoreConfigSchema,
   /** Relay limits; every field is optional and has a safe default (see p2p-core relay.ts). */
   relay: RelayLimitsSchema.optional(),
+  /** Connection, stream and rate caps; every field is optional and has a safe default (see p2p-core limits.ts). */
+  limits: NodeLimitsSchema.optional(),
+  /** Seat-grant caps; every field is optional and has a safe default (see registry.ts). */
+  seats: SeatLimitsSchema.optional(),
 });
 export type SeednodeRunConfig = z.infer<typeof SeednodeRunConfigSchema>;
 
@@ -63,5 +68,6 @@ export async function runSeednode(config: SeednodeRunConfig, env: { SAPPS_KS_PAS
   return startSeednode({
     seednodeId: config.seednodeId, dataDir: config.dataDir, keystoreDir: config.keystoreDir, passphrase: env.SAPPS_KS_PASS,
     createKeyIfMissing: config.createKeyIfMissing, network: config.network, ...(config.relay ? { relay: config.relay } : {}),
+    ...(config.limits ? { limits: config.limits } : {}), ...(config.seats ? { seats: config.seats } : {}),
   });
 }

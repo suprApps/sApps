@@ -9,3 +9,5 @@ export * from "./presence.js";
 export * from "./seatAck.js";
 export * from "./blockExchange.js";
 export * from "./relay.js";
+export * from "./limits.js";
+export * from "./rateLimit.js";

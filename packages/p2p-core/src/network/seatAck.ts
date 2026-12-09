@@ -23,6 +23,7 @@ import { publicKeyToDID, signDetachedWith, verifyDetached, type Signer } from ".
 import { requesterFromPeerId } from "../storage/blockPolicy.js";
 import { readFrame, writeFrame } from "./b2bTransport.js";
 import type { HubNode } from "./node.js";
+import { dropStream, parseNodeLimits, peerKey, rateLimiterFor, streamOptions, type NodeLimitsInput } from "./limits.js";
 
 export const SAPPS_SEAT_ACK_PROTOCOL = "/sapps/seat-ack/1.0.0";
 export const SEAT_ACK_REQUEST_DOMAIN = "sapps.seat-ack-request.v1";
@@ -150,9 +151,19 @@ export async function registerSeatAckHandler(
   node: HubNode,
   signer: Signer,
   decide: SeatAckDecision,
-  opts: { now?: () => Date; readTimeoutMs?: number; onError?: (error: unknown) => void } = {},
+  opts: {
+    now?: () => Date;
+    readTimeoutMs?: number;
+    onError?: (error: unknown) => void;
+    /** Stream and per-peer rate caps (limits.ts). Unset fields take the safe defaults. */
+    limits?: NodeLimitsInput;
+    /** A cap on all peers together (the Seednode's global grant rate). Called only after the per-peer check passes. */
+    admit?: () => boolean;
+  } = {},
 ): Promise<() => Promise<void>> {
   const now = opts.now ?? (() => new Date());
+  const limits = parseNodeLimits(opts.limits);
+  const limiter = rateLimiterFor(limits, "seatAck", () => now().getTime());
   const reply = async (stream: Stream, r: Omit<SeatAckReply, "type" | "seednodeDid" | "signature" | "repliedAt">) => {
     try {
       await writeFrame(stream, JSON.stringify(signSeatAckReply(signer, { ...r, repliedAt: now().toISOString() })));
@@ -165,6 +176,9 @@ export async function registerSeatAckHandler(
 
   await node.handle(SAPPS_SEAT_ACK_PROTOCOL, async (stream: Stream, connection: Connection) => {
     try {
+      // Over its rate: drop the stream. Nothing is read, verified, signed or stored for it
+      // (a signed refusal would cost the Seednode more than the flooder's request cost).
+      if (!limiter.allow(peerKey(connection)) || (opts.admit && !opts.admit())) return dropStream(stream);
       let raw: unknown;
       try {
         raw = JSON.parse(await readFrame(stream, MAX_FRAME, AbortSignal.timeout(opts.readTimeoutMs ?? 10_000)));
@@ -192,7 +206,7 @@ export async function registerSeatAckHandler(
     } finally {
       await stream.close().catch(() => {});
     }
-  });
+  }, streamOptions(limits.streams.seatAck));
   return async () => {
     await node.unhandle(SAPPS_SEAT_ACK_PROTOCOL);
   };
