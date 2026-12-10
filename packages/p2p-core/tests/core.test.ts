@@ -11,6 +11,7 @@ import { generateKeyPair, keyPairSigner, publicKeyToDID } from "../src/identity/
 import { pendingCount } from "../src/messaging/outboundQueue.js";
 import { putBlock, getBlock } from "../src/storage/helia.js";
 import type { B2BTransaction } from "@sapps/shared-schemas";
+import { fetchStatus } from "../src/network/status.js";
 import * as api from "../src/index.js";
 
 const config = (over: Partial<P2PCoreConfig> = {}): P2PCoreConfig => ({
@@ -52,6 +53,37 @@ async function core(over: Partial<Parameters<typeof createP2PCore>[0]> = {}) {
 const tx = (fromDid: string, toDid: string): B2BTransaction => ({
   "@context": "https://sApps.io/vocab/v1", type: "B2BTransaction", transactionId: randomUUID(), fromHub: fromDid, toHub: toDid,
   vertical: "Farm", module: "P2P", payload: { n: 1 }, signedBy: `${fromDid}#${fromDid.slice("did:key:".length)}`, timestamp: new Date().toISOString(),
+});
+
+describe("createP2PCore status option", () => {
+  const dids = () => { const s = keyPairSigner(generateKeyPair()); return { s, did: publicKeyToDID(s.publicKey) }; };
+
+  it("serves a signed report to an allowed DID only, reads mode and queue live, and stops with the core", async () => {
+    const asker = await core();
+    const stranger = await core();
+    let mode: "online" | "island" = "island";
+    const { c: server } = await core({ status: { allow: [asker.c.did], role: "hub", version: "9.9.9", mode: () => mode, queue: () => 7 } });
+    await server.start(); await asker.c.start(); await stranger.c.start();
+    const target = { did: server.did, addrs: server.node!.getMultiaddrs().map((a) => a.toString()) };
+    expect(await fetchStatus(asker.c.node!, target)).toMatchObject({ did: server.did, role: "hub", mode: "island", queue: 7, version: "9.9.9" });
+    mode = "online";
+    expect((await fetchStatus(asker.c.node!, target)).mode).toBe("online");
+    await expect(fetchStatus(stranger.c.node!, target)).rejects.toMatchObject({ code: "refused" });
+    await server.stop();
+    await expect(fetchStatus(asker.c.node!, target, { signal: AbortSignal.timeout(1_500) })).rejects.toMatchObject({ code: "unreachable" });
+  });
+
+  it("serves nobody when allow is empty, and refuses a bad entry or a missing network with a typed error", async () => {
+    const asker = await core();
+    const { c: server } = await core({ status: { allow: [], role: "hub", version: "1.0.0", mode: () => "online" } });
+    await server.start(); await asker.c.start();
+    await expect(fetchStatus(asker.c.node!, { did: server.did, addrs: server.node!.getMultiaddrs().map((a) => a.toString()) })).rejects.toMatchObject({ code: "refused" });
+    const status = { role: "hub" as const, version: "1.0.0", mode: () => "online" as const };
+    const db = new Database(":memory:");
+    const signer = dids().s;
+    await expect(createP2PCore({ signer, db, network: config(), status: { ...status, allow: ["did:key:zBad"] } })).rejects.toBeInstanceOf(InvalidP2PCoreOptions);
+    await expect(createP2PCore({ signer, db, transport: async () => {}, status: { ...status, allow: [] } })).rejects.toBeInstanceOf(InvalidP2PCoreOptions);
+  });
 });
 
 describe("createP2PCore", () => {
