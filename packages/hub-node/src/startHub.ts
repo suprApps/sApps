@@ -12,13 +12,13 @@
  * handle), and the ERP gets a custody `sign` function built on it.
  */
 
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import Database from "better-sqlite3";
 import { PublicHubMetadataSchema, VERTICAL_MODULES, type ErpModule, type Vertical } from "@sapps/shared-schemas";
 import {
-  createKey, createP2PCore, createSeatAckClient, drainNow, hubNameFor, keystoreExists, loadKey, pendingCount, startPresence,
+  createKey, createP2PCore, createSeatAckClient, drainNow, hubNameFor, isDidKey, keystoreExists, loadKey, pendingCount, startPresence,
   type SeednodeContact,
   type HubProfile, type Presence, type EventBus, type HubNode, type KeystoreHandle, type P2PCore, type P2PCoreConfig, type TransportFn,
 } from "@sapps/p2p-core";
@@ -36,6 +36,8 @@ import { custodySignerFor, verifyCustodySignature } from "./custodyCrypto.js";
 import { createHubAgent, type HubAgent, type HubAgentConfig } from "./agentWiring.js";
 import { createErpAgentDomainApi } from "./agentDomainApi.js";
 import { buildAgentHubState } from "./agentHubState.js";
+
+const PACKAGE_VERSION: string = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
 export class InvalidHubConfig extends Error {
   constructor(detail: string) {
@@ -126,6 +128,11 @@ export type HubConfig = {
    * seatAck.ts). Ignored when `seatAck` is given.
    */
   seednode?: SeednodeContact;
+  /**
+   * DIDs allowed to ask this Hub for its signed health report (`/sapps/status/1.0.0`): role, network mode,
+   * queue size, version. Each must be a did:key. Empty or missing (default): nobody. Needs `network`.
+   */
+  statusAllow?: readonly string[];
   /** Delivers a signed envelope to another Hub, for a Hub with no libp2p node (tests, custom transports). */
   transport?: TransportFn;
   newId?: () => string;
@@ -181,6 +188,10 @@ export async function startHub(config: HubConfig): Promise<Hub> {
   }
   if ((config.network === undefined) === (config.transport === undefined)) {
     throw new InvalidHubConfig("give exactly one of `network` (libp2p) or `transport`");
+  }
+  if (config.statusAllow !== undefined) {
+    if (!Array.isArray(config.statusAllow) || !config.statusAllow.every(isDidKey)) throw new InvalidHubConfig("statusAllow must be a list of did:key DIDs");
+    if (config.statusAllow.length > 0 && !config.network) throw new InvalidHubConfig("`statusAllow` needs `network`");
   }
   if (config.billing) {
     if (!PublicHubMetadataSchema.pick({ hubId: true }).safeParse(config.billing).success) throw new InvalidHubConfig("billing.hubId is not valid");
@@ -264,10 +275,15 @@ async function startWithKey(
   // 3. P2P pipeline (p2p-core createP2PCore). The keystore handle signs and is the node identity;
   // queue.db holds the outbound queue, replay records (a replay is refused across restarts) and the
   // peer cache. Nothing listens until step 5, after the ERP is ready for inbound messages.
+  // Read by the status handler on each request; set from the real start result below.
+  let liveMode: "online" | "island" = config.network ? "island" : "online";
   const p2p = await createP2PCore({
     signer: key,
     db: queue,
     ...(config.network ? { network: config.network } : { transport: config.transport! }),
+    ...(config.network
+      ? { status: { allow: config.statusAllow ?? [], role: "hub" as const, version: PACKAGE_VERSION, mode: () => liveMode, queue: () => pendingCount(queue) } }
+      : {}),
     ...(config.replayWindowMs !== undefined ? { replayWindowMs: config.replayWindowMs } : {}),
   });
   network.core = p2p;
@@ -324,7 +340,7 @@ async function startWithKey(
 
   // Live network mode: island after the last peer goes, online when one comes back. A Hub with a
   // custom transport starts online; its transport layer reports changes on the same events.
-  let liveMode: "online" | "island" = p2p.node ? (networkMode ?? "island") : "online";
+  liveMode = p2p.node ? (networkMode ?? "island") : "online";
   bus.on("PeerReconnected", () => { liveMode = "online"; });
   bus.on("PeerDisconnected", () => { liveMode = "island"; });
 

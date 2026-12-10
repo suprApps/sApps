@@ -94,6 +94,16 @@ export function didToPublicKey(did: string): Uint8Array {
   return multicodec.slice(2);
 }
 
+/** True for a well-formed Ed25519 did:key (the form this package writes). */
+export function isDidKey(did: unknown): did is string {
+  if (typeof did !== 'string' || did.length > 200) return false;
+  try {
+    return publicKeyToDID(didToPublicKey(did)) === did;
+  } catch {
+    return false;
+  }
+}
+
 /** Generate a new Ed25519 keypair. */
 export function generateKeyPair(): KeyPair {
   const privateKey = ed25519.utils.randomPrivateKey();

@@ -60,6 +60,8 @@ export const HubRunConfigSchema = z.strictObject({
     /** PEM files, relative to this config file. The key file should be readable by the Hub's user only. */
     tls: z.strictObject({ certFile: z.string().min(1), keyFile: z.string().min(1) }).optional(),
   }).optional(),
+  /** DIDs that may ask for the signed health report (/sapps/status/1.0.0). Default: none. Needs `network` to have any entry. */
+  statusAllow: z.array(z.string().startsWith("did:key:").max(200)).max(100).default([]),
   /** The Seednode that confirms seat purchases (needs `network`); printed by `pnpm -F @sapps/seednode start`. */
   seednode: z.strictObject({
     did: z.string().startsWith("did:key:").max(200),
@@ -149,6 +151,7 @@ export async function runHub(config: HubRunConfig, env: { SAPPS_KS_PASS?: string
       ? { network: config.network, ...(config.announce ? { announce: { hubId: config.tenancyHubId } } : {}) }
       : { transport: async () => { throw new Error("offline: no network configured"); } }),
     ...(config.seednode ? { seednode: config.seednode } : {}),
+    statusAllow: config.statusAllow,
     agent: { hubId: config.tenancyHubId },
   });
 

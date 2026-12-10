@@ -3,6 +3,7 @@ export {
   generateKeyPair,
   publicKeyToDID,
   didToPublicKey,
+  isDidKey,
   buildDIDDocument,
   signPayload,
   verifyEnvelope,

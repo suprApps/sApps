@@ -22,7 +22,7 @@
  */
 import type Database from "better-sqlite3";
 import type { Helia } from "helia";
-import { publicKeyToDID, type Signer } from "./identity/did.js";
+import { isDidKey, publicKeyToDID, type Signer } from "./identity/did.js";
 import { createEventBus, type EventBus } from "./messaging/bus.js";
 import { initOutboundQueue } from "./messaging/outboundQueue.js";
 import { SqliteReplayGuard } from "./messaging/replayGuard.js";
@@ -32,6 +32,7 @@ import type { P2PCoreConfig } from "./config.js";
 import { createNode, startNode, stopNode, type HubNode } from "./network/node.js";
 import { initPeerCache } from "./network/peerCache.js";
 import { initHubDirectory } from "./network/hubDirectory.js";
+import { registerStatusHandler } from "./network/status.js";
 import { createLibp2pTransport, registerB2BHandler } from "./network/b2bTransport.js";
 import { closeHelia, initHelia, type StorageEnv } from "./storage/helia.js";
 import { initBlockClasses, type ClassifiedStore } from "./storage/blockPolicy.js";
@@ -52,6 +53,18 @@ export type P2PCoreOptions = {
   /** Open Helia block storage. Default: none. */
   storage?: { env: StorageEnv; basePath: string };
   bus?: EventBus;
+  /**
+   * Serve the signed health report (`/sapps/status/1.0.0`) from `start()` on. Needs `network`. Only the DIDs
+   * in `allow` get a report; empty means nobody. Each entry must be a did:key. `mode` and `queue` are
+   * read on every request. Stopped by `stop()`.
+   */
+  status?: {
+    allow: readonly string[];
+    role: "hub" | "seednode";
+    version: string;
+    mode: () => "online" | "island";
+    queue?: () => number | null;
+  };
 };
 
 export type P2PCore = {
@@ -98,6 +111,11 @@ export async function createP2PCore(options: P2PCoreOptions): Promise<P2PCore> {
   if (typeof options.signer?.sign !== "function" || !(options.signer.publicKey instanceof Uint8Array)) {
     throw new InvalidP2PCoreOptions("signer needs publicKey and sign()");
   }
+  if (options.status) {
+    if (!options.network) throw new InvalidP2PCoreOptions("`status` needs `network`");
+    if (!Array.isArray(options.status.allow) || !options.status.allow.every(isDidKey)) throw new InvalidP2PCoreOptions("status.allow must be a list of did:key DIDs");
+    if (typeof options.status.mode !== "function") throw new InvalidP2PCoreOptions("status.mode must be a function");
+  }
   const { signer, db } = options;
   const did = publicKeyToDID(signer.publicKey);
   const bus = options.bus ?? createEventBus();
@@ -132,6 +150,7 @@ export async function createP2PCore(options: P2PCoreOptions): Promise<P2PCore> {
   let networkMode: "online" | "island" | null = null;
   let stopHandler: (() => Promise<void>) | null = null;
   let stopBlockHandler: (() => Promise<void>) | null = null;
+  let stopStatusHandler: (() => Promise<void>) | null = null;
   let started = false;
   let stopped = false;
 
@@ -169,6 +188,15 @@ export async function createP2PCore(options: P2PCoreOptions): Promise<P2PCore> {
       if (!node || !options.network) return null;
       stopHandler = await registerB2BHandler(node, { bus, hubDid: did, replayGuard: ctx.replayGuard! });
       if (store) stopBlockHandler = await registerBlockHandler(node, store, { onError: (error) => bus.emit("BusError", { event: "block-serve", error }) });
+      if (options.status) {
+        const s = options.status;
+        const allow = [...s.allow];
+        stopStatusHandler = await registerStatusHandler(node, signer, {
+          role: s.role, version: s.version, allow: () => allow,
+          info: () => ({ mode: s.mode(), queue: s.queue?.() ?? null }),
+          onError: (error) => bus.emit("BusError", { event: "status", error }),
+        });
+      }
       const onReady = (e: { mode: "online" | "island" }) => { networkMode = e.mode; };
       bus.once("NodeReady", onReady);
       await startNode(node, bus, { peerCache: db });
@@ -183,6 +211,7 @@ export async function createP2PCore(options: P2PCoreOptions): Promise<P2PCore> {
       stopSend();
       stopDrain();
       try { await stopHandler?.(); } catch { /* the node is stopping anyway */ }
+      try { await stopStatusHandler?.(); } catch { /* the node is stopping anyway */ }
       try { await stopBlockHandler?.(); } catch { /* the node is stopping anyway */ }
       try { if (node) await stopNode(node); } catch { /* nothing more to do */ }
       try { if (helia) await closeHelia(helia); } catch { /* nothing more to do */ }
