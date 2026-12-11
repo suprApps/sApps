@@ -2,6 +2,8 @@
 
 Status: proposed
 
+Review: changes needed (see spec-review.md). The decision to run turns: on 443 for the real test rests on Node support that evidence contradicts: the default libjuice ICE backend of node-datachannel is UDP only (spec F21). Add a Node-side test or a non-WebRTC fallback before accepting.
+
 ## Context
 On a network where only port 443 is open, or where UDP is blocked, plain TURN over UDP fails. `nat.ts` already counts `turn:` and `turns:` URLs as TURN servers (`isTurn`). ICE servers come from config and are never hard-coded. ([spec s.3](../connectivity-spec.md))
 

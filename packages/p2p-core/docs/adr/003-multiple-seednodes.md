@@ -2,6 +2,8 @@
 
 Status: proposed
 
+Review: approved (independent review, 2026-12-11). Code claims hold (node.ts maps seednodeEndpoints to circuit listen addrs, nat.ts uses Promise.any). Note: startHub never sets reserveOnSeednodes, so the Hub-side reservation is wired only in tests; add that to the work list.
+
 ## Context
 One Seednode is the only relay and bootstrap point in tests. If it is down, a private Hub cannot be reached, and a browser cannot start ([spec s.4, 5](../connectivity-spec.md)). `seednodeEndpoints` in config is already a list, and `nat.ts` and `node.ts` already loop over it. The mesh must keep working with no controller (goal 3), so the Seednodes must not become a central controller either.
 

@@ -2,6 +2,8 @@
 
 Status: proposed
 
+Review: approved (independent review, 2026-12-11). Every code claim holds (relay 2 MiB / 120 s, no TLS listener, node.ts imports tcp). Option 2 unverified note is now settled: WebTransport is in Firefox 114 and Safari 26.4 (see spec F16).
+
 ## Context
 A browser cannot use TCP and cannot listen. It can dial WebSockets, WebTransport, and WebRTC. Today the Seednode has no TLS listener, so a browser cannot reach it ([spec s.2](../connectivity-spec.md)). The Seednode must also work when only port 443 is open.
 

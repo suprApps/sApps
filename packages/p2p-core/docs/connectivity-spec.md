@@ -44,7 +44,7 @@ A Hub is "reachable" or "private". A private Hub keeps a relay reservation on a 
 - No role flag in code. A Seednode and a Hub differ only by options (`relayServer`, `reserveOnSeednodes`).
 - Mobile has no owner decision (ADR-005).
 
-Review: pending
+Review: changes needed (see spec-review.md)
 
 ---
 
@@ -79,7 +79,7 @@ ADR-001 decides `/tls/ws` first, WebTransport and WebRTC Direct later.
 - No browser node factory with `webSockets` + `circuitRelayTransport` + `webRTC` and no TCP.
 - WebTransport and WebRTC Direct are not wired and not evaluated on our versions.
 
-Review: pending
+Review: approved (independent review, 2026-12-11, see spec-review.md)
 
 ---
 
@@ -119,7 +119,7 @@ Chain rules to add:
 - No dial gate: a peer record can send us to loopback or RFC1918 addresses (review M1, PRINCIPLES rule 8).
 - Hub advertises LAN addresses; it does not learn if it is reachable (no AutoNAT).
 
-Review: pending
+Review: changes needed (see spec-review.md)
 
 ---
 
@@ -143,7 +143,7 @@ Review: pending
 - Single Seednode in all tests.
 - Review H3 (cache poisoning by `hubId`) and M4 (DHT value size) are open findings; they must be closed before this section's target is real.
 
-Review: pending
+Review: changes needed (see spec-review.md)
 
 ---
 
@@ -178,7 +178,7 @@ Failure table. Each row needs a model test (goal 4 milestone 3) and, where marke
 - The model that checks these rules over seeded runs does not exist yet (goal 4 milestone 3).
 - Real restart of Hub and Seednode as services is goal 3, not here.
 
-Review: pending
+Review: approved (independent review, 2026-12-11, see spec-review.md)
 
 ---
 
@@ -226,7 +226,7 @@ A value outside its range stops start-up (`InvalidNodeLimits`, `InvalidRelayLimi
 - No browser-side limit config.
 - No limit on bytes relayed per Hub per day (a Hub can open many 2 MiB circuits). The numbers need an owner decision.
 
-Review: pending
+Review: changes needed (see spec-review.md)
 
 ---
 
@@ -250,7 +250,7 @@ Review: pending
 - No key storage design for the browser, and none for mobile.
 - Persistence guarantees (the browser may evict data) are **UNVERIFIED** and not in this spec.
 
-Review: pending
+Review: approved (independent review, 2026-12-11, see spec-review.md)
 
 ---
 
@@ -271,7 +271,7 @@ Mobile also has: background limits (sockets close when the app sleeps), network 
 - No owner decision on runtime.
 - No device test plan.
 
-Review: pending
+Review: approved (independent review, 2026-12-11, see spec-review.md)
 
 ---
 
@@ -291,7 +291,7 @@ Review: pending
 | R-10 | Relay circuits last 120 s and 2 MiB. Long streams over relay will reset. | s.3, 6 | App must use short exchanges; check with the B2B flow. |
 | R-11 | Facts marked UNVERIFIED below may be wrong. | all | Check against the pinned versions before an ADR is accepted. |
 
-Review: pending
+Review: changes needed (see spec-review.md)
 
 ---
 
@@ -310,16 +310,16 @@ Checked 2026-12-10 against `main` branches. Pinned versions in `package.json` ma
 | F7 | A browser cannot learn its public IP and port by Identify, because each connection uses a new port. STUN is the only browser mechanism. | Verified | [webrtc spec](https://github.com/libp2p/specs/blob/master/webrtc/webrtc.md) |
 | F8 | The WebRTC spec says that for two non-browser nodes, hole punching with DCUtR over TCP or QUIC is the more efficient way. | Verified | same |
 | F9 | DCUtR (`@libp2p/dcutr`) exists in js-libp2p. Its README example uses TCP. The protocol defines TCP and QUIC address handling only, with up to 3 attempts. | Verified | [dcutr README](https://github.com/libp2p/js-libp2p/blob/main/packages/protocol-dcutr/README.md), [DCUtR spec](https://github.com/libp2p/specs/blob/master/relay/DCUtR.md) |
-| F10 | DCUtR works **in browsers**. | **UNVERIFIED.** Neither the README nor the spec says it. A browser cannot use TCP or QUIC. Treat as "no". |  |
+| F10 | DCUtR works **in browsers**. | **Not supported today (independent review 2026-12-11).** js-libp2p's DCUtR code says it supports TCP only and dials only addresses the node's transports can dial. A browser has no TCP or QUIC and no public listen address (F7). No source states it in words. | [dcutr.ts](https://github.com/libp2p/js-libp2p/blob/main/packages/protocol-dcutr/src/dcutr.ts), [dcutr README](https://github.com/libp2p/js-libp2p/blob/main/packages/protocol-dcutr/README.md) |
 | F11 | AutoNAT v2 exists (`@libp2p/autonat-v2`). It confirms whether our addresses are dialable. It does **not** do hole punching. | Verified | [autonat-v2 README](https://github.com/libp2p/js-libp2p/blob/main/packages/protocol-autonat-v2/README.md) |
-| F12 | AutoNAT v2 works in browsers. | **UNVERIFIED.** README only shows a `<script>` tag install. |  |
+| F12 | AutoNAT v2 works in browsers. | **Verified, narrow (independent review 2026-12-11).** The package is built and tested in Chrome, Firefox and web workers in CI. It is of little use in a browser, which has no dialable address. | [autonat-v2 package.json](https://github.com/libp2p/js-libp2p/blob/main/packages/protocol-autonat-v2/package.json) |
 | F13 | Circuit relay v2 server: "will not work in browsers". The client transport works. Server defaults: 15 reservations, TTL 7 200 000 ms, default limits applied. | Verified | [circuit-relay-v2 source](https://github.com/libp2p/js-libp2p/blob/main/packages/transport-circuit-relay-v2/src/index.ts) |
 | F14 | Circuit relay v2 limits are per connection: a duration (seconds) and a data cap per direction. The relay resets streams that pass them. Reservations must be refreshed by the client. A reservation dies if the client disconnects. | Verified | [circuit-v2 spec](https://github.com/libp2p/specs/blob/master/relay/circuit-v2.md) |
-| F15 | `@libp2p/kad-dht` works in browsers. | **UNVERIFIED.** README does not mention it. Our own design keeps browsers off the DHT. |  |
-| F16 | WebTransport support in Safari and Firefox. | **UNVERIFIED.** The MDN fetch returned nothing usable. |  |
-| F17 | Mixed content: an HTTPS page cannot open plain `ws://`. | **UNVERIFIED** in libp2p sources. Standard browser rule. |  |
-| F18 | Ed25519 in WebCrypto, in every target browser. | **UNVERIFIED.** |  |
-| F19 | UPnP / NAT-PMP service in js-libp2p and its browser support. The CONFIGURATION.md table of contents lists a section "Configuring UPnP NAT Traversal" with "Browser support", but I did not read it. | **UNVERIFIED** |  |
-| F20 | The 128 KiB per-circuit default of libp2p quoted in `relay.ts`. | **UNVERIFIED** here (taken from our code comment). |  |
-| F21 | TURN over TLS (`turns:`) on port 443 works through the browser's `RTCPeerConnection` and Node's WebRTC stack. | **UNVERIFIED.** `nat.ts` already treats `turns:` as a TURN URL (`isTurn`). |  |
+| F15 | `@libp2p/kad-dht` works in browsers. | **Verified, narrow (independent review 2026-12-11).** The package has a browser build entry and runs Chrome, Firefox and web-worker tests in CI. Our design still keeps browsers off the DHT. | [kad-dht package.json](https://github.com/libp2p/js-libp2p/blob/main/packages/kad-dht/package.json) |
+| F16 | WebTransport support in Safari and Firefox. | **Verified (independent review 2026-12-11).** MDN compat data: Chrome 97, Firefox 114, Safari 26.4 (and iOS Safari). Safari support is very new. | [MDN browser-compat-data WebTransport.json](https://github.com/mdn/browser-compat-data/blob/main/api/WebTransport.json) |
+| F17 | Mixed content: an HTTPS page cannot open plain `ws://`. | **Verified (independent review 2026-12-11).** MDN describes mixed-content blocking; websocket.org states browsers refuse ws:// from HTTPS pages. Not checked: the loopback exception (ws://localhost) in each browser. | [MDN Mixed content](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Mixed_content), [websocket.org wss vs ws](https://websocket.org/reference/wss-vs-ws/) |
+| F18 | Ed25519 in WebCrypto, in every target browser. | **Verified for the algorithm (independent review 2026-12-11).** MDN compat data: Chrome 137, Firefox 129, Safari 17 (iOS mirrors). Not checked: non-extractable Ed25519 keys and key storage in IndexedDB. | [MDN browser-compat-data SubtleCrypto.json](https://github.com/mdn/browser-compat-data/blob/main/api/SubtleCrypto.json) |
+| F19 | UPnP / NAT-PMP service in js-libp2p and its browser support. | **Verified (independent review 2026-12-11).** `@libp2p/upnp-nat` exists. Under Node it tries UPnP for TCP listeners by default. NAT-PMP is off by default. Browsers cannot use it. Needs a non-loopback IPv4 listener and a UPnP router. Docs disagree on the export name (`uPnPNAT` vs `uPnPNATService`). | [CONFIGURATION.md](https://github.com/libp2p/js-libp2p/blob/main/doc/CONFIGURATION.md), [upnp-nat README](https://github.com/libp2p/js-libp2p/blob/main/packages/upnp-nat/README.md) |
+| F20 | The 128 KiB per-circuit default of libp2p quoted in `relay.ts`. | **Verified (independent review 2026-12-11).** `DEFAULT_DATA_LIMIT = BigInt(1 << 17)` (128 KiB) and `DEFAULT_DURATION_LIMIT` 2 min. Reservation store 15, max reservation TTL 2 h. | [constants.ts](https://github.com/libp2p/js-libp2p/blob/main/packages/transport-circuit-relay-v2/src/constants.ts) |
+| F21 | TURN over TLS (`turns:`) on port 443 works through the browser's `RTCPeerConnection` and Node's WebRTC stack. | **UNVERIFIED, evidence against in Node (independent review 2026-12-11).** Browsers: `turns:` is a defined scheme (MDN). Node: `@libp2p/webrtc` uses `node-datachannel`. Its default ICE backend libjuice supports UDP only, and libdatachannel's default build logs that TCP and TLS TURN are not supported and skips the server. Not confirmed: which backend the node-datachannel prebuilt binary uses. Test before ADR-006 is accepted. | [libjuice README](https://github.com/paullouisageneau/libjuice), [libdatachannel README](https://github.com/paullouisageneau/libdatachannel), [webrtc package.json](https://github.com/libp2p/js-libp2p/blob/main/packages/transport-webrtc/package.json), [MDN RTCPeerConnection](https://developer.mozilla.org/en-US/docs/Web/API/RTCPeerConnection/RTCPeerConnection) |
 | F22 | `connectivity.libp2p.io` and `docs.libp2p.io` could not be fetched (certificate errors), so no claim here rests on them. | Note |  |

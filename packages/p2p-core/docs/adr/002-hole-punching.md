@@ -2,6 +2,8 @@
 
 Status: proposed
 
+Review: approved (independent review, 2026-12-11). Code claims hold. Option 3 is now answered: js-libp2p DCUtR is TCP-only, so it does not work in browsers (spec F10).
+
 ## Context
 Relay is the only upgrade path in code today (`nat.ts`). Every relayed byte costs the Seednode bandwidth and is capped at 2 MiB and 120 s per circuit. DCUtR could move traffic to a direct link. ([spec s.3](../connectivity-spec.md))
 
