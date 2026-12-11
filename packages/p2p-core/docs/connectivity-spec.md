@@ -41,10 +41,10 @@ A Hub is "reachable" or "private". A private Hub keeps a relay reservation on a 
 
 ### Gap
 - No browser libp2p node factory (`node.ts` imports `@libp2p/tcp`).
-- No role flag in code. A Seednode and a Hub differ only by options (`relayServer`, `reserveOnSeednodes`).
+- No role flag in code. A Seednode and a Hub differ only by options: `seednode.ts` always sets `relayServer`; `startHub` sets `reserveOnSeednodes` (through `createP2PCore`) whenever `network.seednodeEndpoints` is not empty. Fixed 2026-12-11: before that only `tests/relay.test.ts` reserved a slot, so a real Hub never held one. `start()` waits up to `natTimeouts.seednodeMs` for the first slot and emits `BusError` (`relay-reservation`) if none comes; libp2p reserves on every endpoint it can reach. Proven by `packages/hub-node/tests/hubRelay.test.ts`: a Hub with no direct address, a client by DID, `via` = `seednode`, a B2B ack, 10 of 10 runs.
 - Mobile has no owner decision (ADR-005).
 
-Review: changes needed (see spec-review.md)
+Review: pending re-review (fixed after spec-review.md)
 
 ---
 
@@ -105,7 +105,7 @@ For each case: what we do and what the user gets.
 | Cone NAT (full or restricted) | inbound dials | WebRTC with STUN; TCP hole punch is unreliable; relay | relay: tested on loopback. STUN: untested |
 | **Symmetric NAT** | port mapping differs per destination, so STUN and hole punching fail | TURN, or the Seednode relay | relay S (loopback). TURN: untested |
 | **UDP blocked** | WebRTC, WebTransport, QUIC, TURN over UDP | TCP only: `/tls/ws` to the Seednode, then relay | not in chain order today: steps 1 and 2 wait for their time limit before step 3 |
-| **Only 443 open** | any port other than 443 | `/tls/ws` on 443 to the Seednode; TURN over TLS on 443 (ADR-006) | not configured today |
+| **Only 443 open** | any port other than 443 | `/tls/ws` on 443 to the Seednode; TURN over TLS on 443 (ADR-006): **unverified in Node, browser only** | `/tls/ws` relay on 443 is the proven path; TURN not configured today |
 | Corporate proxy that inspects TLS | WebSocket upgrade may fail | none known: report to the user | **UNVERIFIED** how often |
 
 Chain rules to add:
@@ -117,9 +117,11 @@ Chain rules to add:
 - No test of any case on a real network. Goal 2 key result (real TURN, 3 of 3) and goal 4 matrix (0 unknown cells) cover this.
 - The chain has no "UDP blocked" shortcut.
 - No dial gate: a peer record can send us to loopback or RFC1918 addresses (review M1, PRINCIPLES rule 8).
-- Hub advertises LAN addresses; it does not learn if it is reachable (no AutoNAT).
+- A Hub may advertise LAN addresses, and may not learn whether it is reachable: `node.ts` has no AutoNAT. Plausible from the code, not tested.
+- Relay reservation: now wired in `startHub` (see section 1). Fixed with it: a relay address from the peer store (`.../p2p-circuit`) is completed with the target peer before dialing (`withPeer` in `nat.ts`); before, the dial reached the Seednode, failed the peer check and closed the shared Seednode connection.
+- Node `turns:` is untested: add a Node `turns:` test to the real-network plan (R-12).
 
-Review: changes needed (see spec-review.md)
+Review: pending re-review (fixed after spec-review.md)
 
 ---
 
@@ -133,7 +135,7 @@ Review: changes needed (see spec-review.md)
 - Seednode lookup: none. The Seednode does not answer "where is Hub X".
 
 ### Target
-- Servers (Seednode, Hubs that are publicly reachable) run the DHT in `server` mode. Browsers do **not** run the DHT: they ask a Seednode (ADR-001 consequences, ADR-003). A DHT walk from a browser needs many connections and the DHT's use in browsers is **UNVERIFIED** (kad-dht README says nothing about browsers).
+- Servers (Seednode, Hubs that are publicly reachable) run the DHT in `server` mode. Browsers do **not** run the DHT: they ask a Seednode (ADR-001 consequences, ADR-003). `@libp2p/kad-dht` runs in browsers (browser build, tested in browsers in CI; F15). We keep browsers off the DHT by design: a walk needs many connections. That is a design reason, not a support gap.
 - A client needs, in config: one or more Seednode multiaddrs with `/p2p/<id>` and, for browsers, a `/tls/ws` form with a DNS name.
 - Multiple Seednodes (ADR-003, proposed): the client lists N and keeps a reservation on each reachable one. Order and failover are in section 5.
 - Records bound to the DID, not to `hubId` (review H3). The cache is keyed by DID and capped (PRINCIPLES rule 6).
@@ -141,9 +143,10 @@ Review: changes needed (see spec-review.md)
 ### Gap
 - No Seednode lookup protocol. Today a browser has no way to find a Hub except a Hub's full multiaddr in config.
 - Single Seednode in all tests.
-- Review H3 (cache poisoning by `hubId`) and M4 (DHT value size) are open findings; they must be closed before this section's target is real.
+- Review H3 (cache poisoning by `hubId`): mostly fixed. `peerCache.ts` replaces rows by DID (`DELETE ... WHERE did = ?`, `INSERT OR IGNORE`), caps rows at `MAX_PEER_CACHE_ROWS` = 1000 and endpoints at 16 per DID. Left: the primary key is still `(hubId, multiaddr)`; eviction is by age only (see the `shortcut:` comment in `peerCache.ts`).
+- M4 (DHT value size): status not checkable. The review file with the H/M ids is not in the repo; the only review document here is [spec-review.md](spec-review.md), which has no H/M list.
 
-Review: changes needed (see spec-review.md)
+Review: pending re-review (fixed after spec-review.md)
 
 ---
 
@@ -210,9 +213,9 @@ Relay limits, `src/network/relay.ts`:
 
 Seat limits, `packages/seednode/src/registry.ts`: `maxSeatsPerHub` 100, `maxSeatsTotal` 100 000, `globalGrantBurst` 20, `globalGrantsPerSec` 5.
 
-Other caps: block size `MAX_BLOCK_BYTES` 1 MiB (`blockExchange.ts`); status report 2 KiB.
+Other caps: block size `MAX_BLOCK_BYTES` 1 MiB (`blockExchange.ts`); status report 2 KiB; peer cache `MAX_PEER_CACHE_ROWS` 1000 rows and `MAX_ENDPOINTS_PER_DID` 16 endpoints per DID (`peerCache.ts`).
 
-libp2p's own relay defaults, for comparison: 15 reservations, 2 h TTL ([circuit-relay-v2 source](https://github.com/libp2p/js-libp2p/blob/main/packages/transport-circuit-relay-v2/src/index.ts)). `relay.ts` notes libp2p's data default of 128 KiB is below one envelope; that figure is from our code comment, **not re-verified** here.
+libp2p's own relay defaults, for comparison: 15 reservations, 2 h TTL ([circuit-relay-v2 source](https://github.com/libp2p/js-libp2p/blob/main/packages/transport-circuit-relay-v2/src/index.ts)). `relay.ts` notes libp2p's data default of 128 KiB is below one envelope. Verified (F20): `DEFAULT_DATA_LIMIT = 1 << 17`, duration 2 min, 15 reservations, 2 h TTL.
 
 A value outside its range stops start-up (`InvalidNodeLimits`, `InvalidRelayLimits`). Nothing is clamped.
 
@@ -222,11 +225,11 @@ A value outside its range stops start-up (`InvalidNodeLimits`, `InvalidRelayLimi
 - A flood test proves each cap (goal 2 key result).
 
 ### Gap
-- Open review items: H1 (quadratic `readFrame`), M1 (dial gate), M3 (block size before read), M4 (DHT value size), M8 (seat grants for unknown keys). Each is a source change, not a spec change.
+- Fixed in code: H1 (`readFrame` in `b2bTransport.ts` joins chunks once, so it is linear) and M3 (a declared length over `maxBytes` is refused before the body is read). Still open: M1 (dial gate), M4 (DHT value size), M8 (seat grants for unknown keys). Each is a source change, not a spec change.
 - No browser-side limit config.
 - No limit on bytes relayed per Hub per day (a Hub can open many 2 MiB circuits). The numbers need an owner decision.
 
-Review: changes needed (see spec-review.md)
+Review: pending re-review (fixed after spec-review.md)
 
 ---
 
@@ -285,13 +288,14 @@ Review: approved (independent review, 2026-12-11, see spec-review.md)
 | R-4 | Nothing is tested on a real network. All tests use 127.0.0.1. | s.3 | Goal 2 real-network key result, goal 4 matrix. |
 | R-5 | No Seednode lookup for browsers. | s.4 | New protocol; needs a design and an ADR. |
 | R-6 | UDP-blocked and 443-only cases are slow or fail in the chain. Timing numbers are not set. | s.3 | Measure, then set. |
-| R-7 | Open review findings H1, H3, M1, M3, M4, M5, M8 touch this spec's targets. | s.4, 5, 6 | Source fixes, owned outside this doc. |
+| R-7 | Open review findings M1, M4, M5, M8 touch this spec's targets. H1, M3 are fixed in code and H3 mostly (primary key left); see s.4, 6. | s.4, 5, 6 | Source fixes, owned outside this doc. |
 | R-8 | Browser key storage and recovery undefined. | s.7 | ADR-004 follow-up. |
 | R-9 | Mobile runtime undecided. | s.8 | ADR-005, owner decision. |
 | R-10 | Relay circuits last 120 s and 2 MiB. Long streams over relay will reset. | s.3, 6 | App must use short exchanges; check with the B2B flow. |
 | R-11 | Facts marked UNVERIFIED below may be wrong. | all | Check against the pinned versions before an ADR is accepted. |
+| R-12 | `turns:` on 443 may not work in Node: the default ICE backend (libjuice) is UDP only (F21). | s.3 | Browser only until a Node `turns:` test passes; the `/tls/ws` relay on 443 is the proven path. ADR-006. |
 
-Review: changes needed (see spec-review.md)
+Review: pending re-review (fixed after spec-review.md)
 
 ---
 

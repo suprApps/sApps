@@ -2,7 +2,7 @@
 
 Status: proposed
 
-Review: changes needed (see spec-review.md). The decision to run turns: on 443 for the real test rests on Node support that evidence contradicts: the default libjuice ICE backend of node-datachannel is UDP only (spec F21). Add a Node-side test or a non-WebRTC fallback before accepting.
+Review: pending re-review (fixed after spec-review.md)
 
 ## Context
 On a network where only port 443 is open, or where UDP is blocked, plain TURN over UDP fails. `nat.ts` already counts `turn:` and `turns:` URLs as TURN servers (`isTurn`). ICE servers come from config and are never hard-coded. ([spec s.3](../connectivity-spec.md))
@@ -13,7 +13,7 @@ On a network where only port 443 is open, or where UDP is blocked, plain TURN ov
 3. **Skip TURN, rely on the Seednode relay over `/tls/ws`.** No extra server. The relay has caps (2 MiB, 120 s per circuit) and WebRTC cannot use it for media paths.
 
 ## Decision (proposed)
-Run option 2 for the real-network test, with credentials that expire (not static passwords in config). Keep option 3 as the last step of the chain, as today. Choosing and hosting the TURN server is an owner decision. Whether `turns:` on 443 works through the browser and Node WebRTC stacks used here is unverified and must be tested first.
+Run option 2 for the real-network test **in browsers only**, with credentials that expire (not static passwords in config). In Node, `turns:` on 443 is **unverified**: the default libjuice ICE backend of node-datachannel is UDP only (spec F21), so the `/tls/ws` relay on 443 (option 3) is the proven path for a Node client on a 443-only network. Option 3 also stays the last step of the chain, as today. A Node `turns:` test is part of the real-network plan; until it passes, no document may call that path working. Choosing and hosting the TURN server is an owner decision. Whether `turns:` on 443 works through the browser stack is unverified; for Node the evidence is against it. Both must be tested first.
 
 ## Consequences
 - `config.iceServers` gets a `turns:` entry; no code change in `nat.ts` is expected.
