@@ -1,0 +1,89 @@
+# Connectivity spec: independent review
+
+Reviewer: p2p-core (did not write the spec). Date: 2026-12-11. Base: master `ae8ab1ab`.
+Scope: docs only. Code read, nothing built or run. Web sources are linked in the spec's facts table.
+
+Result: **4 of 9 sections approved. 5 need changes.** ADRs: 5 approved, 1 (ADR-006) needs changes.
+
+Checked and correct (all sections): every number in section 6 against `limits.ts`, `relay.ts`, `registry.ts`; status 2 KiB / 60 s / 5 s; monitor 1000 targets, 3 misses; retry delays 2, 4, 8, 16 s and 5 attempts; B2B 10 s read and ack; replay 7 days; record skew 5 min; 16 endpoints of 512 chars; NAT chain order and "never throws".
+
+## Verdicts
+
+| Section | Verdict |
+|---|---|
+| 1 Roles and environments | changes needed |
+| 2 Transport per environment | approved |
+| 3 NAT and firewall cases | changes needed |
+| 4 Discovery and bootstrap | changes needed |
+| 5 Failure and recovery | approved |
+| 6 Limits and abuse | changes needed |
+| 7 Browser storage and keys | approved |
+| 8 Mobile runtime | approved |
+| 9 Open risks | changes needed |
+
+## Problems and fixes
+
+### 1. Roles and environments
+- Claim: "A Seednode and a Hub differ only by options (`relayServer`, `reserveOnSeednodes`)." Code: `seednode.ts` always passes `relayServer`. `reserveOnSeednodes` is used only in `tests/relay.test.ts`. `startHub` never sets it. So a real Hub never reserves a relay slot today.
+- Fix: add to Gap: "`startHub` does not request a relay reservation; only tests do." This matters for key result "client reaches Hub through the Seednode".
+
+### 2. Transport per environment: approved
+- Notes, no blocker: the mixed-content mark is now verified (F17); say that the loopback exception (`ws://localhost`) is not covered. Pinned `@libp2p/webrtc ^7.0.5`: the README read is from `main`, which names `webRTC()` and `webRTCDirect()`; check the 7.x README before coding.
+
+### 3. NAT and firewall cases
+- Claim (Target table, "Only 443 open"): path "TURN over TLS on 443 (ADR-006)". Evidence: `@libp2p/webrtc` in Node uses `node-datachannel`. Its default ICE backend libjuice is UDP only, and libdatachannel's default build skips TCP/TLS TURN servers (F21). `nat.ts` counts `turns:` as TURN (`isTurn`) but the Node dial may never use it.
+- Fix: mark the cell "unverified in Node; browser only"; keep `/tls/ws` relay on 443 as the proven path. Add a Node `turns:` test to the real-network plan.
+- Claim: "Hub advertises LAN addresses; it does not learn if it is reachable." Plausible (no AutoNAT in `node.ts`) but not tested. Reword as "may advertise".
+- Add to Gap: `startHub` does not reserve a relay slot (see section 1).
+- Fact F10 settled as "not supported": the text "Hole punching (DCUtR) is ADR-002" is fine.
+
+### 4. Discovery and bootstrap
+- Gap says review H3 (cache poisoning by `hubId`) is open. `peerCache.ts` now replaces rows by DID (`DELETE ... WHERE did = ?`, `INSERT OR IGNORE`), caps rows at `MAX_PEER_CACHE_ROWS` = 1000 and endpoints at 16 per DID. The primary key is still `(hubId, multiaddr)`. Fix: state what is done (replace by DID, 1000 row cap) and what is left (primary key; eviction by age only, see the `shortcut:` comment).
+- Target says kad-dht in browsers is "UNVERIFIED". It is verified narrowly (F15): the package builds and is tested in browsers. Fix: replace with "runs in browsers; we keep browsers off the DHT by design (ADR-003)". Cheap walks from a browser remain a design reason, not a support gap.
+- The review file with H/M ids is not in the repo, so open or closed status cannot be checked for M4. Link the review document.
+
+### 5. Failure and recovery: approved
+- All numbers match. Wording only: "Hub must renew" and "Hub renews before expiry" describe what the libp2p circuit relay client already does; say "the node's relay client renews". Not blocking.
+
+### 6. Limits and abuse
+- Gap lists H1 (quadratic `readFrame`) and M3 (block size before read) as open. `readFrame` in `b2bTransport.ts` now joins chunks once (linear) and refuses a declared length over `maxBytes` before reading the body. Fix: mark H1 and M3 as fixed in code, or say which part remains.
+- Text: "libp2p's data default of 128 KiB ... not re-verified." Now verified (F20): `DEFAULT_DATA_LIMIT = 1 << 17`, duration 2 min, 15 reservations, 2 h TTL. Fix: drop "not re-verified".
+- Missing from the Today list: `MAX_PEER_CACHE_ROWS` 1000 and `MAX_ENDPOINTS_PER_DID` 16 (`peerCache.ts`).
+
+### 7. Browser storage and keys: approved
+- All code claims hold. Note: Ed25519 WebCrypto is now verified for Chrome 137, Firefox 129, Safari 17 (F18). The text still says UNVERIFIED; update at the next edit. Non-extractable Ed25519 keys remain unverified, so the "weaker fallback" paragraph stays valid.
+
+### 8. Mobile runtime: approved
+- `react-native-webrtc` is an optional peer dependency of `@libp2p/webrtc` (confirmed in its package.json). Other statements are marked unchecked, which is honest.
+
+### 9. Open risks
+- R-7 lists H1, H3, M3 as open. See sections 4 and 6.
+- Add risk: Node `turns:` support (F21), and Hub relay reservation not wired in `startHub`.
+- R-11 is fine. Update "Facts marked UNVERIFIED" once the table changes.
+
+## Facts
+
+| Fact | Result | Source |
+|---|---|---|
+| F10 DCUtR in browsers | Not supported: code is TCP-only, no browser TCP | [dcutr.ts](https://github.com/libp2p/js-libp2p/blob/main/packages/protocol-dcutr/src/dcutr.ts) |
+| F12 AutoNAT v2 in browsers | Verified narrow: tested in browsers in CI; little use | [package.json](https://github.com/libp2p/js-libp2p/blob/main/packages/protocol-autonat-v2/package.json) |
+| F15 kad-dht in browsers | Verified narrow: browser build and CI tests | [package.json](https://github.com/libp2p/js-libp2p/blob/main/packages/kad-dht/package.json) |
+| F16 WebTransport | Verified: Firefox 114, Safari 26.4, Chrome 97 | [MDN BCD](https://github.com/mdn/browser-compat-data/blob/main/api/WebTransport.json) |
+| F17 ws:// from https | Verified | [MDN](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Mixed_content), [websocket.org](https://websocket.org/reference/wss-vs-ws/) |
+| F18 Ed25519 WebCrypto | Verified: Chrome 137, Firefox 129, Safari 17 | [MDN BCD](https://github.com/mdn/browser-compat-data/blob/main/api/SubtleCrypto.json) |
+| F19 UPnP / NAT-PMP | Verified: Node only, UPnP default, NAT-PMP off | [CONFIGURATION.md](https://github.com/libp2p/js-libp2p/blob/main/doc/CONFIGURATION.md) |
+| F20 relay data default | Verified: 128 KiB, 2 min | [constants.ts](https://github.com/libp2p/js-libp2p/blob/main/packages/transport-circuit-relay-v2/src/constants.ts) |
+| F21 TURN over TLS 443 | Still unverified; evidence says no in Node default build | [libjuice](https://github.com/paullouisageneau/libjuice) |
+
+Limits of this review: pinned package versions were not installed, so facts come from `main` branches. The H/M review ids could not be matched to a file.
+
+## ADRs
+
+| ADR | Verdict |
+|---|---|
+| 001 browser transport | approved |
+| 002 hole punching | approved |
+| 003 multiple Seednodes | approved (add: `startHub` never reserves) |
+| 004 browser storage | approved |
+| 005 mobile runtime | approved |
+| 006 TURN over TLS | changes needed (Node `turns:` support, F21) |

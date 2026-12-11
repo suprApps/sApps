@@ -2,6 +2,8 @@
 
 Status: proposed
 
+Review: approved (independent review, 2026-12-11). 30 s skew (schema.ts), 7 day replay window and the browser.ts scope are correct. Ed25519 in WebCrypto exists in Chrome 137, Firefox 129, Safari 17 (spec F18); non-extractable keys remain unverified.
+
 ## Context
 Node code stores the outbound queue, peer cache, replay guard and seat rows in `better-sqlite3`, and keys and blocks in files. The browser entry (`src/browser.ts`) has only an in-memory replay guard. Helia has an IndexedDB path that is written but untested (`STATUS.md`). ([spec s.7](../connectivity-spec.md))
 

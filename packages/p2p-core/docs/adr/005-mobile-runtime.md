@@ -2,6 +2,8 @@
 
 Status: proposed (needs the owner)
 
+Review: approved (independent review, 2026-12-11). The react-native-webrtc optional peer dependency is confirmed in the @libp2p/webrtc package.json.
+
 ## Context
 There is no mobile code and no decision. ([spec s.8](../connectivity-spec.md))
 
