@@ -223,3 +223,17 @@ Checked `git show 8671151` (on top of daabaf3) and the whole matrix again. Docs 
 6. The 6 TESTED cells and the PLANNED cells are unchanged from my first review and still hold.
 
 Minor, not blocking: the Conflicts intro still says "None changes a mark above", but C3 changed four marks. N11 sits after a blank line in the NOT SUPPORTED list.
+
+### Matrix re-review 2 (2026-12-12, WebRTC)
+
+Checked `git show 85c5986` (code) and `git show 01a32af` (matrix), and ran `tests/webrtcUpgrade.test.ts` once: 4 of 4 pass.
+
+**Verdict: approved.** No wrong cell.
+
+1. T4 holds. The test has a Seednode and two Hubs with no direct listen address. Hub A dials `<seednode>/p2p-circuit/webrtc/p2p/<B>`. It asserts `conn.limits` is undefined (not a relay link), the remote address contains `/webrtc`, and a B2B frame gets an "accepted" answer. Hub B's handler also records an unlimited `/webrtc` connection. The answer comes from a small test handler, not the production dispatcher. It proves the link carries a B2B-protocol frame, and the matrix wording is fair for a loopback cell.
+2. S6 is true. `createNode` adds the `/webrtc` listen address for every Seednode when `reserveOnSeednodes` is set, whatever the NAT. No test runs behind a NAT. S6 says so and names STUN (cone) and TURN (symmetric).
+3. N11 is true for the Seednode: it has no `/webrtc` listen address, and a public node needs no WebRTC. It now names the Seednode only.
+4. My count of all 140 cells: Seednode 2 / 7 / 23 / 3, Hub 5 / 13 / 12 / 5, Browser 0 / 0 / 25 / 10, Mobile 0 / 0 / 25 / 10. Total 7 TESTED, 20 SUPPORTED-UNTESTED, 85 NOT SUPPORTED, 28 PLANNED = 140. Matches the matrix. Unknown cells: 0.
+5. Reason codes: N11 is used once (Seednode open IP). S6 is used twice, T4 five times. N1 and N2 are still right for their cells. No code is unused or wrong.
+
+Minor, not blocking: the Conflicts intro says "None changes a mark above", but C3 changed marks. Reword it when the file is next edited.

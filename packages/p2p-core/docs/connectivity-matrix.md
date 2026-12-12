@@ -154,4 +154,4 @@ Unknown cells: **0**. No cell is blank, "?" or "unknown".
 
 What the counts say: 7 cells are proven, all on loopback. 20 are enabled in code and unproven. 28 depend on a proposed ADR. The real-network key results (goal 2 real TURN, goal 4 hostile-network run) are what would move cells from SUPPORTED-UNTESTED to TESTED.
 
-Review: pending re-review (WebRTC cells after fix)
+Review: approved (independent re-review 2, 2026-12-12, see spec-review.md)
