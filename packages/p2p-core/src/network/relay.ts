@@ -81,6 +81,14 @@ export function circuitListenAddr(seednodeEndpoint: string): string {
   return `${base}/p2p-circuit`;
 }
 
+/**
+ * The listen address that starts the WebRTC listener behind a Seednode slot. @libp2p/webrtc 7.x only
+ * listens on addresses that contain `/webrtc`, so `<seednode>/p2p-circuit` alone never starts it.
+ * The signalling protocol runs over the limited relay connection (libp2p sets `runOnLimitedConnection`
+ * on it itself), so no limit is raised here.
+ */
+export const webrtcCircuitListenAddr = (seednodeEndpoint: string): string => `${circuitListenAddr(seednodeEndpoint)}/webrtc`;
+
 /** The circuit addresses this node holds right now (empty until a reservation succeeds). */
 export const relayAddrs = (node: HubNode): string[] => node.getMultiaddrs().map((a) => a.toString()).filter((a) => a.includes("/p2p-circuit"));
 

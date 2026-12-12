@@ -74,8 +74,9 @@ const isTurn = (url: string) => /^turns?:/i.test(url);
 export const turnServers = (config: Pick<P2PCoreConfig, "iceServers">) =>
   config.iceServers.filter((s) => (Array.isArray(s.urls) ? s.urls : [s.urls]).some(isTurn));
 
-// An address is complete when it ends in the target peer. A relay address from the peer store ends in `/p2p-circuit`: it names the relay, not the target.
-const withPeer = (addr: string, peerId: string) => (!addr.includes("/p2p/") || /\/p2p-circuit\/?$/.test(addr) ? `${addr.replace(/\/$/, "")}/p2p/${peerId}` : addr);
+// An address is complete when it ends in the target peer. A relay address from the peer store ends in `/p2p-circuit`
+// or `/p2p-circuit/webrtc`: its only `/p2p/` names the relay, not the target, so the target is added.
+const withPeer = (addr: string, peerId: string) => (/\/p2p\/[^/]+\/?$/.test(addr) ? addr : `${addr.replace(/\/$/, "")}/p2p/${peerId}`);
 
 async function dialFirst(node: HubNode, addrs: string[], signal: AbortSignal): Promise<Connection> {
   if (addrs.length === 0) throw new Error("no address to dial");
