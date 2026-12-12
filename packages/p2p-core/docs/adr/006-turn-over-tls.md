@@ -2,7 +2,7 @@
 
 Status: proposed
 
-Review: pending re-review (443 wording fixed after re-review)
+Review: approved (independent re-review 2, 2026-12-12, see spec-review.md)
 
 ## Context
 On a network where only port 443 is open, or where UDP is blocked, plain TURN over UDP fails. `nat.ts` already counts `turn:` and `turns:` URLs as TURN servers (`isTurn`). ICE servers come from config and are never hard-coded. ([spec s.3](../connectivity-spec.md))

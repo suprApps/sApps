@@ -122,7 +122,7 @@ Chain rules to add:
 - Node `turns:` is untested: add a Node `turns:` test to the real-network plan (R-12).
 - The `/tls/ws` relay on 443 is untested: add it to the real-network plan once the TLS listener exists (R-2).
 
-Review: pending re-review (443 wording fixed after re-review)
+Review: changes needed (see spec-review.md, re-review 2)
 
 ---
 
@@ -296,7 +296,7 @@ Review: approved (independent review, 2026-12-11, see spec-review.md)
 | R-11 | Facts marked UNVERIFIED below may be wrong. | all | Check against the pinned versions before an ADR is accepted. |
 | R-12 | `turns:` on 443 may not work in Node: the default ICE backend (libjuice) is UDP only (F21). | s.3 | Browser only until a Node `turns:` test passes; the `/tls/ws` relay on 443 is the planned path (not proven; needs a TLS listener and a real-network test). ADR-006. |
 
-Review: pending re-review (443 wording fixed after re-review)
+Review: approved (independent re-review 2, 2026-12-12, see spec-review.md)
 
 ---
 
