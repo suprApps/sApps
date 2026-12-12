@@ -184,6 +184,7 @@ Failure table. Each row needs a model test (goal 4 milestone 3) and, where marke
 - No failover between Seednodes.
 - The model that checks these rules over seeded runs does not exist yet (goal 4 milestone 3).
 - Real restart of Hub and Seednode as services is goal 3, not here.
+- Model: `tests/model/connectivity.model.test.ts` checks I1-I6 on `connect()` and the outbound queue over seeded runs. Result: `model: 1000 runs, 0 violations, 22 cells hit` (seeds 20260101, 7, 424242).
 
 Review: approved (independent review, 2026-12-11, see spec-review.md)
 
