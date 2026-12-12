@@ -280,7 +280,7 @@ async function startWithKey(
   const p2p = await createP2PCore({
     signer: key,
     db: queue,
-    ...(config.network ? { network: config.network } : { transport: config.transport! }),
+    ...(config.network ? { network: config.network, reserveOnSeednodes: config.network.seednodeEndpoints.length > 0 } : { transport: config.transport! }),
     ...(config.network
       ? { status: { allow: config.statusAllow ?? [], role: "hub" as const, version: PACKAGE_VERSION, mode: () => liveMode, queue: () => pendingCount(queue) } }
       : {}),

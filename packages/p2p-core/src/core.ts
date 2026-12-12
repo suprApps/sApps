@@ -29,6 +29,7 @@ import { SqliteReplayGuard } from "./messaging/replayGuard.js";
 import { drainNow, receiveEnvelope, send, startDrainLoop, startSendSubscriber, type DispatchContext, type TransportFn } from "./messaging/dispatch.js";
 import type { B2BTransaction } from "@sapps/shared-schemas";
 import type { P2PCoreConfig } from "./config.js";
+import { waitForRelayReservation } from "./network/relay.js";
 import { createNode, startNode, stopNode, type HubNode } from "./network/node.js";
 import { initPeerCache } from "./network/peerCache.js";
 import { initHubDirectory } from "./network/hubDirectory.js";
@@ -46,6 +47,12 @@ export type P2PCoreOptions = {
   db: Database.Database;
   /** libp2p settings. Give this or `transport`, not both. */
   network?: P2PCoreConfig;
+  /**
+   * Reserve a slot on each of `network.seednodeEndpoints` and advertise the `/p2p-circuit` address, so clients reach this
+   * node through a Seednode. `start()` waits up to `natTimeouts.seednodeMs` for the first slot; if none comes it emits
+   * `BusError` (event `relay-reservation`) and goes on: the node still works, only the relayed path is missing.
+   */
+  reserveOnSeednodes?: boolean;
   /** Custom delivery for a Hub without a libp2p node (tests, other transports). */
   transport?: TransportFn;
   /** How old a received message may be (ms). Default: the replay guard's default (7 days). */
@@ -127,7 +134,7 @@ export async function createP2PCore(options: P2PCoreOptions): Promise<P2PCore> {
   try {
     if (options.network) {
       initPeerCache(db);
-      node = await createNode(options.network, { identity: signer });
+      node = await createNode(options.network, { identity: signer, reserveOnSeednodes: options.reserveOnSeednodes === true });
     }
     if (options.storage) helia = await initHelia(options.storage.env, options.storage.basePath);
   } catch (error) {
@@ -200,6 +207,9 @@ export async function createP2PCore(options: P2PCoreOptions): Promise<P2PCore> {
       const onReady = (e: { mode: "online" | "island" }) => { networkMode = e.mode; };
       bus.once("NodeReady", onReady);
       await startNode(node, bus, { peerCache: db });
+      if (options.reserveOnSeednodes && options.network.seednodeEndpoints.length > 0) {
+        await waitForRelayReservation(node, options.network.natTimeouts.seednodeMs).catch((error) => bus.emit("BusError", { event: "relay-reservation", error }));
+      }
       // Whatever queued while the node was down: try it now if a peer was reached.
       if (networkMode === "online") void drainNow(ctx).catch((error) => bus.emit("BusError", { event: "startup-drain", error }));
       return networkMode;
