@@ -412,6 +412,26 @@ export const customerPayments = sqliteTable("customer_payments", {
   outcomeValid: check("customer_payments_outcome_valid", sql`${t.outcome} in ('exact','short','over')`),
   amountValid:  check("customer_payments_amount_valid", sql`${t.amountMinor} > 0 and ${t.appliedMinor} >= 0 and ${t.creditMinor} >= 0`),
 }));
+/** Stored O2C exception: one open row per order and state (partial unique index). Resolved rows are kept. */
+export const orderExceptions = sqliteTable("order_exceptions", {
+  id:          text("id").primaryKey(),
+  orderId:     text("order_id").notNull().references(() => salesOrders.id),
+  state:       text("state").notNull(),                  // stock_short | shipment_failed | invoice_mismatch | payment_unmatched
+  step:        text("step").notNull(),
+  code:        text("code").notNull(),
+  message:     text("message").notNull(),
+  status:      text("status").notNull().default("open"), // open | resolved
+  occurrences: integer("occurrences").notNull().default(1),
+  openedAt:    text("opened_at").notNull(),
+  lastSeenAt:  text("last_seen_at").notNull(),
+  resolvedAt:  text("resolved_at"),
+  resolvedBy:  text("resolved_by"),
+}, (t) => ({
+  orderIdx:  index("order_exceptions_order_idx").on(t.orderId),
+  openUnique: uniqueIndex("order_exceptions_open_unique").on(t.orderId, t.state).where(sql`${t.status} = 'open'`),
+  stateValid: check("order_exceptions_state_valid", sql`${t.state} in ('stock_short','shipment_failed','invoice_mismatch','payment_unmatched')`),
+  statusValid: check("order_exceptions_status_valid", sql`${t.status} in ('open','resolved')`),
+}));
 /** Audit log of manual invoice changes. APPEND-ONLY: triggers (migration 0010) abort UPDATE and DELETE. */
 export const invoiceAmendments = sqliteTable("invoice_amendments", {
   id:            text("id").primaryKey(),
