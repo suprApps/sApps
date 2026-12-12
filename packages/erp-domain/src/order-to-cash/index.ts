@@ -8,3 +8,4 @@ export * from "./payments.js";
 export * from "./paymentService.js";
 export * from "./orchestrator.js";
 export * from "./exceptions.js";
+export * from "./channelOrders.js";

@@ -43,6 +43,10 @@ export type CreateOrderParams = {
   hubId: string;
   customerRef: string;
   customerDid?: string;
+  /** Set together with externalRef for an order taken through a sales channel. */
+  channel?: string;
+  channelKind?: string;
+  externalRef?: string;
   currency: string;
   lines: Array<{ id: string; sku: string; description: string; quantity: number; unitPriceMinor: number }>;
   /** Present for a Real Estate lease: the order becomes a Lease. */
@@ -57,6 +61,9 @@ export function createSalesOrder(p: CreateOrderParams): AnySalesOrder {
   return AnySalesOrderSchema.parse({
     id: p.id, hubId: p.hubId, customerRef: p.customerRef,
     ...(p.customerDid !== undefined ? { customerDid: p.customerDid } : {}),
+    ...(p.channel !== undefined ? { channel: p.channel } : {}),
+    ...(p.channelKind !== undefined ? { channelKind: p.channelKind } : {}),
+    ...(p.externalRef !== undefined ? { externalRef: p.externalRef } : {}),
     variant: p.lease ? "Lease" : "Standard", status: "draft", currency: p.currency,
     totalMinor: lines.reduce((s, l) => s + l.lineTotalMinor, 0), lines, createdAt: ts, updatedAt: ts,
     ...(p.lease ?? {}),

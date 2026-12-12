@@ -73,6 +73,7 @@ export function loadSalesOrder(db: Conn, orderId: string): AnySalesOrder {
   const lease = o.variant === "Lease" ? db.select().from(leases).where(eq(leases.orderId, orderId)).get() : undefined;
   return AnySalesOrderSchema.parse({
     id: o.id, hubId: o.hubId, customerRef: o.customerRef, ...(o.customerDid ? { customerDid: o.customerDid } : {}),
+    ...(o.channel !== null ? { channel: o.channel, externalRef: o.externalRef, ...(o.channelKind ? { channelKind: o.channelKind } : {}) } : {}),
     variant: o.variant, status: o.status, currency: o.currency, totalMinor: o.totalMinor,
     createdAt: o.createdAt, updatedAt: o.updatedAt,
     lines: lines.map((l) => ({
@@ -88,7 +89,8 @@ export function saveSalesOrder(db: ErpDb, input: unknown): AnySalesOrder {
   const o = AnySalesOrderSchema.parse(input);
   db.transaction((tx) => {
     tx.insert(salesOrders).values({
-      id: o.id, hubId: o.hubId, customerRef: o.customerRef, customerDid: o.customerDid ?? null, variant: o.variant,
+      id: o.id, hubId: o.hubId, customerRef: o.customerRef, customerDid: o.customerDid ?? null,
+      channel: o.channel ?? null, channelKind: o.channelKind ?? null, externalRef: o.externalRef ?? null, variant: o.variant,
       status: o.status, currency: o.currency, totalMinor: o.totalMinor, createdAt: o.createdAt, updatedAt: o.updatedAt,
     }).run();
     o.lines.forEach((l, position) => {
