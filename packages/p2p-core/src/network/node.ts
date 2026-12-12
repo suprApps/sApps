@@ -26,7 +26,7 @@ import { multiaddr } from "@multiformats/multiaddr";
 import type Database from "better-sqlite3";
 import { peerRecordSelectors, peerRecordValidators } from "./discovery.js";
 import { getRecent } from "./peerCache.js";
-import { circuitListenAddr, parseRelayLimits, relayServerService, type RelayLimitsInput } from "./relay.js";
+import { circuitListenAddr, webrtcCircuitListenAddr, parseRelayLimits, relayServerService, type RelayLimitsInput } from "./relay.js";
 import { parseNodeLimits, type NodeLimitsInput } from "./limits.js";
 
 export type HubNode = Libp2p<Record<string, unknown>>;
@@ -91,7 +91,7 @@ export async function createNode(config: P2PCoreConfig, options: CreateNodeOptio
     },
     start: false,
     addresses: {
-      listen: [...cfg.listenAddrs, ...(options.reserveOnSeednodes ? cfg.seednodeEndpoints.map(circuitListenAddr) : [])],
+      listen: [...cfg.listenAddrs, ...(options.reserveOnSeednodes ? cfg.seednodeEndpoints.flatMap((e) => [circuitListenAddr(e), webrtcCircuitListenAddr(e)]) : [])],
     },
     transports: [
       tcp(),
