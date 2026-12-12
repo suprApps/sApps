@@ -437,6 +437,26 @@ export const orderExceptions = sqliteTable("order_exceptions", {
   stateValid: check("order_exceptions_state_valid", sql`${t.state} in ('stock_short','shipment_failed','invoice_mismatch','payment_unmatched')`),
   statusValid: check("order_exceptions_status_valid", sql`${t.status} in ('open','resolved')`),
 }));
+/** A short order line waiting for stock. open -> ready (stock arrived) -> fulfilled (order confirmed). One per order line. */
+export const backorders = sqliteTable("backorders", {
+  id:          text("id").primaryKey(),
+  orderId:     text("order_id").notNull().references(() => salesOrders.id),
+  orderLineId: text("order_line_id").notNull().unique().references(() => salesOrderLines.id),
+  hubId:       text("hub_id").notNull(),
+  sku:         text("sku").notNull(),
+  inventoryId: text("inventory_id").notNull().references(() => inventory.id),
+  quantity:    real("quantity").notNull(),
+  status:      text("status").notNull().default("open"), // open | ready | fulfilled
+  createdAt:   text("created_at").notNull(),
+  readyAt:     text("ready_at"),
+  readyByGrnId: text("ready_by_grn_id"),
+  fulfilledAt: text("fulfilled_at"),
+}, (t) => ({
+  orderIdx:    index("backorders_order_idx").on(t.orderId),
+  statusIdx:   index("backorders_status_idx").on(t.status),
+  qtyPos:      check("backorders_quantity_positive", sql`${t.quantity} > 0`),
+  statusValid: check("backorders_status_valid", sql`${t.status} in ('open','ready','fulfilled')`),
+}));
 /** Audit log of manual invoice changes. APPEND-ONLY: triggers (migration 0010) abort UPDATE and DELETE. */
 export const invoiceAmendments = sqliteTable("invoice_amendments", {
   id:            text("id").primaryKey(),
