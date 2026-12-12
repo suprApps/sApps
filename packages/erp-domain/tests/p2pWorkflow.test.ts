@@ -12,12 +12,12 @@ import {
 } from "../src/db/schema.js";
 import {
   createPO, validateGoodsReceipt, isFullyReceived, matchInvoice, buildPoDispatchMessage,
-  InvalidGoodsReceipt, InvalidInvoice, NoGoodsReceipt, MissingInventoryItem, PoNotDispatchable,
+  InvalidGoodsReceipt, InvalidInvoice, InvalidPoStatus, invoicedByLine, NoGoodsReceipt, MissingInventoryItem, PoNotDispatchable,
   STRICT_TOLERANCE,
 } from "../src/procure-to-pay/rules.js";
 import {
   savePurchaseOrder, loadPurchaseOrder, dispatchPurchaseOrder, receiveGoods, recordInvoice,
-  PoNotFound, type B2BCommandBus,
+  PoNotFound, resolveMatchException, type B2BCommandBus,
 } from "../src/procure-to-pay/service.js";
 import { lineTotalMinor } from "../src/procure-to-pay/schemas.js";
 
@@ -246,7 +246,7 @@ describe("matchInvoice / recordInvoice (three-way match)", () => {
 
   it("reports both a quantity and a price exception on the same line", () => {
     const { db, po } = received();
-    const r = recordInvoice(db, invoiceInput(po.id, [[L1, 5, 3_000]]), { tolerance: tol, newId: randomUUID });
+    const r = recordInvoice(db, invoiceInput(po.id, [[L1, 12, 3_000]]), { tolerance: tol, newId: randomUUID });
     expect(r.exceptions.map((e) => e.field).sort()).toEqual(["price", "quantity"]);
   });
 
@@ -316,6 +316,89 @@ describe("matchInvoice / recordInvoice (three-way match)", () => {
   it("loadPurchaseOrder round-trips the saved PO", () => {
     const { db, po } = setup();
     expect(loadPurchaseOrder(db, po.id)).toEqual(po);
+  });
+});
+
+describe("P2P high findings: cumulative invoicing, PO settle, PO status", () => {
+  const strict = { tolerance: STRICT_TOLERANCE, newId: randomUUID, now: NOW };
+  const dispatched = () => {
+    const s = setup();
+    dispatchPurchaseOrder(s.db, s.po.id, { bus: { emit: () => {} }, fromHubDid: FARM, vertical: "Farm", now: NOW });
+    return s;
+  };
+  const receive = (s: ReturnType<typeof setup>, lines: Array<[string, number]>) =>
+    receiveGoods(s.db, grnInput(s.po.id, lines), { newId: randomUUID, now: NOW });
+
+  it("two invoices cannot both bill the same received quantity", () => {
+    const s = dispatched();
+    receive(s, [[L1, 10]]);
+    expect(recordInvoice(s.db, invoiceInput(s.po.id, [[L1, 10, 2_500]]), strict)).toMatchObject({ matched: true });
+    const second = recordInvoice(s.db, invoiceInput(s.po.id, [[L1, 10, 2_500]]), strict);
+    expect(second.matched).toBe(false);
+    expect(second.exceptions[0]).toMatchObject({ field: "quantity", grnValue: 0, invoiceValue: 10 });
+  });
+
+  it("a part-billed invoice for part of the received quantity matches; the rest can be billed once", () => {
+    const s = dispatched();
+    receive(s, [[L1, 10]]);
+    expect(recordInvoice(s.db, invoiceInput(s.po.id, [[L1, 5, 2_500]]), strict)).toMatchObject({ matched: true, exceptions: [] });
+    expect(recordInvoice(s.db, invoiceInput(s.po.id, [[L1, 5, 2_500]]), strict)).toMatchObject({ matched: true, exceptions: [] });
+    const over = recordInvoice(s.db, invoiceInput(s.po.id, [[L1, 1, 2_500]]), strict);
+    expect(over.exceptions[0]).toMatchObject({ field: "quantity", grnValue: 0, invoiceValue: 1 });
+  });
+
+  it("a clean second invoice does not make the PO invoiced while an earlier exception is open", () => {
+    const { db, po } = (() => { const s = dispatched(); receive(s, [[L1, 10], [L2, 4]]); return s; })();
+    const first = recordInvoice(db, invoiceInput(po.id, [[L1, 10, 2_900]]), strict);
+    expect(first.exceptions).toHaveLength(1);
+    const second = recordInvoice(db, invoiceInput(po.id, [[L2, 4, 500]]), strict);
+    expect(second).toMatchObject({ matched: true, poStatus: "received" });
+    expect(poStatus(db, po.id)).toBe("received");
+    expect(resolveMatchException(db, first.exceptions[0]!.id).poStatus).toBe("invoiced");
+  });
+
+  it("the last receipt after a clean invoice moves the PO to invoiced", () => {
+    const s = dispatched();
+    receive(s, [[L1, 10]]);
+    expect(recordInvoice(s.db, invoiceInput(s.po.id, [[L1, 10, 2_500]]), strict).poStatus).toBe("pending");
+    expect(receive(s, [[L2, 4]]).poStatus).toBe("invoiced");
+    expect(poStatus(s.db, s.po.id)).toBe("invoiced");
+  });
+
+  it("an exception resolved before the last receipt still ends in invoiced", () => {
+    const s = dispatched();
+    receive(s, [[L1, 10]]);
+    const inv = recordInvoice(s.db, invoiceInput(s.po.id, [[L1, 10, 2_900]]), strict);
+    expect(resolveMatchException(s.db, inv.exceptions[0]!.id).poStatus).toBe("pending");
+    expect(receive(s, [[L2, 4]]).poStatus).toBe("invoiced");
+  });
+
+  it("a last receipt stays received while an exception is still open", () => {
+    const s = dispatched();
+    receive(s, [[L1, 10]]);
+    recordInvoice(s.db, invoiceInput(s.po.id, [[L1, 10, 2_900]]), strict);
+    expect(receive(s, [[L2, 4]]).poStatus).toBe("received");
+  });
+
+  it("rejects an invoice on a draft, cancelled, paid or invoiced PO and stores nothing", () => {
+    for (const status of ["draft", "cancelled", "paid", "invoiced"]) {
+      const s = dispatched();
+      receive(s, [[L1, 10], [L2, 4]]);
+      s.db.update(purchaseOrders).set({ status }).where(eq(purchaseOrders.id, s.po.id)).run();
+      const call = () => recordInvoice(s.db, invoiceInput(s.po.id, [[L1, 1, 2_500]]), strict);
+      expect(call).toThrow(InvalidPoStatus);
+      expect(call).toThrow(InvalidInvoice);
+      expect(s.db.select().from(supplierInvoices).all()).toHaveLength(0);
+    }
+  });
+
+  it("invoicedByLine sums other invoices of the PO and skips the given one", () => {
+    const line = (poLineId: string, quantity: number) => ({ id: randomUUID(), poLineId, quantity, unitPriceMinor: 1 });
+    const a = { id: "a", poId: "p", lines: [line(L1, 3)] };
+    const b = { id: "b", poId: "p", lines: [line(L1, 2), line(L2, 1)] };
+    const other = { id: "c", poId: "q", lines: [line(L1, 9)] };
+    expect(invoicedByLine("p", [a, b, other])).toEqual({ [L1]: 5, [L2]: 1 });
+    expect(invoicedByLine("p", [a, b, other], "a")).toEqual({ [L1]: 2, [L2]: 1 });
   });
 });
 

@@ -9,6 +9,8 @@
 import { z } from "zod";
 import {
   InvalidInvoice,
+  InvalidPoStatus,
+  invoicedByLine,
   NoGoodsReceipt,
   STRICT_TOLERANCE,
   matchInvoice,
@@ -37,6 +39,8 @@ export const EvaluateInvoiceInputSchema = z.strictObject({
   grns: z.array(GoodsReceiptNoteSchema),
   invoice: SupplierInvoiceSchema,
   tolerance: MatchToleranceSchema.default(STRICT_TOLERANCE),
+  /** Earlier invoices of the same PO (the evaluated invoice id is ignored). Omitted: none. */
+  priorInvoices: z.array(SupplierInvoiceSchema).default([]),
 });
 export type EvaluateInvoiceInput = z.input<typeof EvaluateInvoiceInputSchema>;
 
@@ -65,7 +69,7 @@ export type InvoiceEvaluation = z.infer<typeof InvoiceEvaluationSchema>;
 
 export type EvaluateInvoiceResult =
   | { ok: true; evaluation: InvoiceEvaluation }
-  | { ok: false; code: "invalid_input" | "invalid_invoice" | "no_goods_receipt"; errors: string[] };
+  | { ok: false; code: "invalid_input" | "invalid_invoice" | "no_goods_receipt" | "invalid_po_status"; errors: string[] };
 
 /** Approval status from the exceptions of one invoice. Open beats disputed beats resolved. */
 export function approvalStatusFor(
@@ -87,14 +91,15 @@ export function evaluateInvoice(
   if (!parsed.success) {
     return { ok: false, code: "invalid_input", errors: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) };
   }
-  const { po, grns, invoice, tolerance } = parsed.data;
+  const { po, grns, invoice, tolerance, priorInvoices } = parsed.data;
 
   let exceptions: MatchException[];
   let matched: boolean;
   try {
-    ({ matched, exceptions } = matchInvoice(po, grns, invoice, tolerance, ctx));
+    ({ matched, exceptions } = matchInvoice(po, grns, invoice, tolerance, ctx, invoicedByLine(po.id, priorInvoices, invoice.id)));
   } catch (e) {
-    // matchInvoice only throws these two for data problems; the tolerance was validated above.
+    // matchInvoice only throws these for data problems; the tolerance was validated above.
+    if (e instanceof InvalidPoStatus) return { ok: false, code: "invalid_po_status", errors: e.reasons };
     if (e instanceof NoGoodsReceipt) return { ok: false, code: "no_goods_receipt", errors: [e.message] };
     if (e instanceof InvalidInvoice) return { ok: false, code: "invalid_invoice", errors: e.reasons };
     throw e;

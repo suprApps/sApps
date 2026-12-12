@@ -20,7 +20,7 @@ import {
   type GoodsReceiptNote, type MatchException, type PurchaseOrder,
 } from "./schemas.js";
 import {
-  buildPoDispatchMessage, goodsReceiptToTransactions, isFullyReceived, matchInvoice,
+  buildPoDispatchMessage, goodsReceiptToTransactions, invoicedByLine, isFullyReceived, matchInvoice,
   validateGoodsReceipt, RECEIVABLE_STATUSES, type MatchTolerance,
 } from "./rules.js";
 
@@ -106,6 +106,20 @@ function setStatus(db: Conn, poId: string, from: readonly string[], to: string, 
   );
 }
 
+/**
+ * The one rule for `received` -> `invoiced`: the PO is fully received, has at least one invoice and
+ * no exception on any of its invoices is open or disputed. Run after every receipt, invoice and
+ * exception resolution, so the order of those events does not matter. Returns the PO status.
+ */
+function settlePoStatus(tx: Tx, poId: string, at: string): string {
+  const po = loadPurchaseOrder(tx, poId);
+  if (po.status !== "received" || !isFullyReceived(po, receivedByLine(loadGrns(tx, poId)))) return po.status;
+  const blocked = tx.select({ id: matchExceptions.id }).from(matchExceptions)
+    .where(and(eq(matchExceptions.poId, poId), inArray(matchExceptions.status, ["open", "disputed"]))).get();
+  const invoiced = tx.select({ id: supplierInvoices.id }).from(supplierInvoices).where(eq(supplierInvoices.poId, poId)).get();
+  return !blocked && invoiced && setStatus(tx, poId, ["received"], "invoiced", at) ? "invoiced" : po.status;
+}
+
 // ── dispatchPO ───────────────────────────────────────────────────────────────
 
 /** Command the P2P layer to deliver a B2B message. The ERP never touches transport. */
@@ -183,7 +197,7 @@ export function receiveGoods(
       if (!setStatus(tx, po.id, RECEIVABLE_STATUSES, "received", now.toISOString())) {
         throw new PoStatusConflict(po.id, "changed status during receipt");
       }
-      status = "received";
+      status = settlePoStatus(tx, po.id, now.toISOString());
     }
     return { grn, inventoryTransactionIds: txs.map((t) => t.id), poStatus: status };
   });
@@ -209,7 +223,13 @@ export function recordInvoice(
 
   return db.transaction((tx) => {
     const po = loadPurchaseOrder(tx, typeof poId === "string" ? poId : "");
-    const result = matchInvoice(po, loadGrns(tx, po.id), invoiceInput, deps.tolerance, { newId: deps.newId, now });
+    const priorInvoices = tx.select().from(supplierInvoices).where(eq(supplierInvoices.poId, po.id)).all();
+    const priorLines = priorInvoices.length === 0 ? [] : tx.select().from(supplierInvoiceLines)
+      .where(inArray(supplierInvoiceLines.invoiceId, priorInvoices.map((i) => i.id))).all();
+    const prior = invoicedByLine(po.id, priorInvoices.map((i) => ({
+      id: i.id, poId: i.poId, lines: priorLines.filter((l) => l.invoiceId === i.id),
+    })));
+    const result = matchInvoice(po, loadGrns(tx, po.id), invoiceInput, deps.tolerance, { newId: deps.newId, now }, prior);
     const inv = SupplierInvoiceSchema.parse(invoiceInput);
 
     tx.insert(supplierInvoices)
@@ -233,12 +253,7 @@ export function recordInvoice(
         .run();
     }
 
-    let status = po.status as string;
-    if (result.matched && po.status === "received") {
-      setStatus(tx, po.id, ["received"], "invoiced", now.toISOString());
-      status = "invoiced";
-    }
-    return { matched: result.matched, exceptions: result.exceptions, poStatus: status };
+    return { matched: result.matched, exceptions: result.exceptions, poStatus: settlePoStatus(tx, po.id, now.toISOString()) };
   });
 }
 
@@ -304,12 +319,6 @@ export function resolveMatchException(
   const at = (deps.now ?? new Date()).toISOString();
   return db.transaction((tx) => {
     const { poId } = decide(tx, exceptionId, "resolved", at);
-    const po = tx.select({ status: purchaseOrders.status }).from(purchaseOrders).where(eq(purchaseOrders.id, poId)).get()!;
-    let status = po.status;
-    const undecidedOrDisputed = tx.select({ id: matchExceptions.id }).from(matchExceptions)
-      .where(and(eq(matchExceptions.poId, poId), inArray(matchExceptions.status, ["open", "disputed"]))).get();
-    const invoiced = tx.select({ id: supplierInvoices.id }).from(supplierInvoices).where(eq(supplierInvoices.poId, poId)).get();
-    if (!undecidedOrDisputed && invoiced && status === "received" && setStatus(tx, poId, ["received"], "invoiced", at)) status = "invoiced";
-    return { exceptionId, poId, poStatus: status };
+    return { exceptionId, poId, poStatus: settlePoStatus(tx, poId, at) };
   });
 }
