@@ -37,7 +37,7 @@ The Seednode must have a public listen address (spec s.1, Target). Behind a cone
 | TCP | TESTED [T2] | NOT SUPPORTED [N1] | NOT SUPPORTED [N1] | SUPPORTED-UNTESTED [S1] | SUPPORTED-UNTESTED [S2] |
 | WebSockets `/ws` | SUPPORTED-UNTESTED [S3] | NOT SUPPORTED [N1] | NOT SUPPORTED [N1] | SUPPORTED-UNTESTED [S3] | SUPPORTED-UNTESTED [S3] |
 | WebSockets `/tls/ws` | PLANNED [P1] | NOT SUPPORTED [N1] | NOT SUPPORTED [N1] | PLANNED [P1] | PLANNED [P1] |
-| WebRTC | SUPPORTED-UNTESTED [S4] | NOT SUPPORTED [N1] | NOT SUPPORTED [N1] | NOT SUPPORTED [N2] | NOT SUPPORTED [N2] |
+| WebRTC | NOT SUPPORTED [N11] | NOT SUPPORTED [N1] | NOT SUPPORTED [N1] | NOT SUPPORTED [N2] | NOT SUPPORTED [N2] |
 | WebRTC-direct | NOT SUPPORTED [N3] | NOT SUPPORTED [N3] | NOT SUPPORTED [N3] | NOT SUPPORTED [N3] | NOT SUPPORTED [N3] |
 | WebTransport | NOT SUPPORTED [N4] | NOT SUPPORTED [N4] | NOT SUPPORTED [N4] | NOT SUPPORTED [N4] | NOT SUPPORTED [N4] |
 | Circuit relay v2 (server) | TESTED [T3] | NOT SUPPORTED [N1] | NOT SUPPORTED [N1] | SUPPORTED-UNTESTED [S1] | SUPPORTED-UNTESTED [S2] |
@@ -51,7 +51,7 @@ A desktop client and a Hub are the same code (spec s.1). A Hub behind NAT cannot
 | TCP | TESTED [T1] | SUPPORTED-UNTESTED [S5] | SUPPORTED-UNTESTED [S5] | SUPPORTED-UNTESTED [S1] | SUPPORTED-UNTESTED [S2] |
 | WebSockets `/ws` | SUPPORTED-UNTESTED [S3] | SUPPORTED-UNTESTED [S3] | SUPPORTED-UNTESTED [S3] | SUPPORTED-UNTESTED [S3] | SUPPORTED-UNTESTED [S3] |
 | WebSockets `/tls/ws` | PLANNED [P1] | PLANNED [P1] | PLANNED [P1] | PLANNED [P1] | PLANNED [P1] |
-| WebRTC | SUPPORTED-UNTESTED [S4] | SUPPORTED-UNTESTED [S4] | SUPPORTED-UNTESTED [S6] | NOT SUPPORTED [N2] | NOT SUPPORTED [N5] |
+| WebRTC | NOT SUPPORTED [N11] | NOT SUPPORTED [N11] | NOT SUPPORTED [N11] | NOT SUPPORTED [N2] | NOT SUPPORTED [N2] |
 | WebRTC-direct | NOT SUPPORTED [N3] | NOT SUPPORTED [N3] | NOT SUPPORTED [N3] | NOT SUPPORTED [N3] | NOT SUPPORTED [N3] |
 | WebTransport | NOT SUPPORTED [N4] | NOT SUPPORTED [N4] | NOT SUPPORTED [N4] | NOT SUPPORTED [N4] | NOT SUPPORTED [N4] |
 | Circuit relay v2 (client) | TESTED [T3] | TESTED [T3] | TESTED [T3] | SUPPORTED-UNTESTED [S1] | SUPPORTED-UNTESTED [S2] |
@@ -100,22 +100,21 @@ No mobile code exists (spec s.8). ADR-005 proposes Capacitor (a WebView), which 
 - **[S1]** TCP and relay use no UDP, so UDP blocking should not touch them. No test blocks UDP. In the chain (`nat.ts`) the WebRTC steps wait for their time limit first, then the relay step runs (spec s.3, R-6).
 - **[S2]** Any `listenAddrs` or `seednodeEndpoints` entry may use port 443 over plain TCP. No test uses it. The spec's planned 443 path is `/tls/ws` (spec s.3, ADR-006): see [P1]. Plain TCP on 443 passes a port-only firewall, not one that inspects TLS.
 - **[S3]** `node.ts` loads `webSockets()` with no options, so plain `/ws` is enabled. Every test listens on TCP only. Spec s.2: plain `/ws` is for tests and LAN only.
-- **[S4]** `node.ts` loads `webRTC({ rtcConfiguration: { iceServers } })` and `nat.ts` has a STUN step. Not proven by a test: `p2p-core/tests/nat.test.ts` "default dialers" > "STUN step dials the announced endpoints with the peer id added" uses a spy node and proves address building only, and the other chain tests use fake dialers. See Conflicts C3 on the listen address.
 - **[S5]** An outbound TCP dial to a public Seednode needs no help from the NAT type. No test runs behind a NAT. An inbound direct dial to a NATed Hub fails: use the relay row.
-- **[S6]** Needs a TURN server in `config.iceServers`; none is configured by default and none was tested (spec s.3, "TURN: untested"). Real TURN is goal 2's key result.
 
 ### NOT SUPPORTED
 
 - **[N1]** A Seednode must be publicly reachable: [spec s.1 Target](connectivity-spec.md). Nothing in code maps a port for it (UPnP/NAT-PMP is not wired, [F19](connectivity-spec.md)).
-- **[N2]** WebRTC needs UDP. [Spec s.3, "UDP blocked"](connectivity-spec.md).
+- **[N2]** WebRTC needs UDP, which a UDP-blocked network denies ([spec s.3](connectivity-spec.md)). On a 443-only network the same reason holds for Seednode and Hub: ICE needs UDP ports other than 443, and `turns:` on 443 is unverified in Node with evidence against it ([F21](connectivity-spec.md), [R-12](connectivity-spec.md), [ADR-006](adr/006-turn-over-tls.md)). The 443 path is the `/tls/ws` relay: see [P1].
 - **[N3]** `@libp2p/webrtc` is loaded, but no WebRTC-direct listener exists. [Spec s.2 Today](connectivity-spec.md); [ADR-001](adr/001-browser-transport.md) keeps it out of `node.ts` and treats it as an optional upgrade; [F6](connectivity-spec.md). It needs a public UDP port, so it would also fail on UDP-blocked and 443-only networks.
 - **[N4]** WebTransport is not imported ([spec s.2 Today](connectivity-spec.md)). js-libp2p WebTransport can dial but cannot listen in Node ([F4](connectivity-spec.md)), so the Seednode could not host it. ADR-001 keeps it out. A Node or browser client could only dial a listener that does not exist.
-- **[N5]** `turns:` on 443 is unverified in Node and the evidence is against it: [F21](connectivity-spec.md), [R-12](connectivity-spec.md), [ADR-006](adr/006-turn-over-tls.md). No document may call it working until a Node `turns:` test passes. The 443 path is the `/tls/ws` relay: see [P1].
 - **[N6]** TCP does not exist in browsers or WebViews: [F1](connectivity-spec.md), [ADR-005](adr/005-mobile-runtime.md).
 - **[N7]** A page served over HTTPS cannot open plain `ws://` ([F17](connectivity-spec.md)); plain `/ws` is for tests and LAN only ([spec s.2](connectivity-spec.md)). There is also no browser libp2p node ([R-1](connectivity-spec.md)).
 - **[N8]** Not built: no browser libp2p node ([R-1](connectivity-spec.md)). [ADR-001](adr/001-browser-transport.md) lists WebRTC via relay only as an optional upgrade "added only after a test shows a need", so no decision says we will add it. It also needs UDP ([N2]). DCUtR does not work in browsers ([F10](connectivity-spec.md), [ADR-002](adr/002-hole-punching.md)).
 - **[N9]** Browsers can dial WebRTC-direct ([F6](connectivity-spec.md)), but the Seednode has no such listener ([N3]) and there is no browser node.
 - **[N10]** No browser node, and the Seednode cannot listen on WebTransport ([N4], [F4](connectivity-spec.md)). Safari support is also very new ([F16](connectivity-spec.md)).
+
+- **[N11]** NOT SUPPORTED by default: `@libp2p/webrtc` 7.0.5 listens only on addresses with `/webrtc`; the default Hub reservation address is `<seednode>/p2p-circuit` and the Seednode has no `/webrtc` listen address, so no WebRTC listener starts (matrix review, C3). A Seednode with a public IP is also not a private peer that needs WebRTC. For the Hub symmetric-NAT cell, TURN is also untested and none is configured by default (spec s.3). Enabling WebRTC by default needs a code change: listen on `<seednode>/p2p-circuit/webrtc`.
 
 ### PLANNED
 
@@ -129,8 +128,8 @@ No mobile code exists (spec s.8). ADR-005 proposes Capacitor (a WebView), which 
 Spec versus code, or this file versus other documents. None changes a mark above.
 
 - **C1. Spec "S" and this file's TESTED.** The spec marks "supported and passing a test, but only on loopback" as **S**. This file calls that TESTED and adds "loopback". Same fact, different word. No cell is TESTED on a real network.
-- **C2. `/wss` in tests, `/tls/ws` in the spec.** `p2p-core/tests/nat.test.ts` builds Seednode endpoints as `/dns4/.../tcp/443/wss/p2p/...` (the `config()` helper and "Seednode step dials through the relay address of each configured Seednode"). The spec and ADR-001 write `/tls/ws`. These tests use a spy node, so no real `/wss` address is dialed. Not checked: whether the pinned `@multiformats/multiaddr` treats `/wss` and `/tls/ws` as the same address.
-- **C3. WebRTC listening on a Hub (UNVERIFIED).** Spec s.1 and s.2 list WebRTC as a Hub transport and fallback. `node.ts` loads it. The reservation listen address built by `circuitListenAddr` in `relay.ts` is `<seednode>/p2p-circuit` with no `/webrtc` suffix. From my reading of the `@libp2p/webrtc` README, a private-to-private WebRTC link needs a `/webrtc` listen address too, so a default Hub may not accept WebRTC upgrades. Not checked against the libp2p source or by a test. Cells [S4] and [S6] stay SUPPORTED-UNTESTED because a `/webrtc` address can still be put in `listenAddrs`.
+- **C2. `/wss` in tests, `/tls/ws` in the spec. Resolved-cosmetic.** `p2p-core/tests/nat.test.ts` builds Seednode endpoints as `/dns4/.../tcp/443/wss/p2p/...`; the spec and ADR-001 write `/tls/ws`. `@multiformats/multiaddr` 13.0.3 accepts both forms for the same transport (matrix review). The tests use a spy node and never dial it. No cell changes.
+- **C3. WebRTC listening on a Hub. Confirmed (matrix review, read from `@libp2p/webrtc` 7.0.5 source, not run).** Spec s.1 and s.2 list WebRTC as a Hub transport and fallback, and `node.ts` loads it. But the default reservation address (`circuitListenAddr` in `relay.ts`) is `<seednode>/p2p-circuit` with no `/webrtc`, and the Seednode has no `/webrtc` listen address, so no WebRTC listener starts. The four cells (Seednode open IP; Hub open IP, cone NAT, symmetric NAT) are therefore NOT SUPPORTED by default [N11]. Enabling WebRTC by default needs a code change: listen on `<seednode>/p2p-circuit/webrtc`. A hand-written address in `listenAddrs` might work; no test proves it.
 - **C4. 443-only path.** Spec s.3 and ADR-006 name `/tls/ws` as the 443 path. Code also allows plain TCP on 443 ([S2]). Not a contradiction. The spec does not mention it.
 - **C5. ADR status.** Every PLANNED cell rests on an ADR whose status is "proposed". ADR-005 still needs the owner.
 - **C6. Spec header.** The spec says it was written against master `f25a25d9`. Later edits (relay reservation in `startHub`, `hubRelay.test.ts`) are in the text. This matrix was checked against `7e3f2f9f`.
@@ -143,14 +142,14 @@ Per device (35 cells each):
 
 | Device | TESTED | SUPPORTED-UNTESTED | NOT SUPPORTED | PLANNED | Total |
 |---|---|---|---|---|---|
-| Seednode | 2 | 8 | 22 | 3 | 35 |
-| Desktop Hub | 4 | 14 | 12 | 5 | 35 |
+| Seednode | 2 | 7 | 23 | 3 | 35 |
+| Desktop Hub | 4 | 11 | 15 | 5 | 35 |
 | Browser | 0 | 0 | 25 | 10 | 35 |
 | Mobile | 0 | 0 | 25 | 10 | 35 |
-| **All** | **6** | **22** | **84** | **28** | **140** |
+| **All** | **6** | **18** | **88** | **28** | **140** |
 
 Unknown cells: **0**. No cell is blank, "?" or "unknown".
 
-What the counts say: 6 cells are proven, all on loopback. 22 are enabled in code and unproven. 28 depend on a proposed ADR. The real-network key results (goal 2 real TURN, goal 4 hostile-network run) are what would move cells from SUPPORTED-UNTESTED to TESTED.
+What the counts say: 6 cells are proven, all on loopback. 18 are enabled in code and unproven. 28 depend on a proposed ADR. The real-network key results (goal 2 real TURN, goal 4 hostile-network run) are what would move cells from SUPPORTED-UNTESTED to TESTED.
 
-Review: changes needed (see spec-review.md, matrix review)
+Review: pending re-review (fixed after matrix review)
