@@ -87,3 +87,53 @@ Limits of this review: pinned package versions were not installed, so facts come
 | 004 browser storage | approved |
 | 005 mobile runtime | approved |
 | 006 TURN over TLS | changes needed (Node `turns:` support, F21) |
+
+## Re-review (2026-12-12)
+
+Reviewer: p2p-core, second pass, did not write or fix these sections. Base: master `9d322c2` (PR #65 included). Docs only: code read, nothing built or run. The `hubRelay.test.ts` "10 of 10" is read from the test structure (`it.each` of 10 runs), not re-run.
+
+Result: **7 of 9 sections approved. Sections 3 and 9 need changes, and ADR-006 needs changes.** One error is shared by all three.
+
+| Section | Verdict |
+|---|---|
+| 1 Roles and environments | approved |
+| 3 NAT and firewall cases | changes needed |
+| 4 Discovery and bootstrap | approved |
+| 6 Limits and abuse | approved |
+| 9 Open risks | changes needed |
+| ADR-006 | changes needed |
+
+### The shared error: "the `/tls/ws` relay on 443 is the proven path"
+- Where: s.3 table row "Only 443 open" (Status column); s.9 R-12; ADR-006 Decision.
+- Claim: a Node client on a 443-only network is served by the `/tls/ws` relay on 443, "proven".
+- Code and spec: no source file has `/tls/ws`, `wss` or a TLS listener. `node.ts` calls `webSockets()` with no TLS options. The spec itself says "The Seednode has no `/tls/ws` listener, no certificate story" (s.2 Gap) and R-2 says browsers cannot dial it. `hubRelay.test.ts` and `relay.test.ts` use `127.0.0.1` TCP. So the relay is proven on loopback TCP only; 443 and TLS are untested.
+- My first review asked for this wording ("keep `/tls/ws` relay on 443 as the proven path"). That was my error; the fix copied it. Correct wording: "the intended path; relay is proven on loopback TCP only; the `/tls/ws` listener does not exist yet (R-2)".
+
+### 1. Roles and environments: approved
+- Fix asked: say `startHub` does not reserve. Done, and updated to the new truth: `startHub` sets `reserveOnSeednodes` when `seednodeEndpoints` is not empty (`startHub.ts`: `config.network.seednodeEndpoints.length > 0`), `core.ts` waits up to `natTimeouts.seednodeMs` (`waitForRelayReservation`, 50 ms poll) and emits `BusError` with event `relay-reservation` on failure. All match.
+- `hubRelay.test.ts`: Hub has `listenAddrs: []`, asserts every address contains `/p2p-circuit`, a B2B purchase order is acknowledged, the client `connect` returns `via === "seednode"`, 10 runs. Claim matches.
+- Not blocking: "libp2p reserves on every endpoint it can reach" is untested (the test uses one Seednode; the spec says only one is modeled). Soften at the next edit.
+
+### 3. NAT and firewall cases: changes needed
+- Fix asked and done: "unverified in Node; browser only" on the TURN cell; "may advertise" LAN addresses; startHub gap; Node `turns:` test added (R-12). The `withPeer` note is true (`nat.ts`: a `/p2p-circuit` address gets `/p2p/<target>` appended).
+- Wrong: "`/tls/ws` relay on 443 is the proven path". See the shared error.
+- Not blocking: the mark "S" in the Status column is never defined.
+
+### 4. Discovery and bootstrap: approved
+- kad-dht wording now matches F15 and ADR-003.
+- H3: `peerCache.ts` matches: `DELETE ... WHERE did = ?`, `INSERT OR IGNORE`, `MAX_PEER_CACHE_ROWS` 1000, `MAX_ENDPOINTS_PER_DID` 16, primary key `(hubId, multiaddr)`, `shortcut:` comment on age-only eviction. "Mostly fixed" is accurate.
+- M4: I could not link the review file because it does not exist in the repo; saying so is correct. Only `PRINCIPLES.md` carries the ids. Note: s.4 says M4 status is "not checkable" while s.6 and R-7 say "still open". The code supports "open": `validatePeerRecord` in `discovery.ts` runs `JSON.parse` with no byte cap first. Make the three places say the same at the next edit.
+
+### 6. Limits and abuse: approved
+- Every number matches `limits.ts`, `relay.ts`, `registry.ts`, `blockExchange.ts` (`MAX_BLOCK_BYTES` 1 MiB), `status.ts`, `peerCache.ts`.
+- H1 and M3: `readFrame` keeps chunks and joins once; it throws on a declared length over `maxBytes` before reading the body. "Fixed in code" is true. The `blockExchange.ts` reply path also goes through `readFrame` with a cap.
+- "not re-verified" is gone; F20 is cited. Peer cache caps added to the list.
+- Not checked: M8 ("seat grants for unknown keys") cannot be mapped to code without the review file; it is carried as open.
+
+### 9. Open risks: changes needed
+- R-7 now matches s.4 and s.6 (H1, M3 fixed; H3 mostly). R-12 added as asked. The "hub reservation not wired" risk is correctly dropped (fixed in PR #65).
+- Wrong: R-12 says the `/tls/ws` relay on 443 "is the proven path". It contradicts R-2 in the same table. See the shared error.
+
+### ADR-006: changes needed
+- Fix asked and done: option 2 limited to browsers, Node `turns:` unverified (F21), a Node test in the plan, status still `proposed`. Relay caps (2 MiB, 120 s) match `relay.ts`.
+- Wrong: the Decision calls option 3 "the proven path for a Node client on a 443-only network". See the shared error.
