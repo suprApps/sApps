@@ -44,7 +44,7 @@ A Hub is "reachable" or "private". A private Hub keeps a relay reservation on a 
 - No role flag in code. A Seednode and a Hub differ only by options: `seednode.ts` always sets `relayServer`; `startHub` sets `reserveOnSeednodes` (through `createP2PCore`) whenever `network.seednodeEndpoints` is not empty. Fixed 2026-12-11: before that only `tests/relay.test.ts` reserved a slot, so a real Hub never held one. `start()` waits up to `natTimeouts.seednodeMs` for the first slot and emits `BusError` (`relay-reservation`) if none comes; libp2p reserves on every endpoint it can reach. Proven by `packages/hub-node/tests/hubRelay.test.ts`: a Hub with no direct address, a client by DID, `via` = `seednode`, a B2B ack, 10 of 10 runs.
 - Mobile has no owner decision (ADR-005).
 
-Review: pending re-review (fixed after spec-review.md)
+Review: approved (independent re-review, 2026-12-12, see spec-review.md)
 
 ---
 
@@ -121,7 +121,7 @@ Chain rules to add:
 - Relay reservation: now wired in `startHub` (see section 1). Fixed with it: a relay address from the peer store (`.../p2p-circuit`) is completed with the target peer before dialing (`withPeer` in `nat.ts`); before, the dial reached the Seednode, failed the peer check and closed the shared Seednode connection.
 - Node `turns:` is untested: add a Node `turns:` test to the real-network plan (R-12).
 
-Review: pending re-review (fixed after spec-review.md)
+Review: changes needed (see spec-review.md, re-review)
 
 ---
 
@@ -146,7 +146,7 @@ Review: pending re-review (fixed after spec-review.md)
 - Review H3 (cache poisoning by `hubId`): mostly fixed. `peerCache.ts` replaces rows by DID (`DELETE ... WHERE did = ?`, `INSERT OR IGNORE`), caps rows at `MAX_PEER_CACHE_ROWS` = 1000 and endpoints at 16 per DID. Left: the primary key is still `(hubId, multiaddr)`; eviction is by age only (see the `shortcut:` comment in `peerCache.ts`).
 - M4 (DHT value size): status not checkable. The review file with the H/M ids is not in the repo; the only review document here is [spec-review.md](spec-review.md), which has no H/M list.
 
-Review: pending re-review (fixed after spec-review.md)
+Review: approved (independent re-review, 2026-12-12, see spec-review.md)
 
 ---
 
@@ -229,7 +229,7 @@ A value outside its range stops start-up (`InvalidNodeLimits`, `InvalidRelayLimi
 - No browser-side limit config.
 - No limit on bytes relayed per Hub per day (a Hub can open many 2 MiB circuits). The numbers need an owner decision.
 
-Review: pending re-review (fixed after spec-review.md)
+Review: approved (independent re-review, 2026-12-12, see spec-review.md)
 
 ---
 
@@ -295,7 +295,7 @@ Review: approved (independent review, 2026-12-11, see spec-review.md)
 | R-11 | Facts marked UNVERIFIED below may be wrong. | all | Check against the pinned versions before an ADR is accepted. |
 | R-12 | `turns:` on 443 may not work in Node: the default ICE backend (libjuice) is UDP only (F21). | s.3 | Browser only until a Node `turns:` test passes; the `/tls/ws` relay on 443 is the proven path. ADR-006. |
 
-Review: pending re-review (fixed after spec-review.md)
+Review: changes needed (see spec-review.md, re-review)
 
 ---
 
