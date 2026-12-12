@@ -141,6 +141,13 @@
       "when": 1797047294603,
       "tag": "0019_order_exceptions",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1797048296613,
+      "tag": "0020_channel_orders",
+      "breakpoints": true
     }
   ]
 }

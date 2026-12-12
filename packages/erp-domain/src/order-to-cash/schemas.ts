@@ -24,6 +24,7 @@ const currency = z.string().regex(/^[A-Z]{3}$/);
 export const SALES_ORDER_STATUSES = ["draft", "confirmed", "dispatched", "invoiced", "paid", "cancelled"] as const;
 export const INVOICE_STATUSES = ["issued", "paid", "void"] as const;
 export const AMENDMENT_FIELDS = ["price", "quantity"] as const;
+export const CHANNEL_KINDS = ["web", "marketplace", "pos", "edi", "b2b"] as const;
 
 // ── Sales order ──────────────────────────────────────────────────────────────
 
@@ -47,6 +48,9 @@ const OrderShape = z.object({
   hubId: text, // selling Hub
   customerRef: text.max(200), // the customer's identifier in this Hub
   customerDid: did.optional(), // set when the customer is another Hub
+  channel: text.max(100).optional(), // sales channel id, set with externalRef
+  channelKind: z.enum(CHANNEL_KINDS).optional(),
+  externalRef: text.max(200).optional(), // the channel's own order reference
   status: z.enum(SALES_ORDER_STATUSES),
   currency,
   totalMinor: minor,
@@ -61,6 +65,12 @@ function orderRules(o: z.infer<typeof OrderShape>, ctx: z.RefinementCtx): void {
   }
   if (o.totalMinor !== o.lines.reduce((s, l) => s + l.lineTotalMinor, 0)) {
     ctx.addIssue({ code: "custom", path: ["totalMinor"], message: "totalMinor must equal the sum of line totals" });
+  }
+  if ((o.channel === undefined) !== (o.externalRef === undefined)) {
+    ctx.addIssue({ code: "custom", path: ["externalRef"], message: "channel and externalRef are set together" });
+  }
+  if (o.channelKind !== undefined && o.channel === undefined) {
+    ctx.addIssue({ code: "custom", path: ["channelKind"], message: "channelKind needs a channel" });
   }
   if (Date.parse(o.updatedAt) < Date.parse(o.createdAt)) {
     ctx.addIssue({ code: "custom", path: ["updatedAt"], message: "updatedAt cannot be before createdAt" });

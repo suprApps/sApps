@@ -283,6 +283,9 @@ export const salesOrders = sqliteTable("sales_orders", {
   hubId:       text("hub_id").notNull(),
   customerRef: text("customer_ref").notNull(),
   customerDid: text("customer_did"),
+  channel:     text("channel"),                // sales channel id; null for an order not taken through a channel
+  channelKind: text("channel_kind"),           // web | marketplace | pos | edi | b2b
+  externalRef: text("external_ref"),           // the channel's own order reference
   variant:     text("variant").notNull().default("Standard"),   // Standard | Lease
   status:      text("status").notNull().default("draft"),
   currency:    text("currency").notNull(),
@@ -292,6 +295,8 @@ export const salesOrders = sqliteTable("sales_orders", {
 }, (t) => ({
   statusIdx:    index("sales_orders_status_idx").on(t.status),
   customerIdx:  index("sales_orders_customer_idx").on(t.customerRef),
+  // One order per (channel, external reference). Rows with no channel hold NULLs, which never collide.
+  channelRefUq: uniqueIndex("sales_orders_channel_ref_uq").on(t.channel, t.externalRef),
   variantValid: check("sales_orders_variant_valid", sql`${t.variant} in ('Standard','Lease')`),
   statusValid:  check("sales_orders_status_valid", sql`${t.status} in ('draft','confirmed','dispatched','invoiced','paid','cancelled')`),
   totalValid:   check("sales_orders_total_nonneg", sql`${t.totalMinor} >= 0`),
