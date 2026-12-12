@@ -169,3 +169,41 @@ ode.ts, core.ts, startHub.ts.
 - Rest of section 3 re-read: chain steps, WrongPeer, unOnLimitedConnection: true, withPeer, relay caps (2 MiB, 120 s, minimum MAX_ENVELOPE_BYTES + 128 KiB) and "Not in code" (DCUtR, AutoNAT, UPnP) all match the code. 443 and 	urns: wording stays "planned" and "unverified". Nothing new is wrong.
 
 Verdict: section 3 approved. 9 of 9 sections approved.
+
+
+## Matrix review (2026-12-12)
+
+Reviewer: independent (did not write the matrix). Reviewed `connectivity-matrix.md` at commit 3d72214 against the approved spec, ADR-001..006, `network/node.ts`, `relay.ts`, `nat.ts`, `startHub.ts`, `seednode.ts`, `config.ts`, `browser.ts`, and the six test files the TESTED cells name. Nothing was run. The `@libp2p/webrtc` 7.0.5 and `@multiformats/multiaddr` 13.0.3 sources in `node_modules` were read.
+
+**Verdict: changes needed.** 4 cells are wrong. The other 136 hold.
+
+### Wrong cells (4)
+
+All four are marked SUPPORTED-UNTESTED ("code enables it") but the default code does not enable them.
+
+| Device | Network | Transport | Mark now | Problem |
+|---|---|---|---|---|
+| Seednode | Open/public IP | WebRTC | SUPPORTED-UNTESTED [S4] | Seednode config has no `/webrtc` listen address and `startSeednode` adds none. The row means "two private peers link up", and a Seednode with a public IP is not one. |
+| Desktop Hub | Open/public IP | WebRTC | SUPPORTED-UNTESTED [S4] | Default Hub gets no WebRTC listener (see C3 below). |
+| Desktop Hub | Cone NAT | WebRTC | SUPPORTED-UNTESTED [S4] | Same. |
+| Desktop Hub | Symmetric NAT | WebRTC | SUPPORTED-UNTESTED [S6] | Same, and TURN is also untested. |
+
+Suggested fix: mark them NOT SUPPORTED by default ("no `/webrtc` listen address is built; add one by hand in `listenAddrs`") or add a test that proves a WebRTC link. Counts then become TESTED 6, SUPPORTED-UNTESTED 18, NOT SUPPORTED 88, PLANNED 28 (total 140).
+
+### Checks that passed
+
+1. TESTED (6 cells): every named test exists with the quoted name (`node.test.ts` line 116, `b2bTransport.test.ts` 103, `seednode.test.ts` 67, `relay.test.ts` 97 and 105 and 136, `hubRelay.test.ts` 55 with 10 runs). All listen on `/ip4/127.0.0.1/tcp/0`; the matrix says loopback. Hub relay on cone and symmetric NAT: no NAT is simulated, the test only has no direct path. The matrix says so, and spec s.3 uses the same wording ("relay: tested on loopback"). Accepted.
+2. SUPPORTED-UNTESTED, the other 18: `/ws` (`webSockets()` loaded in `node.ts`), TCP, and relay client or server rows are enabled in code. `listenAddrs` and `seednodeEndpoints` take any string, so port 443 over TCP works.
+3. NOT SUPPORTED: reasons are true and link to spec findings or ADRs. No browser libp2p node (`browser.ts` says "Not here yet"). WebRTC-direct and WebTransport are not imported in `node.ts`. Minor: Hub on a 443-only network cites N5 (`turns:`), but the Seednode on 443-only cites N2 (UDP). Use one reason for both; N2 is the plainer one.
+4. PLANNED: all rest on ADR-001 option 1, ADR-006 option 3 and ADR-005. All six ADRs have status "proposed", as the matrix says.
+5. Counts: per device I re-counted from the tables: Seednode 2/8/22/3, Hub 4/14/12/5, Browser 0/0/25/10, Mobile 0/0/25/10. They add to 140. 0 unknown cells.
+
+### C2 (`/wss` in tests vs `/tls/ws` in spec): real, cosmetic
+
+`nat.test.ts` lines 20, 233 use `/tcp/443/wss/p2p/...`. Spec and ADR-001 write `/tls/ws`. In `@multiformats/multiaddr` 13.0.3 both `wss` and `tls`+`ws` exist, and the `WebSocketsSecure` matcher accepts both. So the same libp2p transport takes either, but the text form differs. The tests use a spy node and never dial it. No cell changes. Fix: use `/tls/ws` in the tests, or write once in the spec that `/wss` is the old name.
+
+### C3 (default Hub reservation address has no `/webrtc`): real
+
+`circuitListenAddr` returns `<seednode>/p2p-circuit`, and `startHub` passes `reserveOnSeednodes` with nothing else. In `@libp2p/webrtc` 7.0.5, `listenFilter` keeps only addresses that match the `WebRTC` matcher, which needs a `/webrtc` part. The `Circuit` matcher is `not(webrtc)`. So `/p2p-circuit` alone does not match and no WebRTC listener starts. A hand-written `<seednode>/p2p-circuit/webrtc` in `listenAddrs` would match. The matrix hedged this as "unverified"; it is now verified from the source (not by a run). It is the cause of the 4 wrong cells above, so the hedge in C3 is not enough: the cells must change. Not run, so the exact libp2p behaviour on a real dial is still unproven.
+
+Review: changes needed (this section).
