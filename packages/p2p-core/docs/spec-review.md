@@ -137,3 +137,35 @@ Result: **7 of 9 sections approved. Sections 3 and 9 need changes, and ADR-006 n
 ### ADR-006: changes needed
 - Fix asked and done: option 2 limited to browsers, Node `turns:` unverified (F21), a Node test in the plan, status still `proposed`. Relay caps (2 MiB, 120 s) match `relay.ts`.
 - Wrong: the Decision calls option 3 "the proven path for a Node client on a 443-only network". See the shared error.
+## Re-review 2 (2026-12-12)
+
+Scope: commit a61974b (443 wording). Checked against 
+ode.ts, elay.ts, 
+at.ts, core.ts, startHub.ts. A search of all src files for 	ls, wss, 443 finds no TLS listener. 
+ode.ts calls webSockets() with no TLS options. So the relay is proven on loopback TCP only.
+
+### 3. NAT and firewall cases: changes needed
+- Fixed: the "Only 443 open" row now says "planned path (not proven; needs a TLS listener and a real-network test)". TURN over TLS stays "unverified in Node, browser only". The new bullet (443 relay untested, add after the TLS listener exists, R-2) is true.
+- Still wrong (same kind of error): row "No NAT, public IP" lists "direct TCP or `/tls/ws`" with status "S (loopback test only)". Only loopback TCP is tested. /tls/ws is not tested and has no listener. Fix: mark the status "direct TCP: S (loopback). `/tls/ws`: untested, no listener (R-2)".
+- Still open from re-review 1: the mark "S" is not defined in "How to read the marks". Define it.
+
+### 9. Open risks: approved
+- R-12 now says "planned path (not proven; ...)". It agrees with R-2 and with section 3. Nothing else in the table contradicts the code.
+
+### ADR-006: approved
+- The Decision now says "planned path ... (not proven; it needs a TLS listener and a real-network test)". Node 	urns: stays unverified (F21). Status is still proposed. Relay caps match elay.ts.
+
+### Result
+8 of 9 sections approved. Only section 3 needs one more edit.
+
+### Re-review 3 (2026-12-12)
+
+Checked commit 483f9ac and all of section 3 against 
+at.ts, elay.ts, 
+ode.ts, core.ts, startHub.ts.
+
+- "No NAT, public IP" row: now "TCP: S (loopback test only). `/tls/ws`: planned, no TLS listener in code today". True: no source file has a TLS listener or wss; tests dial 127.0.0.1.
+- Mark "S" is defined in "How to read the marks" and fits how the section uses it.
+- Rest of section 3 re-read: chain steps, WrongPeer, unOnLimitedConnection: true, withPeer, relay caps (2 MiB, 120 s, minimum MAX_ENVELOPE_BYTES + 128 KiB) and "Not in code" (DCUtR, AutoNAT, UPnP) all match the code. 443 and 	urns: wording stays "planned" and "unverified". Nothing new is wrong.
+
+Verdict: section 3 approved. 9 of 9 sections approved.
