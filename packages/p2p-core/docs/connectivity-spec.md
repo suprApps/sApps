@@ -12,6 +12,7 @@ Each section gives **Today** (with files), **Target**, **Gap**. Decisions that a
 
 - **Verified**: read in a current libp2p source on 2026-12-10. The link is given.
 - **UNVERIFIED**: from memory or not found in the sources I could read. Do not build on it before checking. All of them are listed in section 9.
+- **S** (in status columns): supported in our code and passing an automated test, but only on loopback (one machine). Not yet proven on a real network.
 - Facts about libp2p are collected in the table "libp2p facts" at the end of this file.
 
 ---
@@ -101,7 +102,7 @@ For each case: what we do and what the user gets.
 
 | Case | What breaks | Path that works | Status |
 |---|---|---|---|
-| No NAT, public IP | nothing | direct TCP or `/tls/ws` | S (loopback test only) |
+| No NAT, public IP | nothing | direct TCP; `/tls/ws` once a TLS listener exists | TCP: S (loopback test only). `/tls/ws`: planned, no TLS listener in code today |
 | Cone NAT (full or restricted) | inbound dials | WebRTC with STUN; TCP hole punch is unreliable; relay | relay: tested on loopback. STUN: untested |
 | **Symmetric NAT** | port mapping differs per destination, so STUN and hole punching fail | TURN, or the Seednode relay | relay S (loopback). TURN: untested |
 | **UDP blocked** | WebRTC, WebTransport, QUIC, TURN over UDP | TCP only: `/tls/ws` to the Seednode, then relay | not in chain order today: steps 1 and 2 wait for their time limit before step 3 |
@@ -122,7 +123,7 @@ Chain rules to add:
 - Node `turns:` is untested: add a Node `turns:` test to the real-network plan (R-12).
 - The `/tls/ws` relay on 443 is untested: add it to the real-network plan once the TLS listener exists (R-2).
 
-Review: changes needed (see spec-review.md, re-review 2)
+Review: pending re-review (public IP row and S mark fixed after re-review 2)
 
 ---
 
