@@ -105,7 +105,7 @@ For each case: what we do and what the user gets.
 | Cone NAT (full or restricted) | inbound dials | WebRTC with STUN; TCP hole punch is unreliable; relay | relay: tested on loopback. STUN: untested |
 | **Symmetric NAT** | port mapping differs per destination, so STUN and hole punching fail | TURN, or the Seednode relay | relay S (loopback). TURN: untested |
 | **UDP blocked** | WebRTC, WebTransport, QUIC, TURN over UDP | TCP only: `/tls/ws` to the Seednode, then relay | not in chain order today: steps 1 and 2 wait for their time limit before step 3 |
-| **Only 443 open** | any port other than 443 | `/tls/ws` on 443 to the Seednode; TURN over TLS on 443 (ADR-006): **unverified in Node, browser only** | `/tls/ws` relay on 443 is the proven path; TURN not configured today |
+| **Only 443 open** | any port other than 443 | `/tls/ws` on 443 to the Seednode; TURN over TLS on 443 (ADR-006): **unverified in Node, browser only** | `/tls/ws` relay on 443 is the planned path (not proven; needs a TLS listener and a real-network test); TURN not configured today |
 | Corporate proxy that inspects TLS | WebSocket upgrade may fail | none known: report to the user | **UNVERIFIED** how often |
 
 Chain rules to add:
@@ -120,8 +120,9 @@ Chain rules to add:
 - A Hub may advertise LAN addresses, and may not learn whether it is reachable: `node.ts` has no AutoNAT. Plausible from the code, not tested.
 - Relay reservation: now wired in `startHub` (see section 1). Fixed with it: a relay address from the peer store (`.../p2p-circuit`) is completed with the target peer before dialing (`withPeer` in `nat.ts`); before, the dial reached the Seednode, failed the peer check and closed the shared Seednode connection.
 - Node `turns:` is untested: add a Node `turns:` test to the real-network plan (R-12).
+- The `/tls/ws` relay on 443 is untested: add it to the real-network plan once the TLS listener exists (R-2).
 
-Review: changes needed (see spec-review.md, re-review)
+Review: pending re-review (443 wording fixed after re-review)
 
 ---
 
@@ -293,9 +294,9 @@ Review: approved (independent review, 2026-12-11, see spec-review.md)
 | R-9 | Mobile runtime undecided. | s.8 | ADR-005, owner decision. |
 | R-10 | Relay circuits last 120 s and 2 MiB. Long streams over relay will reset. | s.3, 6 | App must use short exchanges; check with the B2B flow. |
 | R-11 | Facts marked UNVERIFIED below may be wrong. | all | Check against the pinned versions before an ADR is accepted. |
-| R-12 | `turns:` on 443 may not work in Node: the default ICE backend (libjuice) is UDP only (F21). | s.3 | Browser only until a Node `turns:` test passes; the `/tls/ws` relay on 443 is the proven path. ADR-006. |
+| R-12 | `turns:` on 443 may not work in Node: the default ICE backend (libjuice) is UDP only (F21). | s.3 | Browser only until a Node `turns:` test passes; the `/tls/ws` relay on 443 is the planned path (not proven; needs a TLS listener and a real-network test). ADR-006. |
 
-Review: changes needed (see spec-review.md, re-review)
+Review: pending re-review (443 wording fixed after re-review)
 
 ---
 
