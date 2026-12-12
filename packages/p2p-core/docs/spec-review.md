@@ -157,3 +157,15 @@ ode.ts calls webSockets() with no TLS options. So the relay is proven on loopbac
 
 ### Result
 8 of 9 sections approved. Only section 3 needs one more edit.
+
+### Re-review 3 (2026-12-12)
+
+Checked commit 483f9ac and all of section 3 against 
+at.ts, elay.ts, 
+ode.ts, core.ts, startHub.ts.
+
+- "No NAT, public IP" row: now "TCP: S (loopback test only). `/tls/ws`: planned, no TLS listener in code today". True: no source file has a TLS listener or wss; tests dial 127.0.0.1.
+- Mark "S" is defined in "How to read the marks" and fits how the section uses it.
+- Rest of section 3 re-read: chain steps, WrongPeer, unOnLimitedConnection: true, withPeer, relay caps (2 MiB, 120 s, minimum MAX_ENVELOPE_BYTES + 128 KiB) and "Not in code" (DCUtR, AutoNAT, UPnP) all match the code. 443 and 	urns: wording stays "planned" and "unverified". Nothing new is wrong.
+
+Verdict: section 3 approved. 9 of 9 sections approved.

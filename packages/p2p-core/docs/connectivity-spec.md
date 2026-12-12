@@ -123,7 +123,7 @@ Chain rules to add:
 - Node `turns:` is untested: add a Node `turns:` test to the real-network plan (R-12).
 - The `/tls/ws` relay on 443 is untested: add it to the real-network plan once the TLS listener exists (R-2).
 
-Review: pending re-review (public IP row and S mark fixed after re-review 2)
+Review: approved (independent re-review 3, 2026-12-12, see spec-review.md)
 
 ---
 
