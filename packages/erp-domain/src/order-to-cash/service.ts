@@ -314,6 +314,8 @@ export function generateInvoice(db: ErpDb, orderId: string, deps: OrderInvoiceDe
       id: invoice.id, orderId, invoiceNumber: invoice.invoiceNumber, currency: invoice.currency, status: invoice.status,
       totalMinor: invoice.totalMinor, issuedAt: invoice.issuedAt, dueAt: invoice.dueAt ?? null,
     }).run();
+    // A dispatched order is now invoiced. A confirmed order keeps its status so it can still be dispatched.
+    if (order.status === "dispatched") setOrderStatus(tx, orderId, "dispatched", "invoiced", now.toISOString());
     invoice.lines.forEach((l, position) => {
       tx.insert(customerInvoiceLines).values({
         id: l.id, invoiceId: invoice.id, orderLineId: l.orderLineId, quantity: l.quantity,
