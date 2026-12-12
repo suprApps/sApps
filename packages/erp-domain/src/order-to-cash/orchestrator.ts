@@ -3,7 +3,8 @@
  * sequence by calling the existing service functions. It never throws on bad data: a failure is
  * returned with the step and an error code. Earlier steps stay as they are. Each step checks the
  * stored state first, so running it again resumes where it stopped and never repeats a step.
- * It stores no exception state (a separate item owns that).
+ * A failed step is stored as an exception state on the order (see exceptions.ts); a later run that
+ * gets past that step resolves it.
  */
 
 import { randomUUID } from "node:crypto";
@@ -12,6 +13,7 @@ import { z } from "zod";
 import { VerticalSchema } from "@sapps/shared-schemas";
 import type { ErpDb } from "../db/client.js";
 import { customerInvoices } from "../db/schema.js";
+import { exceptionStateFor, recordOrderException, resolveOrderException, STEP_STATE } from "./exceptions.js";
 import { PaymentSchema } from "./payments.js";
 import { recordPayment } from "./paymentService.js";
 import {
@@ -70,6 +72,8 @@ export type OrderToCashDeps = {
   newId?: () => string;
   /** Passed to dispatchOrder (shipment tracking). */
   shipping?: OrderDispatchDeps["shipping"];
+  /** Recorded as the resolver when a resumed run clears an exception. Default "system:o2c-orchestrator". */
+  actor?: string;
 };
 
 /** Error class name -> stable code. Any other error becomes `<step>_failed`. */
@@ -88,8 +92,29 @@ const POST_DISPATCH = new Set(["dispatched", "invoiced", "paid"]);
 /**
  * Run (or resume) the whole order-to-cash chain for one order.
  * Order must be a draft to start; any later state skips the steps already done.
+ * A failure is stored as an exception state on the order (one open per order and state). A step
+ * that is done or skipped resolves its open exception, unless this run failed on it again.
  */
 export function runOrderToCash(db: ErpDb, input: unknown, deps: OrderToCashDeps = {}): OrderToCashResult {
+  const result = runSteps(db, input, deps);
+  const failedState = result.ok ? undefined : exceptionStateFor(result.failedStep, result.code);
+  for (const { step } of result.steps) {
+    if (STEP_STATE[step] === failedState) continue;
+    resolveOrderException(
+      db, { orderId: result.orderId, state: STEP_STATE[step], resolvedBy: deps.actor ?? "system:o2c-orchestrator" },
+      deps.now ? { now: deps.now } : {},
+    );
+  }
+  if (!result.ok && failedState && result.failedStep !== "input") {
+    recordOrderException(
+      db, { orderId: result.orderId, state: failedState, step: result.failedStep, code: result.code, message: result.errors.join("; ").slice(0, 2000) },
+      { ...(deps.now ? { now: deps.now } : {}), ...(deps.newId ? { newId: deps.newId } : {}) },
+    );
+  }
+  return result;
+}
+
+function runSteps(db: ErpDb, input: unknown, deps: OrderToCashDeps): OrderToCashResult {
   const parsed = OrderToCashInputSchema.safeParse(input);
   if (!parsed.success) {
     const orderId = typeof (input as { orderId?: unknown } | null)?.orderId === "string" ? (input as { orderId: string }).orderId : "";
