@@ -13,10 +13,14 @@ const BUYER = publicKeyToDID(generateKeyPair().publicKey);
 const L1 = randomUUID();
 const ctx = { newId: () => randomUUID(), now: NOW };
 
-const po = createPO({
-  id: randomUUID(), hubId: "farm", supplierDid: SUPPLIER, currency: "ZAR", now: NOW,
-  lines: [{ id: L1, sku: "SEED", description: "Seed", quantity: 100, unitPriceMinor: 1000 }],
-});
+// Goods are received, so the PO is no longer a draft: evaluateInvoice rejects PO statuses that cannot be invoiced.
+const po = {
+  ...createPO({
+    id: randomUUID(), hubId: "farm", supplierDid: SUPPLIER, currency: "ZAR", now: NOW,
+    lines: [{ id: L1, sku: "SEED", description: "Seed", quantity: 100, unitPriceMinor: 1000 }],
+  }),
+  status: "pending" as const,
+};
 const grn = (received: number) => ({
   id: randomUUID(), poId: po.id, receivedBy: BUYER, receivedAt: "2026-12-02T08:00:00.000Z",
   lines: [{ id: randomUUID(), poLineId: L1, received }],
@@ -82,6 +86,42 @@ describe("evaluateInvoice", () => {
     if (!wrongPo.ok) expect(wrongPo.errors.length).toBe(2);
     const wrongLine = invoice(100, 1000, { lines: [{ id: randomUUID(), poLineId: randomUUID(), quantity: 100, unitPriceMinor: 1000 }] });
     expect(evaluateInvoice({ po, grns: [grn(100)], invoice: wrongLine }, ctx)).toMatchObject({ ok: false, code: "invalid_invoice" });
+  });
+});
+
+describe("evaluateInvoice: earlier invoices and PO status", () => {
+  it("bills cumulatively: earlier invoices use up the received quantity", () => {
+    const earlier = invoice(100, 1000);
+    const r = evaluateInvoice({ po, grns: [grn(100)], invoice: invoice(10, 1000), priorInvoices: [earlier] }, ctx);
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.evaluation.status).toBe("exceptions_open");
+    expect(r.evaluation.exceptions[0]).toMatchObject({ field: "quantity", grnValue: 0, invoiceValue: 10 });
+  });
+
+  it("a part-billed invoice matches, alone and after an earlier part", () => {
+    const alone = evaluateInvoice({ po, grns: [grn(100)], invoice: invoice(40, 1000) }, ctx);
+    if (!alone.ok) throw new Error("expected ok");
+    expect(alone.evaluation.status).toBe("approval_ready");
+    const rest = evaluateInvoice({ po, grns: [grn(100)], invoice: invoice(60, 1000), priorInvoices: [invoice(40, 1000)] }, ctx);
+    if (!rest.ok) throw new Error("expected ok");
+    expect(rest.evaluation.status).toBe("approval_ready");
+  });
+
+  it("ignores the evaluated invoice itself among the prior invoices", () => {
+    const inv = invoice(100, 1000);
+    const r = evaluateInvoice({ po, grns: [grn(100)], invoice: inv, priorInvoices: [inv] }, ctx);
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.evaluation.status).toBe("approval_ready");
+  });
+
+  it("returns invalid_po_status for a draft, cancelled, paid or invoiced PO", () => {
+    for (const status of ["draft", "cancelled", "paid", "invoiced"] as const) {
+      const r = evaluateInvoice({ po: { ...po, status }, grns: [grn(100)], invoice: invoice(100, 1000) }, ctx);
+      expect(r).toMatchObject({ ok: false, code: "invalid_po_status" });
+    }
+    for (const status of ["pending", "acknowledged", "received"] as const) {
+      expect(evaluateInvoice({ po: { ...po, status }, grns: [grn(100)], invoice: invoice(100, 1000) }, ctx).ok).toBe(true);
+    }
   });
 });
 

@@ -159,7 +159,7 @@ describe("resolveMatchException", () => {
     const db = setup();
     const p = po(db);
     receive(db, p.id, [[p.L1, 10], [p.L2, 4]]);
-    const { exceptions } = invoice(db, p.id, [[p.L1, 9, 2_600], [p.L2, 4, 500]]); // SEED: quantity and price
+    const { exceptions } = invoice(db, p.id, [[p.L1, 11, 2_600], [p.L2, 4, 500]]); // SEED: quantity and price
     expect(exceptions).toHaveLength(2);
 
     const later = new Date("2026-12-07T00:00:00.000Z");
@@ -206,7 +206,7 @@ describe("resolveMatchException", () => {
     const db = setup();
     const p = po(db);
     receive(db, p.id, [[p.L1, 10], [p.L2, 4]]);
-    const { exceptions } = invoice(db, p.id, [[p.L1, 9, 2_600], [p.L2, 4, 500]]); // SEED: quantity and price
+    const { exceptions } = invoice(db, p.id, [[p.L1, 11, 2_600], [p.L2, 4, 500]]); // SEED: quantity and price
     disputeMatchException(db, exceptions[0]!.id);
     expect(resolveMatchException(db, exceptions[1]!.id).poStatus).toBe("received");
     expect(getPurchaseOrderView(db, p.id)).toMatchObject({ status: "received", sync: "pending" });

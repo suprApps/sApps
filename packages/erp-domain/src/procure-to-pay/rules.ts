@@ -34,6 +34,14 @@ export class InvalidInvoice extends Error {
   }
 }
 
+/** The PO is not in a state that accepts invoices (only pending, acknowledged or received do). */
+export class InvalidPoStatus extends InvalidInvoice {
+  constructor(public readonly status: string) {
+    super([`PO is '${status}'; invoices are accepted only when it is pending, acknowledged or received`]);
+    this.name = "InvalidPoStatus";
+  }
+}
+
 /** The invoice cannot be matched yet: no goods have been received for the PO. */
 export class NoGoodsReceipt extends Error {
   constructor(public readonly poId: string) {
@@ -194,6 +202,23 @@ export const STRICT_TOLERANCE: MatchTolerance = { quantityPct: 0, pricePct: 0 };
 
 export type MatchResult = { matched: boolean; exceptions: MatchException[] };
 
+/** PO statuses that accept an invoice. */
+export const INVOICEABLE_STATUSES = ["pending", "acknowledged", "received"] as const;
+
+/** Quantity already billed per PO line on the invoices of this PO (the invoice `except` is skipped). */
+export function invoicedByLine(
+  poId: string,
+  invoices: readonly Pick<SupplierInvoice, "id" | "poId" | "lines">[],
+  except?: string
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const i of invoices) {
+    if (i.poId !== poId || i.id === except) continue;
+    for (const l of i.lines) out[l.poLineId] = (out[l.poLineId] ?? 0) + l.quantity;
+  }
+  return out;
+}
+
 const outside = (actual: number, expected: number, pct: number): boolean =>
   Math.abs(actual - expected) > Math.abs(expected) * pct + 1e-9;
 
@@ -212,7 +237,10 @@ export function matchInvoice(
   grns: readonly GoodsReceiptNote[],
   invoice: unknown,
   tolerance: MatchTolerance,
-  ctx: { newId: () => string; now: Date }
+  ctx: { newId: () => string; now: Date },
+  /** PO line id to quantity already billed on earlier invoices. The quantity check is cumulative:
+   *  only billing beyond the unbilled received quantity is an exception; billing less is a part-bill. */
+  priorInvoiced: Readonly<Record<string, number>> = {}
 ): MatchResult {
   for (const pct of [tolerance.quantityPct, tolerance.pricePct]) {
     if (!Number.isFinite(pct) || pct < 0) throw new RangeError("match tolerance must be a finite number >= 0");
@@ -235,6 +263,7 @@ export function matchInvoice(
   if (reasons.length > 0) throw new InvalidInvoice(reasons);
 
   if (grns.length === 0) throw new NoGoodsReceipt(po.id);
+  if (!(INVOICEABLE_STATUSES as readonly string[]).includes(po.status)) throw new InvalidPoStatus(po.status);
   const latest = [...grns].sort((a, b) => a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id)).at(-1)!;
 
   const received = new Map<string, number>();
@@ -252,8 +281,9 @@ export function matchInvoice(
   for (const l of inv.lines) {
     const poLine = lineById.get(l.poLineId)!;
     const got = received.get(l.poLineId) ?? 0;
-    if (outside(l.quantity, got, tolerance.quantityPct)) {
-      raise(l.poLineId, "quantity", poLine.quantity, got, l.quantity);
+    const unbilled = Math.max(0, got - (priorInvoiced[l.poLineId] ?? 0));
+    if (l.quantity - unbilled > got * tolerance.quantityPct + 1e-9) {
+      raise(l.poLineId, "quantity", poLine.quantity, unbilled, l.quantity);
     }
     if (outside(l.unitPriceMinor, poLine.unitPriceMinor, tolerance.pricePct)) {
       raise(l.poLineId, "price", poLine.unitPriceMinor, poLine.unitPriceMinor, l.unitPriceMinor);
