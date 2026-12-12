@@ -8,6 +8,8 @@ Rules: this spec adds no rule that contradicts `packages/p2p-core/PRINCIPLES.md`
 
 Each section gives **Today** (with files), **Target**, **Gap**. Decisions that are still open are in `docs/adr/` (status "proposed").
 
+The device x network x transport matrix, every cell marked and proven, is in [connectivity-matrix.md](connectivity-matrix.md).
+
 ## How to read the marks
 
 - **Verified**: read in a current libp2p source on 2026-12-10. The link is given.
