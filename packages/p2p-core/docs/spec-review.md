@@ -207,3 +207,19 @@ Suggested fix: mark them NOT SUPPORTED by default ("no `/webrtc` listen address 
 `circuitListenAddr` returns `<seednode>/p2p-circuit`, and `startHub` passes `reserveOnSeednodes` with nothing else. In `@libp2p/webrtc` 7.0.5, `listenFilter` keeps only addresses that match the `WebRTC` matcher, which needs a `/webrtc` part. The `Circuit` matcher is `not(webrtc)`. So `/p2p-circuit` alone does not match and no WebRTC listener starts. A hand-written `<seednode>/p2p-circuit/webrtc` in `listenAddrs` would match. The matrix hedged this as "unverified"; it is now verified from the source (not by a run). It is the cause of the 4 wrong cells above, so the hedge in C3 is not enough: the cells must change. Not run, so the exact libp2p behaviour on a real dial is still unproven.
 
 Review: changes needed (this section).
+
+
+### Matrix re-review (2026-12-12)
+
+Checked `git show 8671151` (on top of daabaf3) and the whole matrix again. Docs and tables only; nothing was run.
+
+**Verdict: approved.** The 4 wrong cells are fixed and no new error was found.
+
+1. The 4 cells (Seednode open IP WebRTC; Hub open IP, cone, symmetric WebRTC) are now NOT SUPPORTED [N11]. N11 matches what I found: `@libp2p/webrtc` 7.0.5 listens only on `/webrtc` addresses, the default Hub address is `<seednode>/p2p-circuit`, the Seednode has no `/webrtc` listen address. It also names TURN untested for symmetric NAT and the code change needed.
+2. N2 now covers WebRTC on UDP-blocked and 443-only for both Seednode and Hub. The mixed N2 and N5 reasons are gone.
+3. S4, S6 and N5 are removed and nothing still points to them. Every tag used in a cell has exactly one definition.
+4. C2 is "resolved-cosmetic" and C3 is "confirmed", both correct.
+5. My own count, parsed from the 4 tables (140 cells, 0 cells with no valid mark): Seednode 2 / 7 / 23 / 3, Hub 4 / 11 / 15 / 5, Browser 0 / 0 / 25 / 10, Mobile 0 / 0 / 25 / 10. Total TESTED 6, SUPPORTED-UNTESTED 18, NOT SUPPORTED 88, PLANNED 28 = 140. This matches the matrix. Unknown cells: 0.
+6. The 6 TESTED cells and the PLANNED cells are unchanged from my first review and still hold.
+
+Minor, not blocking: the Conflicts intro still says "None changes a mark above", but C3 changed four marks. N11 sits after a blank line in the NOT SUPPORTED list.
