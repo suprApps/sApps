@@ -34,6 +34,7 @@ import { createNode, startNode, stopNode, type HubNode } from "./network/node.js
 import { initPeerCache } from "./network/peerCache.js";
 import { initHubDirectory } from "./network/hubDirectory.js";
 import { registerStatusHandler } from "./network/status.js";
+import { AuthSessions, registerAuthHandler } from "./network/clientAuth.js";
 import { createLibp2pTransport, registerB2BHandler } from "./network/b2bTransport.js";
 import { closeHelia, initHelia, type StorageEnv } from "./storage/helia.js";
 import { initBlockClasses, type ClassifiedStore } from "./storage/blockPolicy.js";
@@ -72,6 +73,12 @@ export type P2PCoreOptions = {
     mode: () => "online" | "island";
     queue?: () => number | null;
   };
+  /**
+   * Let client devices sign in with their DID (/sapps/auth/1.0.0) from start() on. Needs 
+etwork. Only the
+   * DIDs in llow get in; empty means nobody. Each entry must be a did:key. Tokens are in core.authSessions.
+   */
+  auth?: { allow: readonly string[] };
 };
 
 export type P2PCore = {
@@ -100,6 +107,8 @@ export type P2PCore = {
   };
   /** How the node found the network at start: online, island, or null (custom transport or not started). */
   readonly networkMode: "online" | "island" | null;
+  /** Tokens handed out by sign-in, or null without uth. A later signed-command check asks here. */
+  readonly authSessions: AuthSessions | null;
   start(): Promise<"online" | "island" | null>;
   stop(): Promise<void>;
 };
@@ -122,6 +131,10 @@ export async function createP2PCore(options: P2PCoreOptions): Promise<P2PCore> {
     if (!options.network) throw new InvalidP2PCoreOptions("`status` needs `network`");
     if (!Array.isArray(options.status.allow) || !options.status.allow.every(isDidKey)) throw new InvalidP2PCoreOptions("status.allow must be a list of did:key DIDs");
     if (typeof options.status.mode !== "function") throw new InvalidP2PCoreOptions("status.mode must be a function");
+  }
+  if (options.auth) {
+    if (!options.network) throw new InvalidP2PCoreOptions("`auth` needs `network`");
+    if (!Array.isArray(options.auth.allow) || !options.auth.allow.every(isDidKey)) throw new InvalidP2PCoreOptions("auth.allow must be a list of did:key DIDs");
   }
   const { signer, db } = options;
   const did = publicKeyToDID(signer.publicKey);
@@ -158,6 +171,8 @@ export async function createP2PCore(options: P2PCoreOptions): Promise<P2PCore> {
   let stopHandler: (() => Promise<void>) | null = null;
   let stopBlockHandler: (() => Promise<void>) | null = null;
   let stopStatusHandler: (() => Promise<void>) | null = null;
+  let stopAuthHandler: (() => Promise<void>) | null = null;
+  const authSessions = options.auth ? new AuthSessions() : null;
   let started = false;
   let stopped = false;
 
@@ -184,6 +199,7 @@ export async function createP2PCore(options: P2PCoreOptions): Promise<P2PCore> {
       receive: (envelopeJson) => receiveEnvelope(envelopeJson, { bus, hubDid: did, replayGuard: ctx.replayGuard }),
       drainNow: () => drainNow(ctx),
     },
+    authSessions,
     get networkMode() {
       return networkMode;
     },
@@ -204,6 +220,13 @@ export async function createP2PCore(options: P2PCoreOptions): Promise<P2PCore> {
           onError: (error) => bus.emit("BusError", { event: "status", error }),
         });
       }
+      if (options.auth && authSessions) {
+        const allow = [...options.auth.allow];
+        stopAuthHandler = await registerAuthHandler(node, signer, {
+          allow: () => allow, sessions: authSessions, claims: ctx.replayGuard!,
+          onError: (error) => bus.emit("BusError", { event: "auth", error }),
+        });
+      }
       const onReady = (e: { mode: "online" | "island" }) => { networkMode = e.mode; };
       bus.once("NodeReady", onReady);
       await startNode(node, bus, { peerCache: db });
@@ -221,6 +244,7 @@ export async function createP2PCore(options: P2PCoreOptions): Promise<P2PCore> {
       stopSend();
       stopDrain();
       try { await stopHandler?.(); } catch { /* the node is stopping anyway */ }
+      try { await stopAuthHandler?.(); } catch { /* the node is stopping anyway */ }
       try { await stopStatusHandler?.(); } catch { /* the node is stopping anyway */ }
       try { await stopBlockHandler?.(); } catch { /* the node is stopping anyway */ }
       try { if (node) await stopNode(node); } catch { /* nothing more to do */ }

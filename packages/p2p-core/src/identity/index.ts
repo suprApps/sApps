@@ -22,6 +22,7 @@ export {
 } from './did.js';
 
 export * from './hns.js';
+export * from './authProof.js';
 
 export {
   createKey,
