@@ -62,6 +62,9 @@ export const HubRunConfigSchema = z.strictObject({
   }).optional(),
   /** DIDs that may ask for the signed health report (/sapps/status/1.0.0). Default: none. Needs `network` to have any entry. */
   statusAllow: z.array(z.string().startsWith("did:key:").max(200)).max(100).default([]),
+  /** DIDs of client devices that may sign in over P2P (/sapps/auth/1.0.0). Default: none. Needs 
+etwork to have any entry. */
+  clientAllow: z.array(z.string().startsWith("did:key:").max(200)).max(100).default([]),
   /** The Seednode that confirms seat purchases (needs `network`); printed by `pnpm -F @sapps/seednode start`. */
   seednode: z.strictObject({
     did: z.string().startsWith("did:key:").max(200),
@@ -152,6 +155,7 @@ export async function runHub(config: HubRunConfig, env: { SAPPS_KS_PASS?: string
       : { transport: async () => { throw new Error("offline: no network configured"); } }),
     ...(config.seednode ? { seednode: config.seednode } : {}),
     statusAllow: config.statusAllow,
+    clientAllow: config.clientAllow,
     agent: { hubId: config.tenancyHubId },
   });
 
