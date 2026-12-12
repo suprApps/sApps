@@ -395,6 +395,23 @@ export const stockReservations = sqliteTable("stock_reservations", {
   held:         check("stock_reservations_reserved_in_range", sql`${t.reserved} >= 0 and ${t.reserved} <= ${t.quantity}`),
 }));
 
+/** One row per payment accepted against a customer invoice (exact, short or over). A duplicate is never stored.
+ *  `appliedMinor` is the part that reduced the invoice balance; `creditMinor` is any over-payment kept as credit. */
+export const customerPayments = sqliteTable("customer_payments", {
+  id:           text("id").primaryKey(),
+  invoiceId:    text("invoice_id").notNull().references(() => customerInvoices.id),
+  reference:    text("reference").notNull(),
+  currency:     text("currency").notNull(),
+  amountMinor:  integer("amount_minor").notNull(),
+  appliedMinor: integer("applied_minor").notNull(),
+  creditMinor:  integer("credit_minor").notNull().default(0),
+  outcome:      text("outcome").notNull(),
+  receivedAt:   text("received_at").notNull(),
+}, (t) => ({
+  invoiceIdx:   index("customer_payments_invoice_idx").on(t.invoiceId),
+  outcomeValid: check("customer_payments_outcome_valid", sql`${t.outcome} in ('exact','short','over')`),
+  amountValid:  check("customer_payments_amount_valid", sql`${t.amountMinor} > 0 and ${t.appliedMinor} >= 0 and ${t.creditMinor} >= 0`),
+}));
 /** Audit log of manual invoice changes. APPEND-ONLY: triggers (migration 0010) abort UPDATE and DELETE. */
 export const invoiceAmendments = sqliteTable("invoice_amendments", {
   id:            text("id").primaryKey(),
