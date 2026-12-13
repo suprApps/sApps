@@ -47,6 +47,10 @@ jobs:
       - name: Check Hub Tenancy migrations are in sync with the schema
         run: pnpm --filter @sapps/hub-tenancy exec drizzle-kit check
 
+      # p2p-core's browserClient test drives a real Chromium.
+      - name: Install Chromium for the p2p-core browser test
+        run: pnpm --filter @sapps/p2p-core exec playwright-core install --with-deps chromium
+
       - name: Test with coverage (thresholds in vitest.config.ts)
         run: pnpm exec vitest run --coverage
 
