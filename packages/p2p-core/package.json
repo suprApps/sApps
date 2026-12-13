@@ -67,6 +67,7 @@
     "fast-check": "^3.19.0",
     "playwright-core": "1.65.2",
     "rimraf": "^6.1.4",
+    "tsx": "^4.23.15",
     "typescript": "^5.4.5",
     "vitest": "^4.1.12"
   }

@@ -33,6 +33,8 @@ export const SeednodeRunConfigSchema = z.strictObject({
   tls: z.strictObject({ certPath: z.string().min(1), keyPath: z.string().min(1) }).optional(),
   /** DNS name in the certificate. Announced as /dns4/<announceHost>/tcp/<port>/tls/ws. Required with tls. */
   announceHost: z.string().min(1).max(253).optional(),
+  /** Public addresses to announce when a proxy or tunnel sits in front, e.g. ["/dns4/seed.example.com/tcp/443/tls/ws"]. Replaces the listen addresses in what the Seednode prints. */
+  announceAddrs: z.array(z.string().startsWith("/").max(300)).max(8).optional(),
 });
 export type SeednodeRunConfig = z.infer<typeof SeednodeRunConfigSchema>;
 
@@ -77,5 +79,6 @@ export async function runSeednode(config: SeednodeRunConfig, env: { SAPPS_KS_PAS
     createKeyIfMissing: config.createKeyIfMissing, network: config.network, ...(config.relay ? { relay: config.relay } : {}),
     ...(config.limits ? { limits: config.limits } : {}), ...(config.seats ? { seats: config.seats } : {}),
     statusAllow: config.statusAllow, ...(config.tls ? { tls: config.tls } : {}), ...(config.announceHost ? { announceHost: config.announceHost } : {}),
+    ...(config.announceAddrs ? { announceAddrs: config.announceAddrs } : {}),
   });
 }

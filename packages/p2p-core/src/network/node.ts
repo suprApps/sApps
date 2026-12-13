@@ -81,7 +81,7 @@ export async function createNode(config: P2PCoreConfig, options: CreateNodeOptio
       tcp(),
       circuitRelayTransport(), // WebRTC needs it: relayed dials are how two NATed hubs find each other first
       webSockets(options.tls ? { https: { cert: options.tls.cert, key: options.tls.key } } : {}),
-      webRTC({ rtcConfiguration: { iceServers: cfg.iceServers } }),
+      webRTC({ rtcConfiguration: { iceServers: cfg.iceServers, ...(cfg.iceTransportPolicy ? { iceTransportPolicy: cfg.iceTransportPolicy } : {}) } }),
     ],
     connectionEncrypters: [noise()],
     streamMuxers: [yamux()],

@@ -64,3 +64,7 @@ temp/
 # libp2p keys (never commit)
 peer-id.json
 *.pem
+
+# Real-network kit: client/hub private keys (never commit)
+.realnet/
+realnet-hub.json

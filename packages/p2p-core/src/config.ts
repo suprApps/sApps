@@ -19,6 +19,8 @@ export const P2PCoreConfigSchema = z.strictObject({
   iceServers: z.array(IceServerSchema),
   /** Seednode relay multiaddrs. */
   seednodeEndpoints: z.array(z.string().min(1)),
+  /** WebRTC candidate policy. "relay" uses TURN only (a test of the TURN path). Default (unset): "all". */
+  iceTransportPolicy: z.enum(["all", "relay"]).optional(),
   dhtMode: z.enum(["client", "server"]),
   /** How long startNode waits for a bootstrap peer (then for each cached peer) before giving up on it. */
   bootstrapTimeoutMs: z.number().int().positive(),
