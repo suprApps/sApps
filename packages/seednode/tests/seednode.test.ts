@@ -5,12 +5,14 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { getCACertificates, setDefaultCACertificates } from "node:tls";
+import { makeSelfSignedCert } from "./helpers/selfSignedCert.js";
 import {
   createEventBus, createNode, createSeatAckClient, fetchStatus, StatusError, generateKeyPair, keyPairSigner, signSeatAckRequest, startNode, stopNode,
   type HubNode, type P2PCoreConfig,
 } from "@sapps/p2p-core";
 import { initSeatRegistry, recordSeatBlock, seatBlocksFor } from "../src/registry.js";
-import { startSeednode, SeednodeKeyMissing, type Seednode } from "../src/seednode.js";
+import { startSeednode, SeednodeKeyMissing, SeednodeTlsError, type Seednode } from "../src/seednode.js";
 import { InvalidSeednodeConfig, loadSeednodeConfig, parseSeednodeArgs, runSeednode } from "../src/run.js";
 
 const PASS = "correct horse battery staple";
@@ -137,5 +139,67 @@ describe("run config", () => {
     expect(parseSeednodeArgs(["--", "--config", "a.json"])).toEqual({ configPath: "a.json" });
     expect(() => parseSeednodeArgs([])).toThrow(/usage/);
     expect(() => parseSeednodeArgs(["--config", "--other"])).toThrow(/usage/);
+  });
+});
+
+describe("secure WebSocket (wss) listener", () => {
+  const wssNetwork = (): P2PCoreConfig => ({ ...network(), listenAddrs: ["/ip4/127.0.0.1/tcp/0/tls/ws"] });
+  const base = (d: string) => ({ seednodeId: "seed-1", dataDir: join(d, "data"), keystoreDir: join(d, "keys"), passphrase: PASS, createKeyIfMissing: true });
+
+  it("serves tls, announces /dns4/<host>/tcp/<port>/tls/ws, and a Node client dials it over wss", async () => {
+    const d = tmp();
+    const cert = makeSelfSignedCert("seed.test");
+    dirs.push(cert.dir);
+    const seed = await startSeednode({ ...base(d), network: wssNetwork(), tls: { certPath: cert.certPath, keyPath: cert.keyPath }, announceHost: "seed.test" });
+    seeds.push(seed);
+    expect(seed.addrs.length).toBe(1);
+    expect(seed.addrs[0]).toMatch(/^\/dns4\/seed\.test\/tcp\/\d+\/tls\/ws\/p2p\/12D3/);
+    expect(seed.addrs.join()).not.toContain("BEGIN");
+
+    // The Node client trusts only this test certificate, and reaches the listener by IP (the name is not in DNS).
+    const before = getCACertificates("default");
+    setDefaultCACertificates([...before, cert.cert]);
+    try {
+      const client = await createNode(network(), { identity: hubKey() });
+      nodes.push(client);
+      await startNode(client, createEventBus());
+      const direct = seed.node.getMultiaddrs().find((a) => a.toString().includes("/tls/ws"))!; // by IP: the test name is not in DNS
+      const conn = await client.dial(direct, { signal: AbortSignal.timeout(10_000) });
+      expect(conn.remoteAddr.toString()).toContain("/tls/ws");
+      expect(conn.remotePeer.toString()).toBe(seed.node.peerId.toString());
+    } finally {
+      setDefaultCACertificates(before);
+    }
+  });
+
+  it("fails to start with a clear error when a file is missing, never printing key contents", async () => {
+    const d = tmp();
+    const cert = makeSelfSignedCert("seed.test");
+    dirs.push(cert.dir);
+    const err = await startSeednode({ ...base(d), network: wssNetwork(), tls: { certPath: join(d, "nope.pem"), keyPath: cert.keyPath }, announceHost: "seed.test" }).catch((e) => e);
+    expect(err).toBeInstanceOf(SeednodeTlsError);
+    expect(err.message).toMatch(/cannot read the certificate file .*nope\.pem/);
+    const err2 = await startSeednode({ ...base(d), network: wssNetwork(), tls: { certPath: cert.certPath, keyPath: join(d, "nokey.pem") }, announceHost: "seed.test" }).catch((e) => e);
+    expect(err2.message).toMatch(/cannot read the private key file/);
+    expect(err2.message).not.toContain("PRIVATE KEY");
+  });
+
+  it("refuses a mismatched cert and key, a tls/ws address without tls, tls without a listener, and tls without announceHost", async () => {
+    const d = tmp();
+    const a = makeSelfSignedCert("seed.test");
+    const b = makeSelfSignedCert("seed.test");
+    dirs.push(a.dir, b.dir);
+    const tls = { certPath: a.certPath, keyPath: a.keyPath };
+    await expect(startSeednode({ ...base(d), network: wssNetwork(), tls: { certPath: a.certPath, keyPath: b.keyPath }, announceHost: "seed.test" })).rejects.toThrow(/not a valid matching PEM pair/);
+    await expect(startSeednode({ ...base(d), network: wssNetwork() })).rejects.toThrow(/needs the tls setting/);
+    await expect(startSeednode({ ...base(d), network: network(), tls, announceHost: "seed.test" })).rejects.toThrow(/no \/tls\/ws address/);
+    await expect(startSeednode({ ...base(d), network: wssNetwork(), tls })).rejects.toThrow(/announceHost/);
+  });
+
+  it("reads tls and announceHost from the config file, paths relative to it", () => {
+    const d = tmp();
+    const file = join(d, "seednode.config.json");
+    writeFileSync(file, JSON.stringify({ seednodeId: "s", dataDir: "./data", keystoreDir: "./keys", network: wssNetwork(), tls: { certPath: "./c.pem", keyPath: "./k.pem" }, announceHost: "seed.test" }));
+    expect(loadSeednodeConfig(file)).toMatchObject({ tls: { certPath: join(d, "c.pem"), keyPath: join(d, "k.pem") }, announceHost: "seed.test" });
   });
 });

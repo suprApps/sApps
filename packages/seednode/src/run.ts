@@ -29,6 +29,10 @@ export const SeednodeRunConfigSchema = z.strictObject({
   seats: SeatLimitsSchema.optional(),
   /** DIDs that may ask for the signed health report (/sapps/status/1.0.0). Default: none. */
   statusAllow: z.array(z.string().startsWith("did:key:").max(200)).max(100).default([]),
+  /** PEM files for the secure WebSocket (wss) listener; paths are relative to this file. Production needs it: an https page cannot dial plain ws. */
+  tls: z.strictObject({ certPath: z.string().min(1), keyPath: z.string().min(1) }).optional(),
+  /** DNS name in the certificate. Announced as /dns4/<announceHost>/tcp/<port>/tls/ws. Required with tls. */
+  announceHost: z.string().min(1).max(253).optional(),
 });
 export type SeednodeRunConfig = z.infer<typeof SeednodeRunConfigSchema>;
 
@@ -62,7 +66,8 @@ export function loadSeednodeConfig(configPath: string): SeednodeRunConfig {
   }
   const base = dirname(resolve(configPath));
   const at = (p: string) => (isAbsolute(p) ? p : resolve(base, p));
-  return { ...parsed.data, dataDir: at(parsed.data.dataDir), keystoreDir: at(parsed.data.keystoreDir) };
+  return { ...parsed.data, dataDir: at(parsed.data.dataDir), keystoreDir: at(parsed.data.keystoreDir),
+    ...(parsed.data.tls ? { tls: { certPath: at(parsed.data.tls.certPath), keyPath: at(parsed.data.tls.keyPath) } } : {}) };
 }
 
 export async function runSeednode(config: SeednodeRunConfig, env: { SAPPS_KS_PASS?: string | undefined }): Promise<Seednode> {
@@ -71,6 +76,6 @@ export async function runSeednode(config: SeednodeRunConfig, env: { SAPPS_KS_PAS
     seednodeId: config.seednodeId, dataDir: config.dataDir, keystoreDir: config.keystoreDir, passphrase: env.SAPPS_KS_PASS,
     createKeyIfMissing: config.createKeyIfMissing, network: config.network, ...(config.relay ? { relay: config.relay } : {}),
     ...(config.limits ? { limits: config.limits } : {}), ...(config.seats ? { seats: config.seats } : {}),
-    statusAllow: config.statusAllow,
+    statusAllow: config.statusAllow, ...(config.tls ? { tls: config.tls } : {}), ...(config.announceHost ? { announceHost: config.announceHost } : {}),
   });
 }
