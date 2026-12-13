@@ -1,8 +1,10 @@
 // Browser page script for the real-network run. Bundled by realnetPageServer.ts; imports only the browser entry.
 // Prefill: ?seed=<seednode addr>&hub=<hub did>   TURN token: #t=<token> (from the console of `realnet.ts page`)
+//          &debug=1 logs every ICE candidate (type, protocol, address kind) and state change.
 //          &local=1 lets the page dial private addresses (local smoke test only).
-import { peers } from "./realnetPcTap.js"; // first: it must wrap RTCPeerConnection before libp2p loads
+import { hooks, peers } from "./realnetPcTap.js"; // first: it must wrap RTCPeerConnection before libp2p loads
 import { createBrowserNode, generateKeyPair, keyPairSigner, publicKeyToDID } from "../src/browser.js";
+import { watchPeerConnection } from "./realnetIce.js";
 import { runClientFlow, type Report } from "./realnetFlow.js";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -23,7 +25,16 @@ function clientKey() {
 
 async function candidateType(): Promise<string | null> {
   for (const pc of [...peers].reverse()) {
+    if (pc.connectionState !== "connected") continue;
     const stats = await pc.getStats();
+    const pairType = (pair: { localCandidateId?: string; remoteCandidateId?: string } | undefined) =>
+      pair ? `${stats.get(pair.localCandidateId ?? "")?.candidateType ?? "?"}/${stats.get(pair.remoteCandidateId ?? "")?.candidateType ?? "?"}` : null;
+    for (const s of stats.values()) {
+      if (s.type === "transport" && s.selectedCandidatePairId) {
+        const t = pairType(stats.get(s.selectedCandidatePairId));
+        if (t) return t;
+      }
+    }
     for (const s of stats.values()) {
       if (s.type === "candidate-pair" && s.state === "succeeded" && (s.nominated || s.selected)) {
         return `${stats.get(s.localCandidateId)?.candidateType ?? "?"}/${stats.get(s.remoteCandidateId)?.candidateType ?? "?"}`;
@@ -48,6 +59,7 @@ $("run").addEventListener("click", async () => {
     $("out").textContent += `${JSON.stringify({ stage, t: Date.now() - t0, ...data })}\n`;
   };
   const relayOnly = $<HTMLInputElement>("relay").checked;
+  if (params.get("debug") === "1") hooks.onPeer = (pc) => watchPeerConnection(pc, report, "page", t0);
   let pass = false;
   let node: Awaited<ReturnType<typeof createBrowserNode>> | null = null;
   try {

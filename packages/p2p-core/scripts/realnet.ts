@@ -13,6 +13,7 @@ import { createNode, startNode, stopNode, type HubNode } from "../src/network/no
 import { waitForRelayReservation } from "../src/network/relay.js";
 import { describeIceServers, fetchCloudflareIceServers, TurnCredentialsError, type IceServer } from "../src/network/turn.js";
 import type { P2PCoreConfig } from "../src/config.js";
+import { installNodeIceDebug } from "./realnetIceNode.js";
 import { runClientFlow } from "./realnetFlow.js";
 import { abs, loadHubRealnetConfig, loadOrCreateKeyFile, makeReporter, parseRealnetArgs, RealnetUsageError, reportFinal, type RealnetArgs } from "./realnetLib.js";
 import { startPageServer } from "./realnetPageServer.js";
@@ -48,6 +49,7 @@ async function runClient(args: RealnetArgs): Promise<number> {
   report("start", { mode: "client", node: process.version, platform: process.platform, relayOnly: args.relayOnly, turn: args.turn, did: publicKeyToDID(signer.publicKey) });
   let node: HubNode | null = null;
   try {
+    if (args.debugIce) await installNodeIceDebug(report, "node-client");
     const ice = await iceFor(args, report, 3_600);
     node = await createNode(clientNetwork(ice, args.relayOnly), { identity: signer });
     await startNode(node, createEventBus());
@@ -70,6 +72,7 @@ async function runHub(args: RealnetArgs): Promise<void> {
   const config = loadHubRealnetConfig(abs(args.configPath!));
   const { signer, created } = loadOrCreateKeyFile(abs(args.keyFile));
   const did = publicKeyToDID(signer.publicKey);
+  if (args.debugIce) await installNodeIceDebug(report, "hub");
   const ice = await iceFor(args, report, 86_400);
   const network: P2PCoreConfig = { ...config.network, iceServers: [...config.network.iceServers, ...ice] };
   const node = await createNode(network, { identity: signer, reserveOnSeednodes: true });

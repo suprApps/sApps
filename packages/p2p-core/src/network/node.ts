@@ -27,6 +27,7 @@ import { multiaddr } from "@multiformats/multiaddr";
 import type Database from "better-sqlite3";
 import { peerRecordSelectors, peerRecordValidators } from "./discovery.js";
 import { getRecent } from "./peerCache.js";
+import { installIceCandidateHold } from "./iceHold.js";
 import { circuitListenAddr, webrtcCircuitListenAddr, parseRelayLimits, relayServerService, type RelayLimitsInput } from "./relay.js";
 import { parseNodeLimits, type NodeLimitsInput } from "./limits.js";
 
@@ -58,6 +59,9 @@ export type CreateNodeOptions = {
 export async function createNode(config: P2PCoreConfig, options: CreateNodeOptions = {}): Promise<HubNode> {
   const cfg = parseP2PConfig(config);
   const privateKey = options.identity ? libp2pKeyFromSigner(options.identity) : await generateKeyPair("Ed25519");
+
+  // A browser forced to TURN needs this node's srflx/relay candidates together with its host ones (see iceHold.ts).
+  if (cfg.iceServers.length > 0) await installIceCandidateHold();
 
   const limits = parseNodeLimits(options.limits);
   let created: HubNode | null = null;
