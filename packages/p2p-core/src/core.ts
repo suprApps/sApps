@@ -35,6 +35,7 @@ import { initPeerCache } from "./network/peerCache.js";
 import { initHubDirectory } from "./network/hubDirectory.js";
 import { registerStatusHandler } from "./network/status.js";
 import { AuthSessions, registerAuthHandler } from "./network/clientAuth.js";
+import { registerControlHandler, type AuditSink, type LifecycleExecutor } from "./network/control.js";
 import { createLibp2pTransport, registerB2BHandler } from "./network/b2bTransport.js";
 import { closeHelia, initHelia, type StorageEnv } from "./storage/helia.js";
 import { initBlockClasses, type ClassifiedStore } from "./storage/blockPolicy.js";
@@ -79,6 +80,12 @@ etwork. Only the
    * DIDs in llow get in; empty means nobody. Each entry must be a did:key. Tokens are in core.authSessions.
    */
   auth?: { allow: readonly string[] };
+  /**
+   * Take signed start/stop/restart commands (/sapps/control/1.0.0) from start() on. Needs `network`. Only the DIDs
+   * in `allow` may command; empty means nobody. `services` is the fixed list of names a command may name.
+   * `executor` does the work and `audit` gets one row per request.
+   */
+  control?: { allow: readonly string[]; services: readonly string[]; executor: LifecycleExecutor; audit: AuditSink };
 };
 
 export type P2PCore = {
@@ -136,6 +143,11 @@ export async function createP2PCore(options: P2PCoreOptions): Promise<P2PCore> {
     if (!options.network) throw new InvalidP2PCoreOptions("`auth` needs `network`");
     if (!Array.isArray(options.auth.allow) || !options.auth.allow.every(isDidKey)) throw new InvalidP2PCoreOptions("auth.allow must be a list of did:key DIDs");
   }
+  if (options.control) {
+    if (!options.network) throw new InvalidP2PCoreOptions("`control` needs `network`");
+    if (!Array.isArray(options.control.allow) || !options.control.allow.every(isDidKey)) throw new InvalidP2PCoreOptions("control.allow must be a list of did:key DIDs");
+    if (typeof options.control.executor?.restart !== "function" || typeof options.control.audit?.append !== "function") throw new InvalidP2PCoreOptions("control needs an executor and an audit sink");
+  }
   const { signer, db } = options;
   const did = publicKeyToDID(signer.publicKey);
   const bus = options.bus ?? createEventBus();
@@ -172,6 +184,7 @@ export async function createP2PCore(options: P2PCoreOptions): Promise<P2PCore> {
   let stopBlockHandler: (() => Promise<void>) | null = null;
   let stopStatusHandler: (() => Promise<void>) | null = null;
   let stopAuthHandler: (() => Promise<void>) | null = null;
+  let stopControlHandler: (() => Promise<void>) | null = null;
   const authSessions = options.auth ? new AuthSessions() : null;
   let started = false;
   let stopped = false;
@@ -227,6 +240,14 @@ export async function createP2PCore(options: P2PCoreOptions): Promise<P2PCore> {
           onError: (error) => bus.emit("BusError", { event: "auth", error }),
         });
       }
+      if (options.control) {
+        const c = options.control;
+        const allow = [...c.allow];
+        stopControlHandler = await registerControlHandler(node, signer, {
+          allow: () => allow, services: c.services, executor: c.executor, audit: c.audit, claims: ctx.replayGuard!,
+          onError: (error) => bus.emit("BusError", { event: "control", error }),
+        });
+      }
       const onReady = (e: { mode: "online" | "island" }) => { networkMode = e.mode; };
       bus.once("NodeReady", onReady);
       await startNode(node, bus, { peerCache: db });
@@ -245,6 +266,7 @@ export async function createP2PCore(options: P2PCoreOptions): Promise<P2PCore> {
       stopDrain();
       try { await stopHandler?.(); } catch { /* the node is stopping anyway */ }
       try { await stopAuthHandler?.(); } catch { /* the node is stopping anyway */ }
+      try { await stopControlHandler?.(); } catch { /* the node is stopping anyway */ }
       try { await stopStatusHandler?.(); } catch { /* the node is stopping anyway */ }
       try { await stopBlockHandler?.(); } catch { /* the node is stopping anyway */ }
       try { if (node) await stopNode(node); } catch { /* nothing more to do */ }

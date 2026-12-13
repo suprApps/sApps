@@ -35,6 +35,7 @@ export const NodeLimitsSchema = z.strictObject({
     seatAck: streamCaps(4, 4),
     status: streamCaps(2, 2),
     auth: streamCaps(2, 2),
+    control: streamCaps(1, 1),
   }).prefault({}),
   /** Requests per peer: a burst, then `perSec` more each second. `maxPeers` bounds the table of peers. */
   rate: z.strictObject({
@@ -43,6 +44,7 @@ export const NodeLimitsSchema = z.strictObject({
     seatAck: bucket(5, 0.5),
     status: bucket(5, 0.5),
     auth: bucket(5, 0.5),
+    control: bucket(3, 0.2),
     maxPeers: int(1, 1_000_000, 10_000),
   }).prefault({}),
 });

@@ -102,6 +102,13 @@ describe("DID sign-in", () => {
     expect(reasons).toEqual(["bad_time", "bad_time"]);
   });
 
+  it("refuses a signed lifecycle command used as a sign-in", async () => {
+    const { client, target, reasons } = await setup();
+    const reply = await raw(client.node, target, (c) => signAuthProof(client.signer, c, new Date(), "restart:hub"));
+    expect(reply).toBe(AUTH_REFUSAL);
+    expect(reasons).toEqual(["wrong_action"]);
+  });
+
   it("refuses a DID that is not on the allow list, with the same frame", async () => {
     const { client, target, reasons } = await setup({ allowClient: false });
     expect(await code(signIn(client.node, target, client.signer))).toBe("refused");
