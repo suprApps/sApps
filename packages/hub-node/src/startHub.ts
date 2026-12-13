@@ -133,6 +133,12 @@ export type HubConfig = {
    * queue size, version. Each must be a did:key. Empty or missing (default): nobody. Needs `network`.
    */
   statusAllow?: readonly string[];
+  /**
+   * DIDs of client devices that may sign in to this Hub over P2P (/sapps/auth/1.0.0). Each must be a did:key.
+   * Empty or missing (default): nobody. Needs 
+etwork.
+   */
+  clientAllow?: readonly string[];
   /** Delivers a signed envelope to another Hub, for a Hub with no libp2p node (tests, custom transports). */
   transport?: TransportFn;
   newId?: () => string;
@@ -188,6 +194,10 @@ export async function startHub(config: HubConfig): Promise<Hub> {
   }
   if ((config.network === undefined) === (config.transport === undefined)) {
     throw new InvalidHubConfig("give exactly one of `network` (libp2p) or `transport`");
+  }
+  if (config.clientAllow !== undefined) {
+    if (!Array.isArray(config.clientAllow) || !config.clientAllow.every(isDidKey)) throw new InvalidHubConfig("clientAllow must be a list of did:key DIDs");
+    if (config.clientAllow.length > 0 && !config.network) throw new InvalidHubConfig("`clientAllow` needs `network`");
   }
   if (config.statusAllow !== undefined) {
     if (!Array.isArray(config.statusAllow) || !config.statusAllow.every(isDidKey)) throw new InvalidHubConfig("statusAllow must be a list of did:key DIDs");
@@ -284,6 +294,7 @@ async function startWithKey(
     ...(config.network
       ? { status: { allow: config.statusAllow ?? [], role: "hub" as const, version: PACKAGE_VERSION, mode: () => liveMode, queue: () => pendingCount(queue) } }
       : {}),
+    ...(config.network ? { auth: { allow: config.clientAllow ?? [] } } : {}),
     ...(config.replayWindowMs !== undefined ? { replayWindowMs: config.replayWindowMs } : {}),
   });
   network.core = p2p;

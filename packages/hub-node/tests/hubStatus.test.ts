@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  createEventBus, createNode, fetchStatus, generateKeyPair, keyPairSigner, publicKeyToDID, startNode, stopNode, StatusError,
+  createEventBus, createNode, AuthError, fetchStatus, signIn, generateKeyPair, keyPairSigner, publicKeyToDID, startNode, stopNode, StatusError,
   type HubNode, type P2PCoreConfig, type Signer,
 } from "@sapps/p2p-core";
 import { startHub, InvalidHubConfig, type Hub } from "../src/index.js";
@@ -31,15 +31,15 @@ async function bot() {
   const node = await createNode(network(), { identity: signer });
   nodes.push(node);
   await startNode(node, createEventBus());
-  return { did: publicKeyToDID(signer.publicKey), node };
+  return { did: publicKeyToDID(signer.publicKey), node, signer };
 }
 
-async function hub(statusAllow?: string[]) {
+async function hub(statusAllow?: string[], clientAllow?: string[]) {
   const dir = mkdtempSync(join(tmpdir(), "sapps-hubstatus-"));
   cleanup.push(dir);
   const h = await startHub({
     hubId: "farm", vertical: "Farm", dataDir: join(dir, "data"), keystoreDir: join(dir, "keys"), passphrase: PASS, createKeyIfMissing: true,
-    network: network(), ...(statusAllow ? { statusAllow } : {}),
+    network: network(), ...(statusAllow ? { statusAllow } : {}), ...(clientAllow ? { clientAllow } : {}),
   });
   hubs.push(h);
   return { h, target: { did: h.did, addrs: h.node!.getMultiaddrs().map((a) => a.toString()) } };
@@ -86,5 +86,34 @@ describe("Hub status report", () => {
     await expect(startHub({ ...base, network: network(), statusAllow: ["did:key:zNotARealKey"] })).rejects.toBeInstanceOf(InvalidHubConfig);
     const good = (await bot()).did;
     await expect(startHub({ ...base, transport: async () => { throw new Error("x"); }, statusAllow: [good] })).rejects.toBeInstanceOf(InvalidHubConfig);
+  });
+});
+
+describe("Hub DID sign-in", () => {
+  const authCode = (p: Promise<unknown>) => p.then(() => "ok", (e) => (e instanceof AuthError ? e.code : `other:${String(e)}`));
+
+  it("lets in a DID on clientAllow with a token, and refuses a stranger", async () => {
+    const client = await bot();
+    const stranger = await bot();
+    const { target } = await hub(undefined, [client.did]);
+    expect((await signIn(client.node, target, client.signer)).token).toMatch(/^[0-9a-f]{64}$/);
+    expect(await authCode(signIn(stranger.node, target, stranger.signer))).toBe("refused");
+  });
+
+  it("lets in nobody when clientAllow is empty or missing", async () => {
+    const client = await bot();
+    const a = await hub(undefined, []);
+    const b = await hub();
+    expect(await authCode(signIn(client.node, a.target, client.signer))).toBe("refused");
+    expect(await authCode(signIn(client.node, b.target, client.signer))).toBe("refused");
+  });
+
+  it("refuses a clientAllow entry that is not a did:key, and any entry without a network", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sapps-hubauth-"));
+    cleanup.push(dir);
+    const base = { hubId: "farm", vertical: "Farm" as const, dataDir: join(dir, "data"), keystoreDir: join(dir, "keys"), passphrase: PASS, createKeyIfMissing: true };
+    await expect(startHub({ ...base, network: network(), clientAllow: ["did:web:example.com"] })).rejects.toBeInstanceOf(InvalidHubConfig);
+    const good = (await bot()).did;
+    await expect(startHub({ ...base, transport: async () => { throw new Error("x"); }, clientAllow: [good] })).rejects.toBeInstanceOf(InvalidHubConfig);
   });
 });
