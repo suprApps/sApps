@@ -25,6 +25,8 @@ export type BrowserNodeOptions = {
   identity: Signer;
   /** STUN / TURN servers for the WebRTC upgrade. Empty: host candidates only. */
   iceServers?: { urls: string | string[]; username?: string; credential?: string }[];
+  /** "relay": WebRTC uses TURN candidates only (tests the TURN path). Default "all". */
+  iceTransportPolicy?: "all" | "relay";
   /** Let the page dial private and loopback IPs (the default gater refuses them). Tests only; off by default. */
   allowInsecureLocal?: boolean;
 };
@@ -36,7 +38,7 @@ export async function createBrowserNode(options: BrowserNodeOptions): Promise<Hu
     transports: [
       circuitRelayTransport(),
       webSockets(),
-      webRTC({ rtcConfiguration: { iceServers: options.iceServers ?? [] } }),
+      webRTC({ rtcConfiguration: { iceServers: options.iceServers ?? [], ...(options.iceTransportPolicy ? { iceTransportPolicy: options.iceTransportPolicy } : {}) } }),
     ],
     connectionEncrypters: [noise()],
     streamMuxers: [yamux()],

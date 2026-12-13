@@ -1,0 +1,25 @@
+{
+  "hubId": "realnet-hub",
+  "tenancyHubId": "7d0c1f4e-2b3a-4c5d-8e6f-0a1b2c3d4e5f",
+  "name": "Realnet Hub",
+  "vertical": "Manufacturer",
+  "dataDir": "./.hub/data",
+  "keystoreDir": "./.hub/keys",
+  "userDid": "<YOUR_UI_DID>",
+  "createKeyIfMissing": true,
+  "ui": { "port": 4180 },
+  "network": {
+    "listenAddrs": [],
+    "bootstrapPeers": [],
+    "iceServers": [],
+    "seednodeEndpoints": ["/dns4/seed.daup.co.za/tcp/443/tls/ws/p2p/<SEEDNODE_PEER_ID>"],
+    "dhtMode": "client",
+    "natTimeouts": { "stunMs": 3000, "turnMs": 5000, "seednodeMs": 10000 },
+    "bootstrapTimeoutMs": 5000,
+    "reconnectIntervalMs": 30000,
+    "dhtQueryTimeoutMs": 10000,
+    "peerCacheTTLHours": 72,
+    "outboundRetry": { "initialDelayMs": 5000, "maxDelayMs": 3600000, "maxAttempts": 48 }
+  },
+  "clientAllow": ["<CLIENT_DID_1>"]
+}

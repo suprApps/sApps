@@ -1,0 +1,13 @@
+# cloudflared config template. Copy to %USERPROFILE%\.cloudflared\config.yml and fill in <TUNNEL_ID> and <you>.
+# The tunnel credentials file (<TUNNEL_ID>.json) stays in %USERPROFILE%\.cloudflared. Never commit it.
+tunnel: <TUNNEL_ID>
+credentials-file: C:\Users\<you>\.cloudflared\<TUNNEL_ID>.json
+
+ingress:
+  # Seednode: Cloudflare ends TLS on 443 and forwards plain WebSocket to the local Seednode port.
+  - hostname: seed.daup.co.za
+    service: http://127.0.0.1:4101
+  # Browser test page (`realnet.ts page`), served over https for Chrome.
+  - hostname: realnet.daup.co.za
+    service: http://127.0.0.1:4300
+  - service: http_status:404

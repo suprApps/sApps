@@ -46,6 +46,13 @@ export type SeednodeConfig = {
   tls?: { certPath: string; keyPath: string };
   /** The DNS name the certificate is valid for. `addrs` announce `/dns4/<announceHost>/tcp/<port>/tls/ws` so browsers see a name that matches the cert. Required with `tls`. */
   announceHost?: string;
+  /**
+   * Public addresses to announce instead of the listen addresses, for a Seednode behind a proxy or tunnel
+   * (Cloudflare Tunnel: listen `/ip4/127.0.0.1/tcp/4101/ws`, announce `/dns4/seed.example.com/tcp/443/tls/ws`).
+   * Each is `/dns4|dns6/<host>/tcp/<port>/tls/ws` (or `/wss`) with no `/p2p/` part; `addrs` adds the peer id.
+   * The listener itself is unchanged: this only changes what `addrs` reports. When set, `addrs` lists only these.
+   */
+  announceAddrs?: readonly string[];
   now?: () => Date;
   /** Reported when a reply cannot be sent or a decision fails. Default: ignore. */
   onError?: (error: unknown) => void;
@@ -71,6 +78,13 @@ export class SeednodeTlsError extends Error {
   constructor(detail: string) {
     super(`SeednodeTlsError: ${detail}`);
     this.name = "SeednodeTlsError";
+  }
+}
+
+export class SeednodeAnnounceError extends Error {
+  constructor(detail: string) {
+    super(`SeednodeAnnounceError: ${detail}`);
+    this.name = "SeednodeAnnounceError";
   }
 }
 
@@ -103,6 +117,18 @@ function loadTls(config: SeednodeConfig): { cert: Buffer; key: Buffer } | null {
   return { cert, key };
 }
 
+const ANNOUNCE_RE = /^\/(?:dns4|dns6)\/([^/]+)\/tcp\/(\d{1,5})\/(?:tls\/ws|wss)$/;
+
+/** Check each announce address: a DNS name, a port, a secure WebSocket, nothing else. */
+function checkAnnounce(addrs: readonly string[]): void {
+  for (const a of addrs) {
+    const m = ANNOUNCE_RE.exec(a);
+    if (!m || !HOST_RE.test(m[1]!) || Number(m[2]) < 1 || Number(m[2]) > 65_535) {
+      throw new SeednodeAnnounceError(`announceAddrs entry '${a}' must look like /dns4/<host>/tcp/<port>/tls/ws`);
+    }
+  }
+}
+
 /** A secure listener is announced by its DNS name: /ip4/<ip>/tcp/<port>/tls/ws/p2p/<id> becomes /dns4/<host>/tcp/<port>/tls/ws/p2p/<id>. */
 function announced(addr: string, host: string | undefined): string | null {
   if (!isTlsWs(addr)) return addr;
@@ -113,6 +139,7 @@ function announced(addr: string, host: string | undefined): string | null {
 
 export async function startSeednode(config: SeednodeConfig): Promise<Seednode> {
   const tls = loadTls(config);
+  if (config.announceAddrs) checkAnnounce(config.announceAddrs);
   const exists = keystoreExists(config.seednodeId, config.keystoreDir);
   if (!exists && !config.createKeyIfMissing) throw new SeednodeKeyMissing(config.seednodeId);
   const keyOptions = { keystoreDir: config.keystoreDir, passphrase: config.passphrase };
@@ -141,7 +168,9 @@ export async function startSeednode(config: SeednodeConfig): Promise<Seednode> {
     return {
       did: publicKeyToDID(key.publicKey),
       node: started,
-      addrs: [...new Set(started.getMultiaddrs().map((a) => announced(a.toString(), config.announceHost)).filter((a): a is string => a !== null))],
+      addrs: config.announceAddrs && config.announceAddrs.length > 0
+        ? [...new Set(config.announceAddrs.map((a) => `${a}/p2p/${started.peerId.toString()}`))]
+        : [...new Set(started.getMultiaddrs().map((a) => announced(a.toString(), config.announceHost)).filter((a): a is string => a !== null))],
       seatBlocksFor: (hubDid) => seatBlocksFor(db, hubDid),
       async stop() {
         if (stopped) return;
