@@ -29,9 +29,9 @@ async function work(r: Run, n: HubNode, s: Signer) {
 
 const api = {
   /** Make the client key and start the node. Returns the DID the Hub must allow. */
-  async init(): Promise<string> {
+  async init(allowInsecureLocal = true): Promise<string> {
     signer = keyPairSigner(generateKeyPair());
-    node = await createBrowserNode({ identity: signer, allowInsecureLocal: true });
+    node = await createBrowserNode({ identity: signer, ...(allowInsecureLocal ? { allowInsecureLocal } : {}) });
     return publicKeyToDID(signer.publicKey);
   },
   /** One round trip over the relay, then a try at the WebRTC upgrade. A hard timeout names the stage that hung. */

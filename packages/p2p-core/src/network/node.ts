@@ -50,6 +50,8 @@ export type CreateNodeOptions = {
   reserveOnSeednodes?: boolean;
   /** Connection caps (see limits.ts). Unset fields take the safe defaults. Stream and rate caps are applied by each protocol handler. */
   limits?: NodeLimitsInput;
+  /** PEM certificate and key for the secure WebSocket listener (a /tls/ws listen address). Without it such an address cannot be served. */
+  tls?: { cert: string | Buffer; key: string | Buffer };
 };
 
 /** Build a libp2p node from config. It is not listening until `startNode`. */
@@ -78,7 +80,7 @@ export async function createNode(config: P2PCoreConfig, options: CreateNodeOptio
     transports: [
       tcp(),
       circuitRelayTransport(), // WebRTC needs it: relayed dials are how two NATed hubs find each other first
-      webSockets(),
+      webSockets(options.tls ? { https: { cert: options.tls.cert, key: options.tls.key } } : {}),
       webRTC({ rtcConfiguration: { iceServers: cfg.iceServers } }),
     ],
     connectionEncrypters: [noise()],
