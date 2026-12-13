@@ -159,7 +159,7 @@ Review: approved (independent re-review, 2026-12-12, see spec-review.md)
 ### Today
 - **Island mode.** The node runs with no peers. Local work is never blocked (`startNode`).
 - **Reconnect watcher** (`node.ts`, `watchReconnect`): while offline, dials bootstrap and cached peers every `reconnectIntervalMs`. Emits `PeerReconnected` / `PeerDisconnected`.
-- **Outbound queue** (`messaging/outboundQueue.ts`, SQLite): retries with delays 2, 4, 8, 16 s, 5 attempts, then `dead`. `config.outboundRetry` exists but nothing reads it (review M5).
+- **Outbound queue** (`messaging/outboundQueue.ts`, SQLite): attempts and delays come from `config.outboundRetry` (configs use 48 attempts, 5 s doubling to 1 h), then `dead`. With no config: 5 attempts, delays 2, 4, 8, 16 s (PR #80, review M5).
 - **Replay guard**: SQLite, 7 days.
 - **Timeouts**: B2B read 10 s and ack 10 s (`b2bTransport.ts`); status poll 5 s (`status.ts`, `monitor.ts`); NAT steps from config.
 - **Health**: `monitor.ts` polls up to `MONITOR_MAX_TARGETS` = 1000 targets, signed report max `STATUS_MAX_REPORT_BYTES` = 2 KiB, clock skew max `STATUS_MAX_SKEW_MS` = 60 s. Nodes never call the bot. The mesh works with the bot stopped (principle of goal 3).
@@ -175,13 +175,12 @@ Failure table. Each row needs a model test (goal 4 milestone 3) and, where marke
 | Relay reservation expires | Hub renews before expiry; on failure it re-reserves on the next Seednode. |
 | UDP blocked | Chain moves to relay (section 3). |
 | Message in flight when the relayed circuit hits its data or time limit | Stream resets, sender sees failure, message stays queued (PRINCIPLES rule 3). |
-| Outage longer than 30 s | Queue must not mark messages `dead` before the outage ends (review M5: wire `outboundRetry`). Target retry window is **not set**: owner decision. |
+| Outage longer than 30 s | Queue must not mark messages `dead` before the outage ends. `outboundRetry` is wired (PR #80); 48 attempts at 5 s doubling to 1 h is about 38 h. Target retry window is **not set**: owner decision. |
 | Clock wrong | Messages outside the allowed skew are refused; the sender is told. |
 | Controller stopped | No effect on messages. |
 
 ### Gap
-- `outboundRetry` not wired (M5).
-- No failover between Seednodes.
+- Seednode failover is partial. The Hub reserves a slot on every configured Seednode (`reserveOnSeednodes`, `node.ts`). The client relay stage dials through all of them at once and the first to connect wins (`dialFirst`, `nat.ts`), so a dead Seednode is skipped. Limit: a wrong-peer answer that arrives first fails the stage instead of waiting for the next Seednode.
 - The model that checks these rules over seeded runs does not exist yet (goal 4 milestone 3).
 - Real restart of Hub and Seednode as services is goal 3, not here.
 - Model: `tests/model/connectivity.model.test.ts` checks I1-I6 on `connect()` and the outbound queue over seeded runs. Result: `model: 1000 runs, 0 violations, 22 cells hit` (seeds 20260101, 7, 424242).
