@@ -81,6 +81,11 @@ export type DispatchContext = {
   enqueueOptions?: EnqueueOptions;
   /** Options forwarded to drain during the reconnect flush. */
   drainOptions?: DrainOptions;
+  /**
+   * Retry policy (config.outboundRetry). New messages get maxAttempts; drain uses the delays.
+   * Rows already queued keep the maxAttempts they were stored with. Default: the queue's own (5 tries).
+   */
+  outboundRetry?: { initialDelayMs: number; maxDelayMs: number; maxAttempts: number };
 };
 
 /**
@@ -151,7 +156,7 @@ export async function send(
   } catch (transportErr) {
     // 5. Transport failed — enqueue for retry
     try {
-      const queueId = enqueue(ctx.db, toHubDID, payload, ctx.enqueueOptions);
+      const queueId = enqueue(ctx.db, toHubDID, payload, enqueueOptionsOf(ctx));
       ctx.bus.emit('B2BMessageQueued', {
         transactionId: payload.transactionId,
         toHubDID,
@@ -280,7 +285,7 @@ export function startDrainLoop(ctx: DispatchContext): () => void {
       // Re-sign and transmit.
       const freshEnvelope = signPayloadWith(ctx.signer, _payload);
       await ctx.transport(_payload.toHub, JSON.stringify(freshEnvelope));
-    }, { ...ctx.drainOptions, ignoreBackoff: true });
+    }, { ...drainOptionsOf(ctx), ignoreBackoff: true });
 
     if (result.delivered > 0 || result.dead > 0) {
       ctx.bus.emit('QueueDrainComplete', result);
@@ -324,7 +329,18 @@ export async function drainNow(ctx: DispatchContext): Promise<{
   return drain(ctx.db, async (_payload) => {
     const freshEnvelope = signPayloadWith(ctx.signer, _payload);
     await ctx.transport(_payload.toHub, JSON.stringify(freshEnvelope));
-  }, ctx.drainOptions);
+  }, drainOptionsOf(ctx));
+}
+
+/** Explicit enqueueOptions win over the retry policy. */
+function enqueueOptionsOf(ctx: DispatchContext): EnqueueOptions | undefined {
+  const r = ctx.outboundRetry;
+  return r ? { maxAttempts: r.maxAttempts, ...ctx.enqueueOptions } : ctx.enqueueOptions;
+}
+
+function drainOptionsOf(ctx: DispatchContext): DrainOptions | undefined {
+  const r = ctx.outboundRetry;
+  return r ? { retry: { initialDelayMs: r.initialDelayMs, maxDelayMs: r.maxDelayMs }, ...ctx.drainOptions } : ctx.drainOptions;
 }
 
 // ── Send requests from local modules ─────────────────────────────────────────

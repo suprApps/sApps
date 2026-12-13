@@ -136,6 +136,18 @@ describe("createP2PCore", () => {
     expect(sent).toHaveLength(1);
   });
 
+  it("outboundRetry sets the attempt budget of a queued message; without it the default of 5 holds", async () => {
+    const down = async () => { throw new Error("down"); };
+    const to = publicKeyToDID(keyPairSigner(generateKeyPair()).publicKey);
+    const budget = async (over: Partial<Parameters<typeof createP2PCore>[0]>) => {
+      const { c, db } = await core({ network: undefined, transport: down, ...over });
+      expect((await c.dispatch.send(to, tx(c.did, to))).delivered).toBe(false);
+      return (db.prepare("SELECT maxAttempts FROM outbound_b2b_queue").get() as { maxAttempts: number }).maxAttempts;
+    };
+    expect(await budget({ outboundRetry: { initialDelayMs: 5_000, maxDelayMs: 3_600_000, maxAttempts: 48 } })).toBe(48);
+    expect(await budget({})).toBe(5);
+  });
+
   it("receive verifies, puts the message on the bus, and refuses a replay", async () => {
     const other = await core({ network: undefined, transport: async () => {} });
     const sent: string[] = [];

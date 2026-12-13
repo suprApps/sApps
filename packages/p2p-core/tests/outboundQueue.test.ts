@@ -14,7 +14,7 @@
  * 10. Multiple drain calls are idempotent (no duplicate delivery).
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import {
   initOutboundQueue,
@@ -26,6 +26,7 @@ import {
   getQueueItemsByStatus,
   pendingCount,
   DEFAULT_MAX_ATTEMPTS,
+  retryDelayMs,
   type DeliveryFn,
 } from '../src/messaging/outboundQueue.js';
 import type { B2BTransaction } from '@sapps/shared-schemas';
@@ -345,5 +346,58 @@ describe('P2P-032 — Outbound B2B Queue', () => {
     expect(calls).toEqual(['tx-idempotent']); // not called again
 
     expect(getQueueItem(db, id)!.status).toBe('delivered');
+  });
+});
+
+describe('outboundRetry policy (fake clock)', () => {
+  const retry = { initialDelayMs: 5_000, maxDelayMs: 3_600_000 };
+  const fail: DeliveryFn = async () => { throw new Error('peer down'); };
+  let db: Database.Database;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2030-01-01T00:00:00Z'));
+    db = createTestDB();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    db.close();
+  });
+
+  it('maxAttempts 48 is still pending after attempt 5 and dead only after attempt 48', async () => {
+    const id = enqueue(db, buildFakeTx().toHub, buildFakeTx(), { maxAttempts: 48 });
+    for (let n = 1; n <= 47; n++) {
+      await drain(db, fail, { retry, ignoreBackoff: true });
+      const row = getQueueItem(db, id)!;
+      expect(row.status).toBe('pending');
+      expect(row.attempt).toBe(n);
+    }
+    const last = await drain(db, fail, { retry, ignoreBackoff: true });
+    expect(last.dead).toBe(1);
+    expect(getQueueItem(db, id)!.status).toBe('dead');
+  });
+
+  it('delays double from initialDelayMs and stop at maxDelayMs', async () => {
+    const id = enqueue(db, buildFakeTx().toHub, buildFakeTx(), { maxAttempts: 48 });
+    const delays: number[] = [];
+    for (let n = 1; n <= 20; n++) {
+      await drain(db, fail, { retry });
+      delays.push(getQueueItem(db, id)!.nextRetryAt - Date.now());
+      vi.advanceTimersByTime(delays[n - 1]!);
+    }
+    expect(delays.slice(0, 4)).toEqual([5_000, 10_000, 20_000, 40_000]);
+    expect(Math.max(...delays)).toBe(3_600_000);
+    expect(delays[19]).toBe(3_600_000);
+    expect(retryDelayMs(48, retry)).toBe(3_600_000);
+  });
+
+  it('without a policy the default 5 attempts and 2^n second delays still apply', async () => {
+    const id = enqueue(db, buildFakeTx().toHub, buildFakeTx());
+    expect(getQueueItem(db, id)!.maxAttempts).toBe(DEFAULT_MAX_ATTEMPTS);
+    await drain(db, fail);
+    expect(getQueueItem(db, id)!.nextRetryAt - Date.now()).toBe(2_000);
+    for (let n = 2; n <= 5; n++) await drain(db, fail, { ignoreBackoff: true });
+    expect(getQueueItem(db, id)!.status).toBe('dead');
   });
 });

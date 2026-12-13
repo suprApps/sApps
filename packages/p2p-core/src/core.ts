@@ -62,6 +62,8 @@ export type P2PCoreOptions = {
   /** Open Helia block storage. Default: none. */
   storage?: { env: StorageEnv; basePath: string };
   bus?: EventBus;
+  /** Outbound retry policy. Default: `network.outboundRetry`, else the queue's own (5 tries, 2^n seconds). */
+  outboundRetry?: P2PCoreConfig["outboundRetry"];
   /**
    * Serve the signed health report (`/sapps/status/1.0.0`) from `start()` on. Needs `network`. Only the DIDs
    * in `allow` get a report; empty means nobody. Each entry must be a did:key. `mode` and `queue` are
@@ -171,8 +173,10 @@ export async function createP2PCore(options: P2PCoreOptions): Promise<P2PCore> {
   const transport: TransportFn = node && options.network
     ? createLibp2pTransport(node, options.network, bus, { peerCache: db })
     : options.transport!;
+  const outboundRetry = options.outboundRetry ?? options.network?.outboundRetry;
   const ctx: DispatchContext = {
     signer, db, bus, transport,
+    ...(outboundRetry ? { outboundRetry } : {}),
     // Stored in `db`, so a replay is still refused after a restart.
     replayGuard: new SqliteReplayGuard(db, options.replayWindowMs !== undefined ? { maxAgeMs: options.replayWindowMs } : {}),
   };

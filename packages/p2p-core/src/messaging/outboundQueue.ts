@@ -72,7 +72,21 @@ export type DrainOptions = {
    * for a peer that was down, and it is up now. Default false.
    */
   ignoreBackoff?: boolean;
+  /** Retry delays. Default: 2^attempt seconds, capped at 1 hour. */
+  retry?: RetryDelays;
 };
+
+/** Retry delay policy (from config.outboundRetry): delay = initialDelayMs * 2^(attempt-1), capped at maxDelayMs. */
+export type RetryDelays = { initialDelayMs: number; maxDelayMs: number };
+
+/**
+ * Delay before the next try, after ttempt failed tries (attempt >= 1).
+ * Without etry: the original 2^attempt seconds, capped at 1 hour.
+ */
+export function retryDelayMs(attempt: number, retry?: RetryDelays): number {
+  if (!retry) return Math.min(Math.pow(2, attempt), MAX_BACKOFF_S) * 1_000;
+  return Math.min(retry.initialDelayMs * Math.pow(2, attempt - 1), retry.maxDelayMs);
+}
 
 export type DrainResult = {
   delivered: number;
@@ -169,7 +183,7 @@ export async function drain(
   deliveryFn: DeliveryFn,
   options: DrainOptions = {}
 ): Promise<DrainResult> {
-  const { batchSize = 50, ignoreBackoff = false } = options;
+  const { batchSize = 50, ignoreBackoff = false, retry } = options;
   const now = Date.now();
 
   // Oldest first (FIFO). Every pending row is read, not only the due ones, so that an older message
@@ -218,7 +232,7 @@ export async function drain(
         markDead(db, row.id);
         dead++;
       } else {
-        const backoffMs = Math.min(Math.pow(2, nextAttempt), MAX_BACKOFF_S) * 1_000;
+        const backoffMs = retryDelayMs(nextAttempt, retry);
         scheduleRetry(db, row.id, nextAttempt, Date.now() + backoffMs);
         retried++;
       }
