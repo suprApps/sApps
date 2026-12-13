@@ -11,6 +11,7 @@ import { createEventBus } from "../src/messaging/bus.js";
 import { AuthSessions, registerAuthHandler } from "../src/network/clientAuth.js";
 import { createNode, startNode, stopNode, type HubNode } from "../src/network/node.js";
 import { waitForRelayReservation } from "../src/network/relay.js";
+import { startKeepalive, type PingService } from "../src/network/keepalive.js";
 import { describeIceServers, fetchCloudflareIceServers, TurnCredentialsError, type IceServer } from "../src/network/turn.js";
 import type { P2PCoreConfig } from "../src/config.js";
 import { installNodeIceDebug } from "./realnetIceNode.js";
@@ -89,13 +90,14 @@ async function runHub(args: RealnetArgs): Promise<void> {
   report("hub_ready", { did, peerId: node.peerId.toString(), hint: `client: --hub-did ${did}` });
 
   // Cloudflare may close an idle WebSocket. Ping the Seednode to keep it busy, and log every minute whether the slot is still held.
-  const ping = (node.services as { ping?: { ping(p: unknown): Promise<number> } }).ping;
-  const seedConn = () => node.getConnections().find((c) => c.remotePeer.toString() === seedId);
+  // The Seednode slot itself is renewed by createNode/startNode (relay.ts keepRelayReservations).
+  const ping = (node.services as { ping?: PingService }).ping;
+  const seedConn = () => node.getConnections().find((c) => c.remotePeer.toString() === seedId && !c.remoteAddr.toString().includes("/p2p-circuit"));
   if (config.keepaliveMs > 0 && ping) {
-    setInterval(() => {
-      const c = seedConn();
-      if (c) void ping.ping(c.remotePeer).catch((e: unknown) => report("keepalive_failed", { error: e instanceof Error ? e.message : String(e) }));
-    }, config.keepaliveMs).unref();
+    startKeepalive(ping, seedConn, {
+      intervalMs: config.keepaliveMs,
+      onError: (e, failures) => report("keepalive_failed", { failures, error: e instanceof Error ? e.message : String(e) }),
+    });
   }
   setInterval(() => report("heartbeat", { seednodeConnected: seedConn() !== undefined, relayAddrs: node.getMultiaddrs().filter((a) => a.toString().includes("/p2p-circuit")).length, connections: node.getConnections().length }), 60_000).unref();
 

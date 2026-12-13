@@ -1,5 +1,6 @@
 // Browser page script for the real-network run. Bundled by realnetPageServer.ts; imports only the browser entry.
 // Prefill: ?seed=<seednode addr>&hub=<hub did>   TURN token: #t=<token> (from the console of `realnet.ts page`)
+//          &webrtcMs=N  WebRTC stage timeout, 1000..120000 ms (default 30000; libp2p's own 6 s per-address cap is raised to match).
 //          &debug=1 logs every ICE candidate (type, protocol, address kind) and state change.
 //          &local=1 lets the page dial private addresses (local smoke test only).
 import { hooks, peers } from "./realnetPcTap.js"; // first: it must wrap RTCPeerConnection before libp2p loads
@@ -9,6 +10,7 @@ import { runClientFlow, type Report } from "./realnetFlow.js";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const params = new URLSearchParams(location.search);
+const webrtcMs = Math.min(120_000, Math.max(1_000, Number(params.get("webrtcMs")) || 30_000));
 const token = new URLSearchParams(location.hash.slice(1)).get("t") ?? "";
 
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
@@ -71,10 +73,10 @@ $("run").addEventListener("click", async () => {
       iceServers = ((await r.json()) as { iceServers: typeof iceServers }).iceServers;
       report("turn_credentials", { ok: true, servers: iceServers.length });
     }
-    node = await createBrowserNode({ identity: signer, iceServers, ...(relayOnly ? { iceTransportPolicy: "relay" as const } : {}), ...(params.get("local") === "1" ? { allowInsecureLocal: true } : {}) });
+    node = await createBrowserNode({ identity: signer, iceServers, dialTimeoutMs: webrtcMs, ...(relayOnly ? { iceTransportPolicy: "relay" as const } : {}), ...(params.get("local") === "1" ? { allowInsecureLocal: true } : {}) });
     pass = await runClientFlow({
       node, signer, seedAddr: $<HTMLInputElement>("seed").value.trim(), hubDid: $<HTMLInputElement>("hub").value.trim(),
-      relayOnly, requireWebrtc: relayOnly, seedTimeoutMs: 20_000, signInTimeoutMs: 20_000, webrtcTimeoutMs: 30_000, report, candidateType,
+      relayOnly, requireWebrtc: relayOnly, seedTimeoutMs: 20_000, signInTimeoutMs: 20_000, webrtcTimeoutMs: webrtcMs, report, candidateType,
     });
   } catch (error) {
     report("error", { error: error instanceof Error ? error.message : String(error) });
