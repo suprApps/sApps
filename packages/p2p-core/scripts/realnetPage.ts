@@ -1,6 +1,7 @@
 // Browser page script for the real-network run. Bundled by realnetPageServer.ts; imports only the browser entry.
 // Prefill: ?seed=<seednode addr>&hub=<hub did>   TURN token: #t=<token> (from the console of `realnet.ts page`)
 //          &local=1 lets the page dial private addresses (local smoke test only).
+import { peers } from "./realnetPcTap.js"; // first: it must wrap RTCPeerConnection before libp2p loads
 import { createBrowserNode, generateKeyPair, keyPairSigner, publicKeyToDID } from "../src/browser.js";
 import { runClientFlow, type Report } from "./realnetFlow.js";
 
@@ -19,16 +20,6 @@ function clientKey() {
   localStorage.setItem("sapps-realnet-key", hex(kp.privateKey) + hex(kp.publicKey));
   return keyPairSigner(kp);
 }
-
-// Best effort: remember every RTCPeerConnection so the selected ICE pair can be read after the upgrade.
-const peers: RTCPeerConnection[] = [];
-const NativePC = globalThis.RTCPeerConnection;
-globalThis.RTCPeerConnection = class extends NativePC {
-  constructor(config?: RTCConfiguration) {
-    super(config);
-    peers.push(this);
-  }
-} as typeof RTCPeerConnection;
 
 async function candidateType(): Promise<string | null> {
   for (const pc of [...peers].reverse()) {
