@@ -16,11 +16,12 @@ import { identify } from "@libp2p/identify";
 import { ping } from "@libp2p/ping";
 import { kadDHT, passthroughMapper } from "@libp2p/kad-dht";
 import { bootstrap } from "@libp2p/bootstrap";
-import { publicKeyFromRaw } from "@libp2p/crypto/keys";
 import { generateKeyPair } from "@libp2p/crypto/keys";
-import type { Ed25519PrivateKey, PeerId, PrivateKey } from "@libp2p/interface";
+import type { PeerId } from "@libp2p/interface";
 import { parseP2PConfig, type P2PCoreConfig } from "../config.js";
 import type { Signer } from "../identity/did.js";
+import { libp2pKeyFromSigner } from "./libp2pKey.js";
+export { libp2pKeyFromSigner };
 import type { EventBus } from "../messaging/bus.js";
 import { multiaddr } from "@multiformats/multiaddr";
 import type Database from "better-sqlite3";
@@ -39,25 +40,6 @@ const settings = new WeakMap<object, P2PCoreConfig>();
  * (or gets queried by) the public IPFS network.
  */
 export const SAPPS_DHT_PROTOCOL = "/sapps/kad/1.0.0";
-
-/**
- * Make a libp2p identity from a hub Signer (for example the keystore handle). The private key is
- * never copied: libp2p calls `sign`, and reading `raw` is an error. The PeerId is derived from
- * the same Ed25519 public key as the hub's did:key.
- */
-export function libp2pKeyFromSigner(signer: Signer): Ed25519PrivateKey {
-  const publicKey = publicKeyFromRaw(signer.publicKey) as Ed25519PrivateKey["publicKey"];
-  const key = {
-    type: "Ed25519" as const,
-    publicKey,
-    sign: (data: Uint8Array | { subarray(): Uint8Array }) => signer.sign(data instanceof Uint8Array ? data : data.subarray()),
-    equals: (other?: PrivateKey) => other !== undefined && other.type === "Ed25519" && publicKey.equals(other.publicKey),
-    get raw(): Uint8Array {
-      throw new Error("the private key is held by the keystore and cannot be read");
-    },
-  };
-  return key as unknown as Ed25519PrivateKey;
-}
 
 export type CreateNodeOptions = {
   /** The node's identity. Without it, a fresh random key is made (tests, throwaway nodes). */

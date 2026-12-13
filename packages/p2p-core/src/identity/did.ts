@@ -11,6 +11,7 @@
 
 import { ed25519 } from '@noble/curves/ed25519';
 import { sha512 } from '@noble/hashes/sha512';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { base58btc } from 'multiformats/bases/base58';
 import { z } from 'zod';
 
@@ -78,6 +79,12 @@ export function publicKeyToDID(publicKey: Uint8Array): string {
   return `did:key:${base58btc.encode(withMulticodec(publicKey))}`;
 }
 
+/** The DID of a libp2p peer whose id was proven by the Noise handshake. Null for a peer with no Ed25519 key. */
+export function didOfPeerId(peerId: { type: string; publicKey?: { raw: Uint8Array } }): string | null {
+  if (peerId.type !== "Ed25519" || !peerId.publicKey) return null;
+  return publicKeyToDID(peerId.publicKey.raw);
+}
+
 /**
  * Extract raw public key bytes from a did:key DID string.
  * base58btc.decode handles the leading 'z' multibase prefix.
@@ -143,7 +150,7 @@ export function buildDIDDocument(
 // ── Sign / Verify ────────────────────────────────────────────────────────────
 
 function randomHex(bytes: number): string {
-  return Buffer.from(ed25519.utils.randomPrivateKey().slice(0, bytes)).toString('hex');
+  return bytesToHex(ed25519.utils.randomPrivateKey().slice(0, bytes));
 }
 
 /**
@@ -187,7 +194,7 @@ export function signPayloadWith(signer: Signer, payload: unknown): SignedEnvelop
   return {
     payload: payloadStr,
     signedBy: keyId,
-    signature: Buffer.from(signature).toString('hex'),
+    signature: bytesToHex(signature),
     timestamp,
     nonce,
   };
@@ -208,7 +215,7 @@ export function verifyEnvelope(envelope: SignedEnvelope): unknown {
   const message = sha512(
     new TextEncoder().encode(payload + nonce + timestamp)
   );
-  const sigBytes = Uint8Array.from(Buffer.from(signature, 'hex'));
+  const sigBytes = hexToBytes(signature);
   const valid = ed25519.verify(sigBytes, message, publicKey);
   if (!valid) {
     throw new Error(`SignatureInvalid: envelope signed by ${signedBy}`);
@@ -230,13 +237,13 @@ export function verifyEnvelope(envelope: SignedEnvelope): unknown {
  */
 export function signDetachedWith(signer: Signer, domain: string, message: string): string {
   const digest = sha512(new TextEncoder().encode(`${domain.length}:${domain}:${message}`));
-  return Buffer.from(signer.sign(digest)).toString('hex');
+  return bytesToHex(signer.sign(digest));
 }
 
 /** Same as signDetachedWith, with a raw private key. Prefer signDetachedWith + a keystore handle. */
 export function signDetached(domain: string, message: string, privateKey: Uint8Array): string {
   const digest = sha512(new TextEncoder().encode(`${domain.length}:${domain}:${message}`));
-  return Buffer.from(ed25519.sign(digest, privateKey)).toString('hex');
+  return bytesToHex(ed25519.sign(digest, privateKey));
 }
 
 /**
@@ -248,7 +255,7 @@ export function verifyDetached(domain: string, did: string, message: string, sig
   try {
     if (!/^[0-9a-f]{128}$/.test(signatureHex)) return false;
     const digest = sha512(new TextEncoder().encode(`${domain.length}:${domain}:${message}`));
-    return ed25519.verify(Uint8Array.from(Buffer.from(signatureHex, 'hex')), digest, didToPublicKey(did));
+    return ed25519.verify(hexToBytes(signatureHex), digest, didToPublicKey(did));
   } catch {
     return false;
   }

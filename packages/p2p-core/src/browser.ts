@@ -5,7 +5,8 @@
 // (fs, path, crypto, util) or the TCP transport; tests/browserBundle.test.ts bundles this file for
 // the browser and fails if any of them gets in.
 //
-// Not here yet: the libp2p node, the outbound queue and Helia. They need a browser storage
+// Also here: a dial-only libp2p node (WebSocket, circuit relay, WebRTC) and DID sign-in to a Hub.
+// Not here yet: the outbound queue and Helia. They need a browser storage
 // backend (OPFS / IndexedDB) in place of SQLite and files.
 
 export {
@@ -53,3 +54,8 @@ export {
 } from "./messaging/replayGuard.js";
 
 export * from "./config.js";
+
+// TASK-P2P-150: a browser client reaches a Hub through the Seednode and signs in with its DID.
+export { createBrowserNode, type BrowserNodeOptions } from "./network/browserNode.js";
+export { signIn, AuthError, SAPPS_AUTH_PROTOCOL, AuthAcceptedSchema, type AuthAccepted, type AuthErrorCode, type HubTarget } from "./network/clientAuth.js";
+export type { HubNode } from "./network/node.js";

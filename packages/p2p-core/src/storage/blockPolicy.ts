@@ -22,7 +22,7 @@ import { CID } from "multiformats/cid";
 import * as raw from "multiformats/codecs/raw";
 import { sha256 } from "multiformats/hashes/sha2";
 import type { PeerId } from "@libp2p/interface";
-import { didToPublicKey, publicKeyToDID } from "../identity/did.js";
+import { didOfPeerId, didToPublicKey } from "../identity/did.js";
 import { getBlock } from "./helia.js";
 
 export const BLOCK_CLASSES = ["PUBLIC", "SHARED_B2B", "PRIVATE"] as const;
@@ -97,8 +97,8 @@ export function checkBlockAccess(block: BlockClassification, requestingPeer: Pee
 
 /** The DID of a peer whose id was proven by the Noise handshake. Null for a peer with no Ed25519 key. */
 export function requesterFromPeerId(peerId: Pick<PeerId, "type" | "publicKey">): PeerIdentity {
-  if (peerId.type !== "Ed25519" || !peerId.publicKey) return null;
-  return { did: publicKeyToDID(peerId.publicKey.raw) };
+  const did = didOfPeerId(peerId);
+  return did === null ? null : { did };
 }
 
 // ── The store: Helia plus a class for every block ────────────────────────────

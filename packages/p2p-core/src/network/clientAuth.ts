@@ -16,10 +16,9 @@ import { multiaddr } from "@multiformats/multiaddr";
 import type { Connection, Stream } from "@libp2p/interface";
 import { z } from "zod";
 import { AuthChallengeSchema, AuthProofSchema, signAuthProof, type AuthChallenge, type AuthRefusalReason, type NonceClaims, verifyAuthProof } from "../identity/authProof.js";
-import { publicKeyToDID, type Signer } from "../identity/did.js";
+import { didOfPeerId, publicKeyToDID, type Signer } from "../identity/did.js";
 import { MemoryReplayGuard } from "../messaging/replayGuard.js";
-import { requesterFromPeerId } from "../storage/blockPolicy.js";
-import { readFrame, writeFrame } from "./b2bTransport.js";
+import { readFrame, writeFrame } from "./frames.js";
 import type { HubNode } from "./node.js";
 import { dropStream, parseNodeLimits, peerKey, rateLimiterFor, streamOptions, type NodeLimitsInput } from "./limits.js";
 
@@ -106,7 +105,7 @@ export async function registerAuthHandler(node: HubNode, signer: Signer, opts: A
       if (!proof.success) opts.onRefused?.("malformed");
       else {
         const r = verifyAuthProof(proof.data, {
-          verifierDid: hubDid, provenDid: requesterFromPeerId(connection.remotePeer)?.did, allow: opts.allow?.() ?? [],
+          verifierDid: hubDid, provenDid: didOfPeerId(connection.remotePeer) ?? undefined, allow: opts.allow?.() ?? [],
           issued: challenge, claims, now: now(),
         });
         if (r.ok) reply = JSON.stringify(opts.sessions.issue(r.did));
@@ -120,7 +119,7 @@ export async function registerAuthHandler(node: HubNode, signer: Signer, opts: A
     } finally {
       await stream.close().catch(() => {});
     }
-  }, streamOptions(limits.streams.auth));
+  }, { runOnLimitedConnection: true, ...streamOptions(limits.streams.auth) }); // clients arrive through the Seednode relay; its data and time limits still apply
   return async () => {
     await node.unhandle(SAPPS_AUTH_PROTOCOL);
   };
@@ -152,8 +151,8 @@ export async function signIn(node: HubNode, hub: HubTarget, signer: Signer, opts
     try {
       const connection = await node.dial(multiaddr(addr), { signal });
       // The Noise handshake proved who answered; it must be the Hub we meant.
-      if (requesterFromPeerId(connection.remotePeer)?.did !== hub.did) throw new AuthError("wrong_peer", "the peer at that address is not the requested Hub");
-      stream = await connection.newStream(SAPPS_AUTH_PROTOCOL, { signal });
+      if (didOfPeerId(connection.remotePeer) !== hub.did) throw new AuthError("wrong_peer", "the peer at that address is not the requested Hub");
+      stream = await connection.newStream(SAPPS_AUTH_PROTOCOL, { signal, runOnLimitedConnection: true });
     } catch (error) {
       if (error instanceof AuthError) throw error;
       lastError = error;
