@@ -20,7 +20,7 @@ import { PublicHubMetadataSchema, VERTICAL_MODULES, type ErpModule, type Vertica
 import {
   createKey, createP2PCore, createSeatAckClient, drainNow, hubNameFor, isDidKey, keystoreExists, loadKey, pendingCount, startPresence,
   type SeednodeContact,
-  type HubProfile, type Presence, type EventBus, type HubNode, type KeystoreHandle, type P2PCore, type P2PCoreConfig, type TransportFn,
+  type HubProfile, type Presence, type EventBus, type HubNode, type LifecycleExecutor, type KeystoreHandle, type P2PCore, type P2PCoreConfig, type TransportFn,
 } from "@sapps/p2p-core";
 import { createErpDb, runMigrations, type ErpDb } from "@sapps/erp-domain/db";
 import { createHubDb, runMigrations as runMigrationsTenancy, type HubDb } from "@sapps/hub-tenancy/db";
@@ -32,6 +32,7 @@ import {
   createP2PHandler, createSupplyChainHandler, startB2BRouter,
   type B2BCommandBus, type LocalDeps,
 } from "@sapps/erp-domain";
+import { JsonlAuditSink } from "./controlAudit.js";
 import { custodySignerFor, verifyCustodySignature } from "./custodyCrypto.js";
 import { createHubAgent, type HubAgent, type HubAgentConfig } from "./agentWiring.js";
 import { createErpAgentDomainApi } from "./agentDomainApi.js";
@@ -139,6 +140,13 @@ export type HubConfig = {
 etwork.
    */
   clientAllow?: readonly string[];
+  /**
+   * DIDs that may send signed start/stop/restart commands (/sapps/control/1.0.0). Each must be a did:key.
+   * Empty or missing (default): nobody. A non-empty list needs `network` and `lifecycle`.
+   */
+  controlAllow?: readonly string[];
+  /** What a command does to a service, and the fixed list of service names it may name. This code never starts a process itself. */
+  lifecycle?: { services: readonly string[]; executor: LifecycleExecutor };
   /** Delivers a signed envelope to another Hub, for a Hub with no libp2p node (tests, custom transports). */
   transport?: TransportFn;
   newId?: () => string;
@@ -198,6 +206,11 @@ export async function startHub(config: HubConfig): Promise<Hub> {
   if (config.clientAllow !== undefined) {
     if (!Array.isArray(config.clientAllow) || !config.clientAllow.every(isDidKey)) throw new InvalidHubConfig("clientAllow must be a list of did:key DIDs");
     if (config.clientAllow.length > 0 && !config.network) throw new InvalidHubConfig("`clientAllow` needs `network`");
+  }
+  if (config.controlAllow !== undefined) {
+    if (!Array.isArray(config.controlAllow) || !config.controlAllow.every(isDidKey)) throw new InvalidHubConfig("controlAllow must be a list of did:key DIDs");
+    if (config.controlAllow.length > 0 && !config.network) throw new InvalidHubConfig("`controlAllow` needs `network`");
+    if (config.controlAllow.length > 0 && !config.lifecycle) throw new InvalidHubConfig("`controlAllow` needs `lifecycle` (an executor and a service list)");
   }
   if (config.statusAllow !== undefined) {
     if (!Array.isArray(config.statusAllow) || !config.statusAllow.every(isDidKey)) throw new InvalidHubConfig("statusAllow must be a list of did:key DIDs");
@@ -295,6 +308,9 @@ async function startWithKey(
       ? { status: { allow: config.statusAllow ?? [], role: "hub" as const, version: PACKAGE_VERSION, mode: () => liveMode, queue: () => pendingCount(queue) } }
       : {}),
     ...(config.network ? { auth: { allow: config.clientAllow ?? [] } } : {}),
+    ...(config.network && config.lifecycle
+      ? { control: { allow: config.controlAllow ?? [], services: config.lifecycle.services, executor: config.lifecycle.executor, audit: new JsonlAuditSink(join(config.dataDir, "control-audit.jsonl")) } }
+      : {}),
     ...(config.replayWindowMs !== undefined ? { replayWindowMs: config.replayWindowMs } : {}),
   });
   network.core = p2p;

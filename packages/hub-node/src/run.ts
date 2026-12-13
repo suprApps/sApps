@@ -65,6 +65,8 @@ export const HubRunConfigSchema = z.strictObject({
   /** DIDs of client devices that may sign in over P2P (/sapps/auth/1.0.0). Default: none. Needs 
 etwork to have any entry. */
   clientAllow: z.array(z.string().startsWith("did:key:").max(200)).max(100).default([]),
+  /** DIDs that may send signed start/stop/restart (/sapps/control/1.0.0). Default: none. A non-empty list also needs a lifecycle executor, which this config cannot name yet, so the Hub refuses to start with one. */
+  controlAllow: z.array(z.string().startsWith("did:key:").max(200)).max(100).default([]),
   /** The Seednode that confirms seat purchases (needs `network`); printed by `pnpm -F @sapps/seednode start`. */
   seednode: z.strictObject({
     did: z.string().startsWith("did:key:").max(200),
@@ -156,6 +158,7 @@ export async function runHub(config: HubRunConfig, env: { SAPPS_KS_PASS?: string
     ...(config.seednode ? { seednode: config.seednode } : {}),
     statusAllow: config.statusAllow,
     clientAllow: config.clientAllow,
+    controlAllow: config.controlAllow,
     agent: { hubId: config.tenancyHubId },
   });
 
