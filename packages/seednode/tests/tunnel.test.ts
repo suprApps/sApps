@@ -2,12 +2,13 @@
 import { EventEmitter } from "node:events";
 import { createServer, get as httpGet } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { P2PCoreConfig } from "@sapps/p2p-core";
-import { backoffDelay, cloudflaredArgs, isSeednodeReply, parseQuickTunnelHost, TunnelSupervisor, type ChildLike, type TunnelStatus } from "../src/tunnel.js";
+import { backoffDelay, cloudflaredArgs, defaultCheck, defaultDnsReady, isSeednodeReply, QUICK_TUNNEL_CONFIG, parseQuickTunnelHost, TunnelSupervisor, type ChildLike, type TunnelStatus } from "../src/tunnel.js";
 import { startSeednode, SeednodeAnnounceError, type Seednode } from "../src/seednode.js";
+import { InvalidSeednodeConfig, loadSeednodeConfig, runSeednode } from "../src/run.js";
 
 class FakeChild extends EventEmitter {
   stdout = new EventEmitter();
@@ -46,6 +47,27 @@ describe("isSeednodeReply", () => {
     expect(isSeednodeReply(530, "<html>error 1033</html>")).toBe(false);
     expect(isSeednodeReply(502, "<html>Bad gateway</html>")).toBe(false);
     expect(isSeednodeReply(400, "<html>Bad request</html>")).toBe(false);
+  });
+});
+
+describe("default probes", () => {
+  it("the public check is false when nothing answers, and DNS is false for a name that cannot exist", async () => {
+    expect(await defaultCheck("127.0.0.1:1", 1_000)).toBe(false);
+    expect(await defaultDnsReady("no-such-name.invalid")).toBe(false);
+  });
+
+  it("the real spawn runs the program with the fixed arguments; a program that exits makes the tunnel DOWN", async () => {
+    // node.exe with "tunnel --url ..." exits at once (no such script): enough to prove spawn, exit and DOWN.
+    const sup = new TunnelSupervisor({ cloudflaredPath: process.execPath, localPort: 4100, backoffMs: { initial: 60_000, max: 60_000 } });
+    sup.start();
+    try {
+      await until(() => sup.getStatus().state === "down", 10_000);
+      // The last error line the program printed is kept (here node's "Cannot find module"); otherwise "stopped (exit n)".
+      expect(sup.getStatus().lastError).toMatch(/Cannot find module|stopped \(exit/);
+      expect(sup.getStatus().starts).toBe(1);
+    } finally {
+      await sup.stop();
+    }
   });
 });
 
@@ -124,6 +146,70 @@ describe("TunnelSupervisor", () => {
     expect(h.sup.getStatus().lastError).toMatch(/stopped answering/);
     await until(() => h.children.length === 2);
     expect(h.children[0]!.killed).toBe(true);
+  });
+
+  it("reads a URL that arrives without a newline, and keeps the last error line", async () => {
+    const h = harness(); live.push(h.sup);
+    h.sup.start();
+    h.sup.start(); // a second start is ignored
+    h.children[0]!.say("2026-12-14T05:00:00Z ERR failed to sufficiently increase receive buffer size\n");
+    expect(h.sup.getStatus().lastError).toMatch(/receive buffer/);
+    h.children[0]!.say("INF |  https://no-newline.trycloudflare.com");
+    await until(() => h.sup.getStatus().state === "up");
+    expect(h.sup.getStatus().lastError).toBeNull();
+    expect(h.children.length).toBe(1);
+  });
+
+  it("is DOWN when the tunnel program cannot start (spawn throws, or the child reports an error), and retries", async () => {
+    let calls = 0;
+    const children: FakeChild[] = [];
+    const sup = new TunnelSupervisor({
+      cloudflaredPath: "missing.exe", localPort: 4100, check: async () => true, dnsReady: async () => true, backoffMs: { initial: 10, max: 20 },
+      spawnFn: () => { if (++calls === 1) throw new Error("ENOENT"); const c = new FakeChild(); children.push(c); return asChild(c); },
+    });
+    live.push(sup);
+    sup.start();
+    expect(sup.getStatus().state).toBe("down");
+    expect(sup.getStatus().lastError).toMatch(/could not be started/);
+    await until(() => children.length === 1);
+    children[0]!.emit("error", new Error("EACCES"));
+    expect(sup.getStatus().state).toBe("down");
+    await until(() => children.length === 2);
+  });
+
+  it("restarts cloudflared when a new name never answers before the deadline", async () => {
+    const children: FakeChild[] = [];
+    let dnsAsked = 0;
+    const sup = new TunnelSupervisor({
+      cloudflaredPath: "x", localPort: 4100, check: async () => false, dnsReady: async () => (++dnsAsked > 1), verifyDeadlineMs: 50,
+      backoffMs: { initial: 10, max: 20 }, spawnFn: () => { const c = new FakeChild(); children.push(c); return asChild(c); },
+    });
+    live.push(sup);
+    sup.start();
+    children[0]!.say("https://never-answers.trycloudflare.com\n");
+    await until(() => children.length === 2, 5_000);
+    expect(children[0]!.killed).toBe(true);
+    expect(dnsAsked).toBeGreaterThan(1);
+  });
+
+  it("writes its own cloudflared settings file and a pid file, and removes the pid file on stop", async () => {
+    const d = mkdtempSync(join(tmpdir(), "sapps-tunnel-"));
+    try {
+      const pidFile = join(d, "cf.pid");
+      const configFile = join(d, "cf.yml");
+      writeFileSync(pidFile, String(process.pid)); // a stale pid that is not cloudflared: must be left alone
+      const sup = new TunnelSupervisor({
+        cloudflaredPath: "x", localPort: 4100, pidFile, configFile, check: async () => true, dnsReady: async () => true,
+        spawnFn: () => asChild(new FakeChild()),
+      });
+      sup.start();
+      expect(readFileSync(configFile, "utf8")).toBe(QUICK_TUNNEL_CONFIG);
+      expect(readFileSync(pidFile, "utf8")).toBe("4242");
+      await sup.stop();
+      expect(existsSync(pidFile)).toBe(false);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
   });
 
   it("waits RATE_LIMIT_WAIT_MS before asking again after Cloudflare said 429", async () => {
@@ -225,6 +311,24 @@ describe("Seednode with a tunnel", () => {
     } finally {
       blocker.close();
     }
+  });
+
+  it("refuses a tunnel without a local plain ws listener", async () => {
+    const d = mkdtempSync(join(tmpdir(), "sapps-tunnel-")); dirs.push(d);
+    await expect(startSeednode({
+      seednodeId: "s", dataDir: join(d, "data"), keystoreDir: join(d, "keys"), passphrase: "correct horse battery staple", createKeyIfMissing: true,
+      network: { ...network(), listenAddrs: ["/ip4/127.0.0.1/tcp/0"] }, tunnel: { cloudflaredPath: "x" },
+    })).rejects.toBeInstanceOf(SeednodeAnnounceError);
+  });
+
+  it("reads tunnel and health from the config file, and needs a cloudflared path", async () => {
+    const d = mkdtempSync(join(tmpdir(), "sapps-tunnel-")); dirs.push(d);
+    const file = join(d, "seednode.json");
+    writeFileSync(file, JSON.stringify({ seednodeId: "s", dataDir: "./data", keystoreDir: "./keys", network: network(), tunnel: { mode: "quick" }, health: { port: 0, statusFile: "./status/h.json" } }));
+    const cfg = loadSeednodeConfig(file);
+    expect(cfg.tunnel).toEqual({ mode: "quick" });
+    expect(cfg.health).toEqual({ port: 0, statusFile: join(d, "status", "h.json") });
+    await expect(runSeednode(cfg, { SAPPS_KS_PASS: "correct horse battery staple" })).rejects.toBeInstanceOf(InvalidSeednodeConfig);
   });
 
   it("refuses tunnel together with announceAddrs", async () => {
