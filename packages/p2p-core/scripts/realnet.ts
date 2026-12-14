@@ -1,6 +1,7 @@
 // Real-network test kit (milestone k69c8fe1e). Run with tsx from packages/p2p-core:
 //   pnpm.cmd exec tsx scripts/realnet.ts hub    --config ./realnet-hub.json [--turn]
 //   pnpm.cmd exec tsx scripts/realnet.ts client --seed <seednode addr> --hub-did <did> [--relay-only] [--turn]
+//   pnpm.cmd exec tsx scripts/realnet.ts control --seed <addr> --hub-did <did> --host-did <did> --service hub|seednode --runs 3   (see packages/seednode/deploy/windows/SERVICES.md)
 //   pnpm.cmd exec tsx scripts/realnet.ts did
 //   pnpm.cmd exec tsx scripts/realnet.ts page   [--turn]
 // Output is one JSON object per line, one per stage. `client` ends with a `final` line and exits 0 only on a pass.
@@ -18,6 +19,7 @@ import { installNodeIceDebug } from "./realnetIceNode.js";
 import { runClientFlow } from "./realnetFlow.js";
 import { abs, loadHubRealnetConfig, loadOrCreateKeyFile, makeReporter, parseRealnetArgs, RealnetUsageError, reportFinal, type RealnetArgs } from "./realnetLib.js";
 import { startPageServer } from "./realnetPageServer.js";
+import { runControl } from "./realnetControl.js";
 
 /** KEY=VALUE lines from ./.env fill in variables that are not already set. */
 function loadDotEnv(path = ".env"): void {
@@ -78,7 +80,7 @@ async function runHub(args: RealnetArgs): Promise<void> {
   const network: P2PCoreConfig = { ...config.network, iceServers: [...config.network.iceServers, ...ice] };
   const node = await createNode(network, { identity: signer, reserveOnSeednodes: true });
   report("start", { mode: "hub", did, peerId: node.peerId.toString(), keyCreated: created, seednode: network.seednodeEndpoints, turn: args.turn, allowed: config.clientAllow.length });
-  await startNode(node, createEventBus());
+  await startNode(node, createEventBus(), { relayCheckMs: config.relayCheckMs });
   const seedId = /\/p2p\/([^/]+)$/.exec(network.seednodeEndpoints[0]!)?.[1] ?? "";
   node.addEventListener("peer:connect", (e) => report("peer_connect", { peer: e.detail.toString(), seednode: e.detail.toString() === seedId }));
   node.addEventListener("peer:disconnect", (e) => report("peer_disconnect", { peer: e.detail.toString(), seednode: e.detail.toString() === seedId }));
@@ -113,6 +115,7 @@ async function main(): Promise<number> {
   loadDotEnv();
   const args = parseRealnetArgs(process.argv.slice(2));
   if (args.mode === "client") return runClient(args);
+  if (args.mode === "control") return runControl(args, loadOrCreateKeyFile(abs(args.keyFile)).signer, makeReporter(out).report);
   if (args.mode === "did") {
     const { signer } = loadOrCreateKeyFile(abs(args.keyFile));
     out(JSON.stringify({ stage: "did", did: publicKeyToDID(signer.publicKey) }));

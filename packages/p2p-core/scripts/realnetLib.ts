@@ -14,7 +14,7 @@ export class RealnetUsageError extends Error {
 }
 
 export type RealnetArgs = {
-  mode: "hub" | "client" | "page" | "did";
+  mode: "hub" | "client" | "page" | "did" | "control";
   configPath: string | null;
   seed: string | null;
   hubDid: string | null;
@@ -27,6 +27,14 @@ export type RealnetArgs = {
   signInTimeoutMs: number;
   webrtcTimeoutMs: number;
   port: number;
+  /** control mode: the host agent (sapps-hostd) to command. */
+  host: string | null;
+  hostDid: string | null;
+  service: string | null;
+  action: "start" | "stop" | "restart";
+  runs: number;
+  /** A run passes when the service is healthy again within this many ms. */
+  maxMs: number;
 };
 
 export const USAGE = [
@@ -34,12 +42,13 @@ export const USAGE = [
   "  hub    --config <hub json> [--key-file <path>] [--turn] [--debug-ice]",
   "  client --seed <seednode multiaddr ending /p2p/<id>> --hub-did <did:key> [--key-file <path>] [--relay-only] [--require-webrtc] [--turn] [--debug-ice]",
   "         [--seed-timeout-ms N] [--signin-timeout-ms N] [--webrtc-timeout-ms N]",
+  "  control --seed <seednode multiaddr> --hub-did <did:key> --host-did <did:key of sapps-hostd> --service hub|seednode [--action restart|start|stop] [--runs 3] [--max-ms 30000] [--host <hostd multiaddr>] [--key-file <path>]",
   "  did    [--key-file <path>]        print this client's DID (add it to the Hub's clientAllow)",
   "  page   [--port N] [--turn]        serve the browser test page on 127.0.0.1 (put the tunnel in front of it)",
 ].join("\n");
 
-const MODES = ["hub", "client", "page", "did"] as const;
-const VALUE_FLAGS = new Set(["--config", "--seed", "--hub-did", "--key-file", "--seed-timeout-ms", "--signin-timeout-ms", "--webrtc-timeout-ms", "--port"]);
+const MODES = ["hub", "client", "page", "did", "control"] as const;
+const VALUE_FLAGS = new Set(["--config", "--seed", "--hub-did", "--key-file", "--seed-timeout-ms", "--signin-timeout-ms", "--webrtc-timeout-ms", "--port", "--host", "--host-did", "--service", "--action", "--runs", "--max-ms"]);
 const BOOL_FLAGS = new Set(["--relay-only", "--require-webrtc", "--turn", "--debug-ice"]);
 
 /** Parse the command line (without node and the script name). Throws RealnetUsageError. */
@@ -70,14 +79,24 @@ export function parseRealnetArgs(argv: readonly string[]): RealnetArgs {
   const relayOnly = flags.has("--relay-only");
   const out: RealnetArgs = {
     mode, configPath: values.get("--config") ?? null, seed: values.get("--seed") ?? null, hubDid: values.get("--hub-did") ?? null,
-    keyFile: values.get("--key-file") ?? `.realnet/${mode === "hub" ? "hub" : "client"}.key.json`,
+    keyFile: values.get("--key-file") ?? `.realnet/${mode === "hub" ? "hub" : mode === "control" ? "control" : "client"}.key.json`,
     relayOnly, requireWebrtc: relayOnly || flags.has("--require-webrtc"), turn: flags.has("--turn"), debugIce: flags.has("--debug-ice"),
     seedTimeoutMs: ms("--seed-timeout-ms", 20_000), signInTimeoutMs: ms("--signin-timeout-ms", 20_000), webrtcTimeoutMs: ms("--webrtc-timeout-ms", 30_000), port,
+    host: values.get("--host") ?? null, hostDid: values.get("--host-did") ?? null, service: values.get("--service") ?? null,
+    action: (values.get("--action") ?? "restart") as RealnetArgs["action"], runs: Number(values.get("--runs") ?? 3), maxMs: ms("--max-ms", 30_000),
   };
   if (mode === "hub" && !out.configPath) throw new RealnetUsageError("hub needs --config <path>");
   if (mode === "client") {
     if (!out.seed || !out.hubDid) throw new RealnetUsageError("client needs --seed and --hub-did");
     if (!out.hubDid.startsWith("did:key:")) throw new RealnetUsageError("--hub-did must be a did:key");
+  }
+  if (mode === "control") {
+    if (!out.seed || !out.hubDid || !out.hostDid || !out.service) throw new RealnetUsageError("control needs --seed, --hub-did, --host-did and --service");
+    if (!out.hubDid.startsWith("did:key:") || !out.hostDid.startsWith("did:key:")) throw new RealnetUsageError("--hub-did and --host-did must be did:key");
+    if (!["hub", "seednode"].includes(out.service)) throw new RealnetUsageError("--service must be hub or seednode");
+    if (!["start", "stop", "restart"].includes(out.action)) throw new RealnetUsageError("--action must be start, stop or restart");
+    if (!Number.isInteger(out.runs) || out.runs < 1 || out.runs > 20) throw new RealnetUsageError("--runs must be 1..20");
+    if (!/\/p2p\/[^/]+$/.test(out.seed) || (out.host !== null && !/\/p2p\/[^/]+$/.test(out.host))) throw new RealnetUsageError("--seed and --host must end in /p2p/<id>");
   }
   return out;
 }
@@ -132,6 +151,8 @@ export const HubRealnetConfigSchema = z.strictObject({
   clientAllow: z.array(z.string().startsWith("did:key:").max(200)).max(100).default([]),
   /** Ping the Seednode this often so a proxy does not close the idle WebSocket. 0 turns it off. */
   keepaliveMs: z.number().int().min(0).max(600_000).default(25_000),
+  /** How often the Hub checks it still holds its Seednode slot. A short value gets the slot back fast after a Seednode restart. */
+  relayCheckMs: z.number().int().min(1_000).max(60_000).default(5_000),
 });
 export type HubRealnetConfig = z.infer<typeof HubRealnetConfigSchema>;
 

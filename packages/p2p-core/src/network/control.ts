@@ -166,7 +166,7 @@ export async function registerControlHandler(node: HubNode, signer: Signer, opts
     } finally {
       await stream.close().catch(() => {});
     }
-  }, streamOptions(limits.streams.control));
+  }, { runOnLimitedConnection: true, ...streamOptions(limits.streams.control) }); // a host is reached through a Seednode relay
   return async () => {
     await node.unhandle(SAPPS_CONTROL_PROTOCOL);
   };
@@ -199,7 +199,7 @@ export async function sendControl(node: HubNode, target: ControlTarget, signer: 
     try {
       const connection = await node.dial(multiaddr(addr), { signal });
       if (requesterFromPeerId(connection.remotePeer)?.did !== target.did) throw new ControlError("wrong_peer", "the peer at that address is not the requested host");
-      stream = await connection.newStream(SAPPS_CONTROL_PROTOCOL, { signal });
+      stream = await connection.newStream(SAPPS_CONTROL_PROTOCOL, { signal, runOnLimitedConnection: true });
     } catch (error) {
       if (error instanceof ControlError) throw error;
       lastError = error;
