@@ -3,7 +3,7 @@
 // It reads the DPAPI-protected passphrase, hands it to the Seednode child as SAPPS_KS_PASS (the child only), and never prints it.
 // No .ps1 file runs: `powershell.exe -Command` is not subject to the script execution policy, and the policy is left as the owner set it.
 import { execFileSync, spawn } from "node:child_process";
-import { join } from "node:path";
+import { win32 } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /** Fixed text. The file path goes in through the environment, never into this string. Output is base64, so no quoting problems. */
@@ -14,7 +14,7 @@ export type RunPowershell = (file: string, args: string[], env: NodeJS.ProcessEn
 const realRun: RunPowershell = (file, args, env) => execFileSync(file, args, { shell: false, windowsHide: true, env, encoding: "utf8", timeout: 20_000, stdio: ["ignore", "pipe", "pipe"] });
 
 export function readPassphrase(passFile: string, run: RunPowershell = realRun, systemRoot = process.env.SystemRoot ?? "C:\\Windows"): string {
-  const ps = join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const ps = win32.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   let b64: string;
   try {
     b64 = run(ps, ["-NoProfile", "-NonInteractive", "-Command", UNPROTECT_COMMAND], { ...process.env, SAPPS_PASS_FILE: passFile });

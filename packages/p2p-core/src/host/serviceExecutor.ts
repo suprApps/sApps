@@ -11,7 +11,7 @@
  *  - Restart = stop, wait for STOPPED, start, wait for RUNNING. It returns once the service is RUNNING.
  */
 import { execFile } from "node:child_process";
-import { join } from "node:path";
+import { win32 } from "node:path";
 import type { LifecycleExecutor } from "../network/control.js";
 
 export type RunResult = { code: number; stdout: string };
@@ -53,7 +53,7 @@ const SC_ALREADY_STOPPED = 1062;
 const SC_ALREADY_RUNNING = 1056;
 
 export function windowsBackend(runner: CommandRunner, systemRoot: string = process.env.SystemRoot ?? "C:\\Windows"): ServiceBackend {
-  const sc = join(systemRoot, "System32", "sc.exe");
+  const sc = win32.join(systemRoot, "System32", "sc.exe");
   return {
     async state(unit) {
       const r = await runner(sc, ["query", unit]);
