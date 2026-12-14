@@ -39,7 +39,7 @@ export type StatusRequest = z.infer<typeof StatusRequestSchema>;
 export const StatusReportSchema = z.strictObject({
   type: z.literal("StatusReport"),
   did,
-  role: z.enum(["hub", "seednode"]),
+  role: z.enum(["hub", "seednode", "hostd"]),
   mode: z.enum(["online", "island"]),
   peers: z.number().int().min(0).max(1_000_000),
   /** Outbound queue size, or null when the node has no queue (a Seednode) or does not know. */
@@ -78,7 +78,7 @@ export class StatusError extends Error {
 export type StatusInfo = () => { mode: "online" | "island"; queue?: number | null };
 
 export type StatusHandlerOptions = {
-  role: "hub" | "seednode";
+  role: "hub" | "seednode" | "hostd";
   version: string;
   info: StatusInfo;
   /** DIDs allowed to ask. Empty (the default) means nobody. Read on every request, so it may change. */
@@ -140,7 +140,7 @@ export async function registerStatusHandler(node: HubNode, signer: Signer, opts:
     } finally {
       await stream.close().catch(() => {});
     }
-  }, streamOptions(limits.streams.status));
+  }, { runOnLimitedConnection: true, ...streamOptions(limits.streams.status) }); // reached through a Seednode relay
   return async () => {
     await node.unhandle(SAPPS_STATUS_PROTOCOL);
   };
@@ -183,7 +183,7 @@ export async function fetchStatus(node: HubNode, target: StatusTarget, opts: Fet
       const connection = await node.dial(multiaddr(addr), { signal });
       // The Noise handshake proved who answered; it must be the node we asked for.
       if (requesterFromPeerId(connection.remotePeer)?.did !== target.did) throw new StatusError("wrong_peer", "the peer at that address is not the requested node");
-      stream = await connection.newStream(SAPPS_STATUS_PROTOCOL, { signal });
+      stream = await connection.newStream(SAPPS_STATUS_PROTOCOL, { signal, runOnLimitedConnection: true });
     } catch (error) {
       if (error instanceof StatusError) throw error;
       lastError = error;

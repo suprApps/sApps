@@ -159,6 +159,11 @@ describe("signed lifecycle control", () => {
       const src = readFileSync(f, "utf8");
       expect(src, f).not.toMatch(/child_process|\bexecSync\b|\bspawn(Sync)?\s*\(|\bexecFile|\bexec\s*\(|shelljs|execa/);
     }
+    // The one module that does start a process uses execFile with shell:false and nothing else.
+    const exec = readFileSync(path.resolve(__dirname, "../src/host/serviceExecutor.ts"), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+    expect(exec).toMatch(/shell:\s*false/);
+    expect(exec).not.toMatch(/shell:\s*(true|["'])|\bexecSync\b|\bspawn(Sync)?\s*\(|(?<!\.)\bexec\s*\(|shelljs|execa/); // a RegExp's .exec( is fine
+    expect(exec.match(/\bexecFile\s*\(/g)).toHaveLength(1);
     expect(readdirSync(path.resolve(__dirname, "../src/network"))).toContain("control.ts");
   });
 });

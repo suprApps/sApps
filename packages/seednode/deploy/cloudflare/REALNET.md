@@ -148,6 +148,6 @@ Also: a relayed connection lasts at most 120 s and carries 2 MiB (Seednode `rela
 | `turn_credentials` error | missing or wrong `CF_TURN_KEY_ID` or `CF_TURN_API_TOKEN` |
 | `webrtc` fails even with relay-only | TURN blocked on the hotspot; note the carrier and send the log |
 
-## Later: services (milestone kf9a74d27, not built)
+## Services (milestone kf9a74d27)
 
-For the "restart a Hub and a Seednode run as services" milestone, the Seednode, Hub and `cloudflared` must run as Windows services. `cloudflared service install` covers the tunnel. The Seednode and Hub need a service wrapper (for example NSSM, or `node-windows`) that sets `SAPPS_KS_PASS` from a protected place and restarts on exit. The bot's start/stop/restart commands then call the service names. None of this exists yet.
+The Seednode, Hub, tunnel and a host agent run as Windows services, and the bot restarts them with a signed command. Steps: `../windows/SERVICES.md`.

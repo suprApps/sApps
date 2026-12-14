@@ -1,0 +1,21 @@
+{
+  "network": {
+    "listenAddrs": [],
+    "bootstrapPeers": [],
+    "iceServers": [],
+    "seednodeEndpoints": ["/dns4/seed.daup.co.za/tcp/443/tls/ws/p2p/<SEEDNODE_PEER_ID>"],
+    "dhtMode": "client",
+    "natTimeouts": { "stunMs": 3000, "turnMs": 5000, "seednodeMs": 10000 },
+    "bootstrapTimeoutMs": 5000,
+    "reconnectIntervalMs": 30000,
+    "dhtQueryTimeoutMs": 10000,
+    "peerCacheTTLHours": 72,
+    "outboundRetry": { "initialDelayMs": 5000, "maxDelayMs": 3600000, "maxAttempts": 48 }
+  },
+  "controlAllow": ["<CONTROLLER_DID>"],
+  "statusAllow": ["<CONTROLLER_DID>"],
+  "services": { "hub": "sapps-hub", "seednode": "sapps-seednode" },
+  "platform": "windows",
+  "auditFile": "logs/hostd-audit.jsonl",
+  "keyFile": "hostd.key.json"
+}
