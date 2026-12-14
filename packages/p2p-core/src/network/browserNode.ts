@@ -29,12 +29,23 @@ export type BrowserNodeOptions = {
   iceTransportPolicy?: "all" | "relay";
   /** Let the page dial private and loopback IPs (the default gater refuses them). Tests only; off by default. */
   allowInsecureLocal?: boolean;
+  /**
+   * Longest time one dial may take, WebRTC upgrade included. Default 30 s. libp2p's own default caps each address at 6 s,
+   * too short for a TURN allocation plus ICE checks on a mobile network.
+   */
+  dialTimeoutMs?: number;
 };
+
+export const DEFAULT_BROWSER_DIAL_TIMEOUT_MS = 30_000;
 
 /** Build and start a browser node. Dial a Hub with `<seednode>/p2p-circuit/p2p/<hub>` or `<seednode>/p2p-circuit/webrtc/p2p/<hub>`. */
 export async function createBrowserNode(options: BrowserNodeOptions): Promise<HubNode> {
   const node = await createLibp2p({
     privateKey: libp2pKeyFromSigner(options.identity),
+    connectionManager: {
+      dialTimeout: options.dialTimeoutMs ?? DEFAULT_BROWSER_DIAL_TIMEOUT_MS,
+      addressDialTimeout: options.dialTimeoutMs ?? DEFAULT_BROWSER_DIAL_TIMEOUT_MS,
+    },
     transports: [
       circuitRelayTransport(),
       webSockets(),

@@ -27,7 +27,8 @@ import { multiaddr } from "@multiformats/multiaddr";
 import type Database from "better-sqlite3";
 import { peerRecordSelectors, peerRecordValidators } from "./discovery.js";
 import { getRecent } from "./peerCache.js";
-import { circuitListenAddr, webrtcCircuitListenAddr, parseRelayLimits, relayServerService, type RelayLimitsInput } from "./relay.js";
+import { installIceCandidateHold } from "./iceHold.js";
+import { circuitListenAddr, keepRelayReservations, webrtcCircuitListenAddr, parseRelayLimits, relayServerService, type RelayLimitsInput } from "./relay.js";
 import { parseNodeLimits, type NodeLimitsInput } from "./limits.js";
 
 export type HubNode = Libp2p<Record<string, unknown>>;
@@ -58,6 +59,9 @@ export type CreateNodeOptions = {
 export async function createNode(config: P2PCoreConfig, options: CreateNodeOptions = {}): Promise<HubNode> {
   const cfg = parseP2PConfig(config);
   const privateKey = options.identity ? libp2pKeyFromSigner(options.identity) : await generateKeyPair("Ed25519");
+
+  // A browser forced to TURN needs this node's srflx/relay candidates together with its host ones (see iceHold.ts).
+  if (cfg.iceServers.length > 0) await installIceCandidateHold();
 
   const limits = parseNodeLimits(options.limits);
   let created: HubNode | null = null;
@@ -101,6 +105,7 @@ export async function createNode(config: P2PCoreConfig, options: CreateNodeOptio
   }) as HubNode;
   created = node;
   settings.set(node, cfg);
+  if (options.reserveOnSeednodes && cfg.seednodeEndpoints.length > 0) reserving.set(node, cfg.seednodeEndpoints);
   return node;
 }
 
@@ -108,6 +113,8 @@ export type StartOptions = {
   /** Open peer cache database (see peerCache.ts). Without one, island mode has no fallback peers to try. */
   peerCache?: Database.Database;
   now?: number;
+  /** How often a node with `reserveOnSeednodes` checks it still holds its Seednode slots (relay.ts keepRelayReservations). Default 15 s. */
+  relayCheckMs?: number;
 };
 
 /** Dial all addresses at once. True if at least one connects within the timeout. A bad address counts as a failed dial. */
@@ -148,11 +155,21 @@ export async function startNode(node: HubNode, bus: EventBus, opts: StartOptions
     }
   }
   bus.emit("NodeReady", { mode: online ? "online" : "island" });
-  if (cfg) watchers.set(node, watchReconnect(node, bus, cfg, opts, online));
+  if (cfg) {
+    const stopReconnect = watchReconnect(node, bus, cfg, opts, online);
+    const seeds = reserving.get(node);
+    const stopKeeper = seeds ? keepRelayReservations(node, seeds, { checkMs: opts.relayCheckMs }) : () => {};
+    watchers.set(node, () => {
+      stopReconnect();
+      stopKeeper();
+    });
+  }
 }
 
-/** Stops each node's reconnect watcher. */
+/** Stops each node's reconnect watcher and relay keeper. */
 const watchers = new WeakMap<object, () => void>();
+/** Seednode endpoints a node created with `reserveOnSeednodes` keeps a slot on. */
+const reserving = new WeakMap<object, readonly string[]>();
 
 const peerIdOfAddr = (addr: string): string | null => {
   try {

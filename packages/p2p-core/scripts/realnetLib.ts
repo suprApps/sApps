@@ -22,6 +22,7 @@ export type RealnetArgs = {
   relayOnly: boolean;
   requireWebrtc: boolean;
   turn: boolean;
+  debugIce: boolean;
   seedTimeoutMs: number;
   signInTimeoutMs: number;
   webrtcTimeoutMs: number;
@@ -30,8 +31,8 @@ export type RealnetArgs = {
 
 export const USAGE = [
   "usage: realnet.ts <mode> [flags]",
-  "  hub    --config <hub json> [--key-file <path>] [--turn]",
-  "  client --seed <seednode multiaddr ending /p2p/<id>> --hub-did <did:key> [--key-file <path>] [--relay-only] [--require-webrtc] [--turn]",
+  "  hub    --config <hub json> [--key-file <path>] [--turn] [--debug-ice]",
+  "  client --seed <seednode multiaddr ending /p2p/<id>> --hub-did <did:key> [--key-file <path>] [--relay-only] [--require-webrtc] [--turn] [--debug-ice]",
   "         [--seed-timeout-ms N] [--signin-timeout-ms N] [--webrtc-timeout-ms N]",
   "  did    [--key-file <path>]        print this client's DID (add it to the Hub's clientAllow)",
   "  page   [--port N] [--turn]        serve the browser test page on 127.0.0.1 (put the tunnel in front of it)",
@@ -39,7 +40,7 @@ export const USAGE = [
 
 const MODES = ["hub", "client", "page", "did"] as const;
 const VALUE_FLAGS = new Set(["--config", "--seed", "--hub-did", "--key-file", "--seed-timeout-ms", "--signin-timeout-ms", "--webrtc-timeout-ms", "--port"]);
-const BOOL_FLAGS = new Set(["--relay-only", "--require-webrtc", "--turn"]);
+const BOOL_FLAGS = new Set(["--relay-only", "--require-webrtc", "--turn", "--debug-ice"]);
 
 /** Parse the command line (without node and the script name). Throws RealnetUsageError. */
 export function parseRealnetArgs(argv: readonly string[]): RealnetArgs {
@@ -70,7 +71,7 @@ export function parseRealnetArgs(argv: readonly string[]): RealnetArgs {
   const out: RealnetArgs = {
     mode, configPath: values.get("--config") ?? null, seed: values.get("--seed") ?? null, hubDid: values.get("--hub-did") ?? null,
     keyFile: values.get("--key-file") ?? `.realnet/${mode === "hub" ? "hub" : "client"}.key.json`,
-    relayOnly, requireWebrtc: relayOnly || flags.has("--require-webrtc"), turn: flags.has("--turn"),
+    relayOnly, requireWebrtc: relayOnly || flags.has("--require-webrtc"), turn: flags.has("--turn"), debugIce: flags.has("--debug-ice"),
     seedTimeoutMs: ms("--seed-timeout-ms", 20_000), signInTimeoutMs: ms("--signin-timeout-ms", 20_000), webrtcTimeoutMs: ms("--webrtc-timeout-ms", 30_000), port,
   };
   if (mode === "hub" && !out.configPath) throw new RealnetUsageError("hub needs --config <path>");

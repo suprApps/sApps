@@ -12,6 +12,9 @@
 import { z } from "zod";
 import { circuitRelayServer } from "@libp2p/circuit-relay-v2";
 import { MAX_ENVELOPE_BYTES } from "../messaging/dispatch.js";
+import type { PeerId } from "@libp2p/interface";
+import { peerIdFromString } from "@libp2p/peer-id";
+import { multiaddr } from "@multiformats/multiaddr";
 import type { HubNode } from "./node.js";
 
 /**
@@ -91,6 +94,70 @@ export const webrtcCircuitListenAddr = (seednodeEndpoint: string): string => `${
 
 /** The circuit addresses this node holds right now (empty until a reservation succeeds). */
 export const relayAddrs = (node: HubNode): string[] => node.getMultiaddrs().map((a) => a.toString()).filter((a) => a.includes("/p2p-circuit"));
+
+type ReservationStore = { hasReservation(peer: PeerId): boolean; addRelay(peer: PeerId, type: "configured" | "discovered"): Promise<unknown> };
+
+/**
+ * The circuit-relay transport's reservation store.
+ * shortcut: reaches into libp2p internals (`components.transportManager`, the transport's `reservationStore`) because
+ * @libp2p/circuit-relay-v2 4.x has no public "reserve again" call. Upgrade when it does; tests/relayRenew.test.ts catches a break.
+ */
+function reservationStore(node: HubNode): ReservationStore | null {
+  const tm = (node as unknown as { components?: { transportManager?: { getTransports(): unknown[] } } }).components?.transportManager;
+  const transport = tm?.getTransports().find((t) => (t as { [Symbol.toStringTag]?: string })[Symbol.toStringTag] === "@libp2p/circuit-relay-v2-transport");
+  const store = (transport as { reservationStore?: ReservationStore } | undefined)?.reservationStore;
+  return store && typeof store.addRelay === "function" ? store : null;
+}
+
+export type RelayKeeperOptions = { checkMs?: number; onError?: (seednode: string, error: unknown) => void; onRenewed?: (seednode: string) => void };
+
+/**
+ * Spec rule "Hub renews ... re-reserves": keep a slot on every configured Seednode.
+ *
+ * @libp2p/circuit-relay-v2 drops a slot on a configured relay when that connection closes and never asks again, even when
+ * the connection comes back (the Hub then shows 0 relay addresses for good). This watches for that: when a Seednode
+ * connects, and every `checkMs`, a Seednode with no slot is dialled if needed and asked for a slot again. The existing
+ * `<seednode>/p2p-circuit` listener picks the new slot up, and the WebRTC listener's `/p2p-circuit/webrtc` addresses follow it.
+ * Returns stop().
+ */
+export function keepRelayReservations(node: HubNode, seednodeEndpoints: readonly string[], opts: RelayKeeperOptions = {}): () => void {
+  const seeds = seednodeEndpoints.map((e) => ({ endpoint: e.replace(/\/p2p-circuit\/?$/, ""), id: /\/p2p\/([^/]+)$/.exec(e.replace(/\/p2p-circuit\/?$/, ""))?.[1] ?? "" })).filter((s) => s.id);
+  const busy = new Set<string>();
+  const renew = async (seed: { endpoint: string; id: string }): Promise<void> => {
+    if (busy.has(seed.id) || (node.status as string) !== "started") return;
+    const store = reservationStore(node);
+    if (!store) return;
+    const peer = peerIdFromString(seed.id);
+    const hasAddrs = relayAddrs(node).some((a) => a.includes(`/p2p/${seed.id}/p2p-circuit`));
+    if (store.hasReservation(peer) && hasAddrs) return;
+    busy.add(seed.id);
+    try {
+      // Dial first: a failed dial inside addRelay would mark the Seednode invalid for good.
+      const direct = node.getConnections(peer).some((c) => !c.remoteAddr.toString().includes("/p2p-circuit"));
+      if (!direct) await node.dial(multiaddr(seed.endpoint), { signal: AbortSignal.timeout(10_000) });
+      await store.addRelay(peer, "configured");
+      opts.onRenewed?.(seed.endpoint);
+    } catch (error) {
+      opts.onError?.(seed.endpoint, error);
+    } finally {
+      busy.delete(seed.id);
+    }
+  };
+  const onConnect = (e: CustomEvent<PeerId>) => {
+    const seed = seeds.find((s) => s.id === e.detail.toString());
+    // Give the transport's own handling of the new connection a moment first.
+    if (seed) setTimeout(() => void renew(seed), 250).unref?.();
+  };
+  node.addEventListener("peer:connect", onConnect);
+  const timer = setInterval(() => {
+    for (const s of seeds) void renew(s);
+  }, opts.checkMs ?? 15_000);
+  timer.unref?.();
+  return () => {
+    clearInterval(timer);
+    node.removeEventListener("peer:connect", onConnect);
+  };
+}
 
 /** Wait until the node holds a slot on a Seednode, and return its circuit addresses. Throws RelayReservationFailed on timeout. */
 export async function waitForRelayReservation(node: HubNode, timeoutMs: number): Promise<string[]> {
