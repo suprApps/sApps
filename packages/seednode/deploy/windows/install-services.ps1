@@ -50,7 +50,7 @@ if ($ResetPassphrase -or -not (Test-Path $passFile)) {
   $blob = [Security.Cryptography.ProtectedData]::Protect($plain, $null, [Security.Cryptography.DataProtectionScope]::LocalMachine)
   [IO.File]::WriteAllBytes($passFile, $blob)
   [Array]::Clear($plain, 0, $plain.Length)
-  icacls $secrets /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
+  icacls $secrets /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
   Write-Host "Passphrase stored: $passFile"
 }
 
@@ -92,11 +92,16 @@ function Install-Svc([string]$Name, [string]$Exe, [string]$Params, [string]$Dir,
   & $nssm set $Name AppRotateBytes 10485760 | Out-Null
   Write-Host "Service ready: $Name"
 }
-$ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 Install-Svc 'sapps-tunnel'   $cloudflared "tunnel --config $TunnelConfig run $TunnelName" (Split-Path $TunnelConfig) 'sApps Cloudflare Tunnel for the Seednode'
-Install-Svc 'sapps-seednode' $ps "-NoProfile -ExecutionPolicy Bypass -File $(Join-Path $PSScriptRoot 'start-seednode.ps1') -CodeDir $CodeDir -PrivateDir $PrivateDir -NodeExe $node" $seedDir 'sApps Seednode (libp2p relay)'
+# No .ps1 runs and the execution policy is untouched: a Node launcher reads the DPAPI file and starts the Seednode.
+Install-Svc 'sapps-seednode' $node "--import tsx scripts/seednodeLaunch.ts --pass-file $passFile --config $(Join-Path $PrivateDir 'seednode.json')" $seedDir 'sApps Seednode (libp2p relay)'
 Install-Svc 'sapps-hub'      $node "--import tsx scripts/realnet.ts hub --config $(Join-Path $PrivateDir 'realnet-hub.json') $HubFlags" $core 'sApps Hub (realnet)'
 Install-Svc 'sapps-hostd'    $node "--import tsx scripts/hostd.ts --config $hostdJson" $core 'sApps host agent: signed start/stop/restart of the Hub and Seednode services'
+
+# hostd runs as SYSTEM and obeys hostd.json, so only admins may change it. Done on every run.
+# SIDs, not names, so it works on any Windows language: SYSTEM, Administrators (full), Users (read only).
+icacls $hostdJson /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' '*S-1-5-32-545:R' | Out-Null
+Write-Host "Locked $hostdJson (SYSTEM + Administrators full, Users read-only)"
 
 # 4. Print the agent's DID (the bot needs it).
 Push-Location $core

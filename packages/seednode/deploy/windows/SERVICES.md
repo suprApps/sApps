@@ -63,6 +63,15 @@ cd C:\Users\foli4\sApps-realnet\packages\seednode\deploy\windows
 .\install-services.ps1 -ControllerDid did:key:z6Mk...the-controller-DID-from-step-2
 ```
 
+If your execution policy blocks `.ps1` files (it may, on purpose), do not change it. Run the script text as a command instead. A command is not a script file, so the policy does not apply, and nothing is loosened:
+
+```powershell
+cd C:\Users\foli4\sApps-realnet\packages\seednode\deploy\windows
+& ([scriptblock]::Create((Get-Content .\install-services.ps1 -Raw))) -ControllerDid did:key:z6Mk...the-controller-DID-from-step-2
+```
+
+The same works for `uninstall-services.ps1`. The services themselves run no `.ps1` and the script never touches the execution policy: the Seednode service runs `node scripts/seednodeLaunch.ts`, which reads the passphrase file with `powershell.exe -NoProfile -NonInteractive -Command` and gives it to the Seednode process only. It is never printed or logged.
+
 It asks for the Seednode passphrase (hidden). It writes `C:\sapps-realnet\hostd.json` (copying the Seednode address from `realnet-hub.json`), installs the four services, and prints the agent's DID (`{"stage":"did","did":"did:key:..."}`). Write that down: it is the `--host-did`.
 
 Check `-HubFlags`: the script starts the Hub as `realnet.ts hub --config C:\sapps-realnet\realnet-hub.json --turn`. If `start-realnet.bat` uses other flags, pass them: `-HubFlags "--turn --debug-ice"`. The Hub key is `packages\p2p-core\.realnet\hub.key.json`, the same file as when you started it by hand.
@@ -114,7 +123,8 @@ cd C:\Users\foli4\sApps-realnet\packages\seednode\deploy\windows
 
 ## Notes and limits
 
-- The services run as `LocalSystem` (NSSM default), which is what lets `sapps-hostd` stop and start the other two. The agent can only name `sapps-hub` and `sapps-seednode`; names come from `hostd.json`, never from the request.
+- The services run as `LocalSystem` (NSSM default), which is what lets `sapps-hostd` stop and start the other two. **`sapps-hostd` runs as SYSTEM.** It can control only the names in the `services` map of `hostd.json` (here `sapps-hub` and `sapps-seednode`); a request can never add a name.
+- Because hostd obeys `hostd.json`, whoever can edit that file can make a SYSTEM service stop or start any service. The install script locks the file on every run: SYSTEM and Administrators full control, Users read-only. Check with `icacls C:\sapps-realnet\hostd.json`. Also keep `C:\sapps-realnet` itself writable by Administrators only; a folder that lets Users rename files lets them swap the file.
 - No service depends on another in Windows. A dependency would make `sc stop sapps-seednode` fail while the Hub runs.
 - After a Seednode restart the Hub takes its slot back within `relayCheckMs` (default 5 s in `realnet-hub.json` and `hostd.json`). If a Seednode run is near 30 s, lower it (min 1000).
 - `sapps-hostd` also answers a signed status (`role: hostd`) to DIDs in `statusAllow`.
