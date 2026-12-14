@@ -1,0 +1,19 @@
+{
+  "seednodeId": "{{NAME}}"{{EXTRA}},
+  "dataDir": "{{DATA_DIR}}",
+  "keystoreDir": "{{KEYS_DIR}}",
+  "createKeyIfMissing": true,
+  "network": {
+    "listenAddrs": ["{{LISTEN}}"],
+    "bootstrapPeers": [],
+    "iceServers": [],
+    "seednodeEndpoints": [],
+    "dhtMode": "server",
+    "natTimeouts": { "stunMs": 3000, "turnMs": 5000, "seednodeMs": 10000 },
+    "bootstrapTimeoutMs": 5000,
+    "reconnectIntervalMs": 30000,
+    "dhtQueryTimeoutMs": 10000,
+    "peerCacheTTLHours": 72,
+    "outboundRetry": { "initialDelayMs": 5000, "maxDelayMs": 3600000, "maxAttempts": 48 }
+  }
+}

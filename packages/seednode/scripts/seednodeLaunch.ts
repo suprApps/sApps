@@ -1,4 +1,4 @@
-// Launcher for the sapps-seednode Windows service. Not part of the control path.
+﻿// Launcher for the sapps-seednode Windows service. Not part of the control path.
 //   node --import tsx scripts/seednodeLaunch.ts --pass-file C:\sapps-realnet\secrets\seednode.pass.dpapi --config C:\sapps-realnet\seednode.json
 // It reads the DPAPI-protected passphrase, hands it to the Seednode child as SAPPS_KS_PASS (the child only), and never prints it.
 // No .ps1 file runs: `powershell.exe -Command` is not subject to the script execution policy, and the policy is left as the owner set it.
@@ -45,7 +45,8 @@ function main(): void {
   child.on("error", (e) => { process.stderr.write(`cannot start the Seednode: ${e.message}\n`); process.exit(1); });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// The basename test keeps this from running when the file is bundled into the installer entry (there import.meta.url is the bundle).
+if (process.argv[1] && /seednodeLaunch\.[tj]s$/.test(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     main();
   } catch (e) {
