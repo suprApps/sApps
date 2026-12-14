@@ -6,10 +6,11 @@ Builds one `.exe` a business owner can run on a clean Windows 10/11 PC. No Node,
 
 | Where | What |
 |---|---|
-| `C:\Program Files\sApps Seednode\` | `node.exe` (official Node 26.14.0), `app\seednode.mjs` (one esbuild bundle), `app\native\*.node` (SQLite and WebRTC addons), `sapps-seednode.exe` (WinSW 2.15.0) and its `.xml` |
+| `C:\Program Files\sApps Seednode\` | `node.exe` (official Node 26.14.0), `cloudflared.exe` (Cloudflare 2026.12.0, for the automatic address), `app\seednode.mjs` (one esbuild bundle), `app\native\*.node` (SQLite and WebRTC addons), `sapps-seednode.exe` (WinSW 2.15.0) and its `.xml` |
 | `C:\ProgramData\sApps\Seednode\config\seednode.json` | the settings the three questions made |
 | `...\secrets\seednode.pass.dpapi` | the passphrase, Windows DPAPI (machine scope). Folder: SYSTEM and Administrators only |
-| `...\keys`, `...\data`, `...\logs` | key store (Administrators/SYSTEM only), database, service logs |
+| `...\keys`, `...\data`, `...\logs` | key store (Administrators/SYSTEM only), database (and the tunnel's own `cloudflared-quick.yml` and pid file), service logs |
+| `...\status\health.json` | the health report, rewritten on every change (also served at `http://127.0.0.1:4199/health`, this PC only) |
 
 Service `sapps-seednode`: automatic (delayed) start, restarts after a crash (5 s, 10 s, 30 s, then 30 s again), runs as LocalSystem. The service XML holds no secret. The Seednode reads the DPAPI file itself.
 
@@ -21,7 +22,25 @@ Service `sapps-seednode`: automatic (delayed) start, restarts after a crash (5 s
 
 Everything else is a default. Abuse limits are on: the config sets no `limits`, `relay` or `seats` fields, so the Seednode's built-in caps apply. An upgrade (config and passphrase file already there) skips the questions and keeps the key and settings.
 
-"Automatic" is a placeholder in this build: the Seednode listens on `127.0.0.1:4100` only, so nothing is exposed. The next milestone adds the tunnel and fills in the public address. "Own address" listens on `0.0.0.0:4100` and announces the address typed.
+**Automatic** = a Cloudflare *quick tunnel*. No Cloudflare account, no domain, no router port. The Seednode listens on `127.0.0.1:4100/ws` only and runs `cloudflared.exe` as its own child process. cloudflared gets a random `https://<words>.trycloudflare.com` name. The Seednode checks that name answers with its own reply, then announces `/dns4/<name>/tcp/443/tls/ws/p2p/<id>` and writes it to the service log (`public address: [...]`). If cloudflared stops, the Seednode restarts it (1 s, 2 s, 4 s ... up to 30 s; 2 minutes after a Cloudflare "too many requests" answer).
+
+- Quick tunnels are for getting started. **The address changes every time the Seednode or cloudflared restarts.** The connection-code milestone hides that from customers; until then a Hub needs the new address after each restart.
+- Cloudflare gives quick tunnels no uptime promise and limits how many can be made (HTTP 429 after many in a short time). The owner's own named tunnel or a sApps-run stable name is the upgrade.
+- The Seednode passes cloudflared its own settings file (`data\cloudflared-quick.yml`, no routes). Without it, cloudflared reads `%USERPROFILE%\.cloudflared\config.yml`, and a named tunnel's routes there make every request answer 404.
+
+**I have my own address** (advanced) listens on `0.0.0.0:4100` and announces the address typed. No tunnel runs. Use it with your own named tunnel, reverse proxy or opened port.
+
+## Health report
+
+Both choices write the same JSON, for the "Is it working?" check (next milestone):
+
+```json
+{ "overall": "ok | down | starting", "seednodeDid": "did:key:...", "version": "0.1.0", "address": "/dns4/.../p2p/12D3...",
+  "tunnel": { "state": "up | down | starting", "host": "x.trycloudflare.com", "address": "...", "changedAt": "...", "lastError": "...", "starts": 1 },
+  "updatedAt": "..." }
+```
+
+`tunnel` is `null` for "own address". `overall` turns `down` at once when cloudflared exits, and within about 11 s when the public name stops giving the Seednode's reply (checked every 4 s, two misses in a row). No key, passphrase or file path is in it. The endpoint answers only `GET /health` with a `127.0.0.1` or `localhost` Host header.
 
 ## Build
 
@@ -37,7 +56,7 @@ Output: `packages\seednode\installer\out\sApps-Seednode-Setup-<version>.exe`.
 
 - Needs Inno Setup 6 for the last step: `winget install JRSoftware.InnoSetup` (or set `ISCC` to the path of `ISCC.exe`).
 - `pnpm.cmd -F @sapps/seednode run build:installer -- --stage-only` stages and bundles without Inno Setup.
-- `node.exe` and WinSW are downloaded once into `installer\.cache` and checked against pinned SHA-256 values in `build.mjs` (Node: nodejs.org `SHASUMS256.txt`; WinSW: the GitHub release asset digest, since WinSW publishes no checksum file). A mismatch deletes the file and stops the build.
+- `node.exe`, WinSW and `cloudflared.exe` are downloaded once into `installer\.cache` and checked against pinned SHA-256 values in `build.mjs` (Node: nodejs.org `SHASUMS256.txt`; WinSW: the GitHub release asset digest, since WinSW publishes no checksum file; cloudflared: the checksum list in the release notes of [cloudflared 2026.12.0](https://github.com/cloudflare/cloudflared/releases/tag/2026.12.0), which matches the asset digest). A mismatch deletes the file and stops the build.
 - `.cache`, `staging` and `out` are git-ignored. No binary is committed.
 - To change a pinned version, change `PINS` in `build.mjs` and take the new hash from the publisher.
 
@@ -71,6 +90,16 @@ On a clean Windows VM with no Node or git:
 3. Reboot 3 times and kill `node.exe` 3 times (Task Manager and `taskkill /F`). After each, the service must be back and report the same DID in `logs`.
 4. Search every file under `C:\ProgramData\sApps` and the installer log (`/LOG`) for the passphrase: must be found 0 times.
 5. Uninstall with data deletion. Nothing of the Seednode should be left.
+
+## Real quick-tunnel check (no install)
+
+Starts a Seednode from source with a real quick tunnel, dials it over wss through the public name from this PC (libp2p dial, same peer id), kills cloudflared and times the health report going `down`. One JSON line per run. Free, no account. Runs 30 s apart to stay under Cloudflare's rate limit.
+
+```powershell
+cd <repo root>\packages\seednode
+node installer/build.mjs --stage-only    # or only fetch: the script uses installer\.cache\cloudflared-2026.12.0-windows-amd64.exe
+node --import tsx scripts/quickTunnelRun.ts --runs 10                 # add --reannounce yes to also wait for the new name after the kill
+```
 
 ## Known limits (`shortcut:` notes)
 

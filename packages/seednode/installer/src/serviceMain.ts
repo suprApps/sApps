@@ -61,7 +61,12 @@ async function main(): Promise<void> {
   if (!existsSync(passFile)) throw new Error(`the stored passphrase is missing: ${passFile}`);
   const config = loadSeednodeConfig(configPath);
   const pass = readPassphrase(passFile);
-  const seed = await runSeednode(config, { SAPPS_KS_PASS: pass });
+  // cloudflared.exe sits next to node.exe. Each new public address (it changes on every tunnel start) is written to the service log.
+  const seed = await runSeednode(config, { SAPPS_KS_PASS: pass }, {
+    cloudflaredPath: join(dirname(process.execPath), "cloudflared.exe"),
+    pidFile: join(config.dataDir, "cloudflared.pid"),
+    onAddrsChange: (addrs) => process.stdout.write(`public address: ${JSON.stringify(addrs)}\n`),
+  });
   process.stdout.write(
     `sApps Seednode started: ${seed.did}\n` +
       `${limitsSummary(config.limits, config.relay, config.seats)}\n` +

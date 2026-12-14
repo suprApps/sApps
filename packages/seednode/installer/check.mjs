@@ -23,6 +23,8 @@ check(".iss locks secrets and keys folders to SYSTEM and Administrators", /Restr
 check("service XML restarts on failure", /<onfailure action="restart"/.test(xml));
 check("service XML starts automatically", /<startmode>Automatic<\/startmode>/.test(xml));
 check("service XML has no passphrase, no SAPPS_ variable, no <env>", !/pass/i.test(xml.replace(/--config[^<]*/, "")) && !/SAPPS_/.test(xml) && !/<env\b/.test(xml));
+check(".iss Automatic = quick tunnel on a local ws listener; own address keeps announceAddrs", /"tunnel": \{"mode": "quick"\}/.test(code) && /tcp\/4100\/ws/.test(code) && /announceAddrs/.test(code));
+check("build.mjs pins cloudflared with a SHA-256", /cloudflared: \{[^}]*sha256: "[0-9a-f]{64}"/.test(readFileSync(join(here, "build.mjs"), "utf8")));
 check("config template sets no limit fields (safe defaults stay on)", !/"(limits|relay|seats|statusAllow)"/.test(tpl));
 check("config template holds no passphrase", !/pass/i.test(tpl));
 process.exit(results.every(Boolean) ? 0 : 1);
