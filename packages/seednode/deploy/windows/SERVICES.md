@@ -29,8 +29,8 @@ Admin is not needed for this step. In a normal PowerShell:
 
 ```powershell
 cd C:\Users\foli4\sApps-realnet
-git fetch C:\Users\foli4\sApps feat/host-services
-git checkout --detach FETCH_HEAD
+git fetch origin master
+git checkout --detach origin/master
 pnpm.cmd install
 pnpm.cmd -F @sapps/p2p-core build
 ```
@@ -63,20 +63,78 @@ cd C:\Users\foli4\sApps-realnet\packages\seednode\deploy\windows
 .\install-services.ps1 -ControllerDid did:key:z6Mk...the-controller-DID-from-step-2
 ```
 
-If your execution policy blocks `.ps1` files (it may, on purpose), do not change it. Run the script text as a command instead. A command is not a script file, so the policy does not apply, and nothing is loosened:
+**Execution policy.** `install-services.ps1` is a script file, so your execution policy applies to it. Check it first:
 
 ```powershell
-cd C:\Users\foli4\sApps-realnet\packages\seednode\deploy\windows
-& ([scriptblock]::Create((Get-Content .\install-services.ps1 -Raw))) -ControllerDid did:key:z6Mk...the-controller-DID-from-step-2
+Get-ExecutionPolicy -List
 ```
 
-The same works for `uninstall-services.ps1`. The services themselves run no `.ps1` and the script never touches the execution policy: the Seednode service runs `node scripts/seednodeLaunch.ts`, which reads the passphrase file with `powershell.exe -NoProfile -NonInteractive -Command` and gives it to the Seednode process only. It is never printed or logged.
+If local scripts are blocked, that is your setting and your choice. This guide does not work around it. You have two options:
+
+1. Allow local scripts for this one admin window only. It ends when you close the window and changes nothing else:
+   ```powershell
+   Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+   ```
+2. Keep the policy as it is and run the steps by hand (next section).
+
+Nothing here changes the policy for you. The services themselves run no `.ps1` file: the Seednode service runs `node scripts/seednodeLaunch.ts`, which reads the passphrase file with `powershell.exe -NoProfile -NonInteractive -Command` and gives it to the Seednode process only. It is never printed or logged.
 
 It asks for the Seednode passphrase (hidden). It writes `C:\sapps-realnet\hostd.json` (copying the Seednode address from `realnet-hub.json`), installs the four services, and prints the agent's DID (`{"stage":"did","did":"did:key:..."}`). Write that down: it is the `--host-did`.
 
 Check `-HubFlags`: the script starts the Hub as `realnet.ts hub --config C:\sapps-realnet\realnet-hub.json --turn`. If `start-realnet.bat` uses other flags, pass them: `-HubFlags "--turn --debug-ice"`. The Hub key is `packages\p2p-core\.realnet\hub.key.json`, the same file as when you started it by hand.
 
 Re-running the script is safe. To change the passphrase add `-ResetPassphrase`.
+
+### Doing step 4 by hand (no script)
+
+Admin PowerShell. Paths must have no spaces. `<node>` and `<cloudflared>` are the full paths from `(Get-Command node.exe).Source` and `(Get-Command cloudflared.exe).Source`. For each service the script runs `nssm install <name> <program>`, then `nssm set` for the settings below.
+
+```powershell
+New-Item -ItemType Directory -Force C:\sapps-realnet\logs, C:\sapps-realnet\secrets
+
+# Passphrase, stored DPAPI-protected (machine scope), readable by SYSTEM and Administrators only
+Add-Type -AssemblyName System.Security
+$sec = Read-Host 'Seednode passphrase' -AsSecureString
+$plain = [Text.Encoding]::UTF8.GetBytes([Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)))
+[IO.File]::WriteAllBytes('C:\sapps-realnet\secrets\seednode.pass.dpapi', [Security.Cryptography.ProtectedData]::Protect($plain, $null, 'LocalMachine'))
+icacls C:\sapps-realnet\secrets /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
+
+# hostd.json: copy hostd.example.json to C:\sapps-realnet\hostd.json and fill in the Seednode address and controller DID, then lock it
+icacls C:\sapps-realnet\hostd.json /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' '*S-1-5-32-545:R'
+
+# The four services (program and parameters)
+nssm install sapps-tunnel   <cloudflared>
+nssm set sapps-tunnel   AppParameters "tunnel --config C:\Users\foli4\.cloudflared\config.yml run sapps-seed"
+nssm set sapps-tunnel   AppDirectory C:\Users\foli4\.cloudflared
+nssm install sapps-seednode <node>
+nssm set sapps-seednode AppParameters "--import tsx scripts/seednodeLaunch.ts --pass-file C:\sapps-realnet\secrets\seednode.pass.dpapi --config C:\sapps-realnet\seednode.json"
+nssm set sapps-seednode AppDirectory C:\Users\foli4\sApps-realnet\packages\seednode
+nssm install sapps-hub      <node>
+nssm set sapps-hub      AppParameters "--import tsx scripts/realnet.ts hub --config C:\sapps-realnet\realnet-hub.json --turn"
+nssm set sapps-hub      AppDirectory C:\Users\foli4\sApps-realnet\packages\p2p-core
+nssm install sapps-hostd    <node>
+nssm set sapps-hostd    AppParameters "--import tsx scripts/hostd.ts --config C:\sapps-realnet\hostd.json"
+nssm set sapps-hostd    AppDirectory C:\Users\foli4\sApps-realnet\packages\p2p-core
+
+# Same settings for each of the four names (repeat with sapps-seednode, sapps-hub, sapps-hostd)
+foreach ($n in 'sapps-tunnel','sapps-seednode','sapps-hub','sapps-hostd') {
+  nssm set $n Start SERVICE_AUTO_START
+  nssm set $n AppExit Default Restart
+  nssm set $n AppRestartDelay 2000
+  nssm set $n AppStopMethodConsole 2000
+  nssm set $n AppStopMethodWindow 0
+  nssm set $n AppStopMethodThreads 0
+  nssm set $n AppStdout C:\sapps-realnet\logs\$n.log
+  nssm set $n AppStderr C:\sapps-realnet\logs\$n.log
+  nssm set $n AppRotateFiles 1
+  nssm set $n AppRotateOnline 1
+  nssm set $n AppRotateBytes 10485760
+}
+
+# Print the agent's DID (the --host-did)
+cd C:\Users\foli4\sApps-realnet\packages\p2p-core
+node --import tsx scripts/hostd.ts did --config C:\sapps-realnet\hostd.json
+```
 
 ## 5. Start them (admin PowerShell)
 
