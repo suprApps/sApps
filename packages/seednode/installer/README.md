@@ -36,11 +36,12 @@ Both choices write the same JSON, for the "Is it working?" check (next milestone
 
 ```json
 { "overall": "ok | down | starting", "seednodeDid": "did:key:...", "version": "0.1.0", "address": "/dns4/.../p2p/12D3...",
-  "tunnel": { "state": "up | down | starting", "host": "x.trycloudflare.com", "address": "...", "changedAt": "...", "lastError": "...", "starts": 1 },
+  "tunnel": { "state": "up | down | starting", "host": "x.trycloudflare.com", "address": "...", "changedAt": "...", "lastError": "...", "starts": 1,
+              "reason": "rate_limited | no_internet | cannot_start | exited | not_answering | null", "nextAttemptAt": "... | null" },
   "updatedAt": "..." }
 ```
 
-`tunnel` is `null` for "own address". `overall` turns `down` at once when cloudflared exits, and within about 11 s when the public name stops giving the Seednode's reply (checked every 4 s, two misses in a row). No key, passphrase or file path is in it. The endpoint answers only `GET /health` with a `127.0.0.1` or `localhost` Host header.
+`tunnel` is `null` for "own address". While down, `reason` says why in one word and `nextAttemptAt` says when cloudflared starts again (it never stops retrying). `overall` turns `down` at once when cloudflared exits, and within about 11 s when the public name stops giving the Seednode's reply (checked every 4 s, two misses in a row). No key, passphrase or file path is in it. The endpoint answers only `GET /health` with a `127.0.0.1` or `localhost` Host header.
 
 ## Build
 

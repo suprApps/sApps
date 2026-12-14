@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { P2PCoreConfig } from "@sapps/p2p-core";
-import { backoffDelay, cloudflaredArgs, defaultCheck, defaultDnsReady, isSeednodeReply, QUICK_TUNNEL_CONFIG, parseQuickTunnelHost, TunnelSupervisor, type ChildLike, type TunnelStatus } from "../src/tunnel.js";
+import { backoffDelay, classifyLine, cloudflaredArgs, defaultCheck, defaultDnsReady, isSeednodeReply, QUICK_TUNNEL_CONFIG, parseQuickTunnelHost, TunnelSupervisor, type ChildLike, type TunnelStatus } from "../src/tunnel.js";
 import { startSeednode, SeednodeAnnounceError, type Seednode } from "../src/seednode.js";
 import { InvalidSeednodeConfig, loadSeednodeConfig, runSeednode } from "../src/run.js";
 
@@ -69,6 +69,15 @@ describe("default probes", () => {
       await sup.stop();
     }
   });
+});
+
+describe("classifyLine", () => {
+  it.each([
+    ["ERR failed with status 429: [10000] Tunnelstore request failed", "rate_limited"],
+    ["ERR failed to request quick Tunnel: Post \"https://api.trycloudflare.com/tunnel\": dial tcp: lookup api.trycloudflare.com: no such host", "no_internet"],
+    ["ERR Failed to dial a quic connection error=\"failed to dial to edge with quic: timeout\"", "no_internet"],
+    ["INF Registered tunnel connection", null],
+  ])("%s -> %s", (line, reason) => expect(classifyLine(line)).toBe(reason));
 });
 
 describe("backoffDelay", () => {
@@ -212,15 +221,52 @@ describe("TunnelSupervisor", () => {
     }
   });
 
-  it("waits RATE_LIMIT_WAIT_MS before asking again after Cloudflare said 429", async () => {
-    const h = harness(); live.push(h.sup);
-    h.sup.start();
-    h.children[0]!.say("ERR Error unmarshaling QuickTunnel response: quick tunnel provisioning failed with status 429\n");
-    h.children[0]!.emit("exit", 1);
-    expect(h.sup.getStatus().state).toBe("down");
-    expect(h.sup.getStatus().lastError).toMatch(/429/);
-    await sleep(150); // normal backoff here is 10 ms
-    expect(h.children.length).toBe(1);
+  // A fake cloudflared that fails the way the real one did on 2026-12-14: one line, then exit 1.
+  const RATE_LIMITED = "ERR Error unmarshaling QuickTunnel response: quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed\n";
+  const NO_DNS = "ERR failed to request quick Tunnel: Post \"https://api.trycloudflare.com/tunnel\": dial tcp: lookup api.trycloudflare.com: no such host\n";
+  function failing(line: string, opts: { rateLimitWaitMs?: number } = {}) {
+    const spawnedAt: number[] = [];
+    const sup = new TunnelSupervisor({
+      cloudflaredPath: "x", localPort: 4100, check: async () => true, dnsReady: async () => true, backoffMs: { initial: 40, max: 160 }, ...opts,
+      spawnFn: () => {
+        spawnedAt.push(Date.now());
+        const c = new FakeChild();
+        setTimeout(() => { c.say(line); c.emit("exit", 1); }, 5);
+        return asChild(c);
+      },
+    });
+    return { sup, spawnedAt };
+  }
+
+  it("after a 429 it is DOWN with reason rate_limited, waits rateLimitWaitMs, then tries again", async () => {
+    const { sup, spawnedAt } = failing(RATE_LIMITED, { rateLimitWaitMs: 400 }); live.push(sup);
+    sup.start();
+    await until(() => sup.getStatus().state === "down");
+    const s = sup.getStatus();
+    expect(s.reason).toBe("rate_limited");
+    expect(s.lastError).toMatch(/429/);
+    const next = Date.parse(s.nextAttemptAt!) - Date.now();
+    expect(next).toBeGreaterThan(300);
+    expect(next).toBeLessThanOrEqual(400);
+    await sleep(250); // the normal backoff (40 ms) has passed: still only one attempt
+    expect(spawnedAt.length).toBe(1);
+    await until(() => spawnedAt.length === 2, 2_000);
+    expect(spawnedAt[1]! - spawnedAt[0]!).toBeGreaterThanOrEqual(390);
+    expect(spawnedAt[1]! - spawnedAt[0]!).toBeLessThan(1_000);
+  });
+
+  it("after a DNS failure it is DOWN with reason no_internet and retries on the normal backoff (40, 80, 160 ms)", async () => {
+    const { sup, spawnedAt } = failing(NO_DNS); live.push(sup);
+    sup.start();
+    await until(() => spawnedAt.length === 4, 3_000);
+    const gaps = spawnedAt.slice(1).map((t, i) => t - spawnedAt[i]!);
+    // Each gap is the backoff plus the 5 ms the fake runs; doubling, capped at 160.
+    expect(gaps[0]).toBeGreaterThanOrEqual(40); expect(gaps[0]).toBeLessThan(80);
+    expect(gaps[1]).toBeGreaterThanOrEqual(80); expect(gaps[1]).toBeLessThan(160);
+    expect(gaps[2]).toBeGreaterThanOrEqual(160); expect(gaps[2]).toBeLessThan(320);
+    await until(() => sup.getStatus().state === "down");
+    expect(sup.getStatus().reason).toBe("no_internet");
+    expect(sup.getStatus().nextAttemptAt).not.toBeNull();
   });
 
   it("backs off when cloudflared keeps dying and does not leak a restart after stop()", async () => {
@@ -311,6 +357,29 @@ describe("Seednode with a tunnel", () => {
     } finally {
       blocker.close();
     }
+  });
+
+  it("health says down with the reason and the next try while Cloudflare refuses, and stop() does not wait for that try", async () => {
+    const d = mkdtempSync(join(tmpdir(), "sapps-tunnel-")); dirs.push(d);
+    const seed = await startSeednode({
+      seednodeId: "s", dataDir: join(d, "data"), keystoreDir: join(d, "keys"), passphrase: "correct horse battery staple", createKeyIfMissing: true, network: network(),
+      tunnel: {
+        cloudflaredPath: "x", check: async () => true, dnsReady: async () => true,
+        spawnFn: () => { const c = new FakeChild(); setTimeout(() => { c.say("ERR quick tunnel provisioning failed with status 429\n"); c.emit("exit", 1); }, 5); return asChild(c); },
+      },
+      health: { port: 0 },
+    });
+    await until(() => seed.tunnelStatus()?.state === "down");
+    const res = await new Promise<string>((ok, fail) => {
+      httpGet({ host: "127.0.0.1", port: seed.healthPort!, path: "/health" }, (r) => { let s = ""; r.on("data", (c) => (s += c)); r.on("end", () => ok(s)); }).on("error", fail);
+    });
+    const report = JSON.parse(res) as { overall: string; tunnel: TunnelStatus };
+    expect(report.overall).toBe("down");
+    expect(report.tunnel.reason).toBe("rate_limited");
+    expect(Date.parse(report.tunnel.nextAttemptAt!) - Date.now()).toBeGreaterThan(60_000); // the default 2 min wait
+    const t = Date.now();
+    await seed.stop();
+    expect(Date.now() - t).toBeLessThan(5_000);
   });
 
   it("refuses a tunnel without a local plain ws listener", async () => {
