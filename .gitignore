@@ -68,3 +68,6 @@ peer-id.json
 # Real-network kit: client/hub private keys (never commit)
 .realnet/
 realnet-hub.json
+packages/seednode/installer/.cache/
+packages/seednode/installer/staging/
+packages/seednode/installer/out/
