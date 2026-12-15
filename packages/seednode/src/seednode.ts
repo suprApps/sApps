@@ -16,6 +16,7 @@ import { createSecureContext } from "node:tls";
 import {
   createEventBus, createKey, createNode, keystoreExists, loadKey, publicKeyToDID, registerSeatAckHandler, registerStatusHandler, startNode, stopNode,
   parseNodeLimits, type HubNode, type NodeLimitsInput, type P2PCoreConfig, type RelayLimitsInput,
+  joinCodeFromAddrs,
 } from "@sapps/p2p-core";
 import { buildReport, startHealth, type HealthServer } from "./health.js";
 import { TunnelSupervisor, type TunnelOptions, type TunnelStatus } from "./tunnel.js";
@@ -218,7 +219,7 @@ export async function startSeednode(config: SeednodeConfig): Promise<Seednode> {
     if (config.health) {
       health = await startHealth({
         port: config.health.port, statusFile: config.health.statusFile,
-        report: () => { const tunnel = supervisor?.getStatus() ?? null; return buildReport({ did, version: PACKAGE_VERSION, addr: listAddrs()[0] ?? null, tunnel }, now()); },
+        report: () => { const tunnel = supervisor?.getStatus() ?? null; return buildReport({ did, version: PACKAGE_VERSION, addr: listAddrs()[0] ?? null, joinCode: joinCodeFromAddrs(did, listAddrs()), tunnel }, now()); },
       });
       // A busy health port must not stop the Seednode: the status file still works.
       if (health.listenError) config.onError?.(new Error(`health endpoint not started on 127.0.0.1:${config.health.port} (${health.listenError})`));

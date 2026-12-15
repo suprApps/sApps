@@ -26,6 +26,9 @@ UninstallDisplayName=sApps Seednode
 [Files]
 Source: "staging\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
+[Run]
+Filename: "{win}\notepad.exe"; Parameters: """{commonappdata}\sApps\Seednode\status\connection-code.txt"""; Description: "Show my connection code"; Flags: postinstall nowait skipifsilent unchecked; Check: CodeFileReady
+
 [UninstallRun]
 Filename: "{app}\sapps-seednode.exe"; Parameters: "stop"; RunOnceId: "StopSeednodeService"; Flags: runhidden waituntilterminated
 Filename: "{app}\sapps-seednode-tunnel.exe"; Parameters: "stop"; RunOnceId: "StopTunnelService"; Flags: runhidden waituntilterminated
@@ -45,6 +48,16 @@ var
   RadioAuto, RadioOwn: TNewRadioButton;
   OwnEdit: TNewEdit;
   PurgeData: Boolean;
+
+function CodeFilePath: String;
+begin
+  Result := ExpandConstant('{commonappdata}\sApps\Seednode\status\connection-code.txt');
+end;
+
+function CodeFileReady: Boolean;
+begin
+  Result := FileExists(CodeFilePath);
+end;
 
 function DataRoot: String;
 begin
@@ -242,7 +255,7 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Node, Svc, Tun: String;
-  Code: Integer;
+  Code, Wait: Integer;
 begin
   if CurStep <> ssPostInstall then Exit;
   Node := ExpandConstant('{app}\node.exe');
@@ -278,9 +291,20 @@ begin
     RunOrFail(Tun, 'install', 'Could not add the Seednode tunnel to Windows services.');
     Exec(Tun, 'start', '', SW_HIDE, ewWaitUntilTerminated, Code);
   end;
+  DeleteFile(CodeFilePath); // an old code names an old address
   RunOrFail(Svc, 'install', 'Could not add the Seednode to Windows services.');
   if not Exec(Svc, 'start', '', SW_HIDE, ewWaitUntilTerminated, Code) then
-    MsgBox('The Seednode was installed but did not start yet. Restart the PC, or run Setup again.', mbInformation, MB_OK);
+    MsgBox('The Seednode was installed but did not start yet. Restart the PC, or run Setup again.', mbInformation, MB_OK)
+  else
+  begin
+    // The public address needs a few seconds. Wait up to 60 s so the last page can show the code.
+    Wait := 0;
+    while (not FileExists(CodeFilePath)) and (Wait < 60) do
+    begin
+      Sleep(1000);
+      Wait := Wait + 1;
+    end;
+  end;
 end;
 
 function InitializeUninstall: Boolean;

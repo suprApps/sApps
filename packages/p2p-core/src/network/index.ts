@@ -16,3 +16,4 @@ export * from "./clientAuth.js";
 export * from "./monitor.js";
 export * from "./control.js";
 export * from "./turn.js";
+export * from "./joinCode.js";

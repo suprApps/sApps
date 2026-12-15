@@ -19,6 +19,7 @@
     "test:unit": "vitest run --reporter verbose",
     "typecheck": "tsc --noEmit",
     "start": "tsx --tsconfig tsconfig.json src/cli.ts",
+    "join": "tsx --tsconfig tsconfig.json src/joinCli.ts",
     "clean": "rimraf dist *.tsbuildinfo"
   },
   "dependencies": {

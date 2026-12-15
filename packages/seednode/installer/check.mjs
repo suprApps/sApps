@@ -34,6 +34,7 @@ check("tunnel XML: own id, fixed metrics port on 127.0.0.1, forwards to the Seed
 check("tunnel service uses our own cloudflared settings file", /--config "%BASE%\\cloudflared-quick\.yml"/.test(txml));
 check("build.mjs stages the second WinSW copy, its XML and cloudflared settings", /sapps-seednode-tunnel\.exe/.test(build) && /sapps-seednode-tunnel\.xml/.test(build) && /cloudflared-quick\.yml/.test(build));
 check(".iss config points the Seednode at the same metrics port and service", /"metricsPort": 4198/.test(code) && /"serviceName": "sapps-seednode-tunnel"/.test(code));
+check(".iss shows the connection code file at the end (and clears the old one first)", /connection-code\.txt/.test(code) && /Description: "Show my connection code"/.test(iss) && /DeleteFile\(CodeFilePath\)/.test(code));
 check(".iss uninstall removes the program folder and (after the question) the data folder", /\[UninstallDelete\][^\[]*\{app\}/.test(iss) && /DelTree\(DataRoot/.test(code));
 check(".iss locks secrets and keys folders to SYSTEM and Administrators", /Restrict\(DataRoot \+ '\\secrets'\)/.test(code) && /Restrict\(DataRoot \+ '\\keys'\)/.test(code) && /S-1-5-18/.test(code) && /S-1-5-32-544/.test(code));
 check(".iss Automatic = quick tunnel (own service) on a local ws listener; own address keeps announceAddrs", /TunnelJson/.test(code) && /"mode": "service"/.test(code) && /tcp\/4100\/ws/.test(code) && /announceAddrs/.test(code));
