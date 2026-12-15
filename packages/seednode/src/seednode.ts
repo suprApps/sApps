@@ -16,7 +16,7 @@ import { createSecureContext } from "node:tls";
 import {
   createEventBus, createKey, createNode, keystoreExists, loadKey, publicKeyToDID, registerSeatAckHandler, registerStatusHandler, startNode, stopNode,
   parseNodeLimits, type HubNode, type NodeLimitsInput, type P2PCoreConfig, type RelayLimitsInput,
-  encodeConnectionCode, registerAddrDirectory, DEFAULT_DIRECTORY_PEERS, type AddrDirectory,
+  encodeConnectionCode, registerAddrDirectory, type AddrDirectory,
 } from "@sapps/p2p-core";
 import { startAddrPublisher, type AddrPublisher } from "./addrPublisher.js";
 import { buildReport, startHealth, type HealthServer } from "./health.js";
@@ -73,7 +73,7 @@ export type SeednodeConfig = {
   health?: { port: number; statusFile?: string };
   /**
    * Directory peers (multiaddrs ending in /p2p/<id>): other Seednodes that store and serve this Seednode's signed address
-   * record, so a Hub can find it from the connection code alone. Default: `DEFAULT_DIRECTORY_PEERS` (p2p-core; empty until the owner sets one).
+   * record, so a Hub can find it from the connection code alone. Default here: none (tests stay offline); the config file (run.ts) defaults to `DEFAULT_DIRECTORY_PEERS`.
    * `network.seednodeEndpoints` are used too. This Seednode is itself a directory peer (limits: `maxDirectoryRecords`, `rate.addr`).
    */
   directoryPeers?: readonly string[];
@@ -235,7 +235,7 @@ export async function startSeednode(config: SeednodeConfig): Promise<Seednode> {
     }
     publisher = startAddrPublisher({
       node: started, signer: key, directory: addrDirectory.directory, addrs: listAddrs, now,
-      peers: [...new Set([...(config.directoryPeers ?? DEFAULT_DIRECTORY_PEERS), ...config.network.seednodeEndpoints])],
+      peers: [...new Set([...(config.directoryPeers ?? []), ...config.network.seednodeEndpoints])],
       ...(config.allowLocalAddrs ? { allowLocalAddrs: true } : {}), ...(config.onError ? { onError: config.onError } : {}),
     });
     if (config.health) {

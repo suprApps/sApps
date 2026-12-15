@@ -47,6 +47,20 @@ describe("address publisher", () => {
     expect(errors).toEqual([]);
   });
 
+  it("never publishes to itself: a directory entry with its own peer id is skipped (the owner's Seednode is in the default list)", async () => {
+    const signer = keyPairSigner(generateKeyPair());
+    const node = await start(signer);
+    const id = node.peerId.toString();
+    const own = createAddrDirectory({ maxRecords: 5 });
+    const errors: unknown[] = [];
+    const self = [`/dns4/seed.example.com/tcp/443/tls/ws/p2p/${id}`, wsAddr(node)];
+    const pub = startAddrPublisher({ node, signer, directory: own, peers: self, addrs: () => [wsAddr(node)], allowLocalAddrs: true, onError: (e) => errors.push(e) });
+    stops.push(pub.stop);
+    await pub.publishNow();
+    expect(own.size).toBe(1); // its own store has the record
+    expect(errors).toEqual([]); // and nothing was dialled, so nothing failed
+  });
+
   it("signs only public addresses unless local ones are allowed", async () => {
     const signer = keyPairSigner(generateKeyPair());
     const node = await start(signer);

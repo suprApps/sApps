@@ -68,7 +68,7 @@ etwork to have any entry. */
   clientAllow: z.array(z.string().startsWith("did:key:").max(200)).max(100).default([]),
   /** DIDs that may send signed start/stop/restart (/sapps/control/1.0.0). Default: none. A non-empty list also needs a lifecycle executor, which this config cannot name yet, so the Hub refuses to start with one. */
   controlAllow: z.array(z.string().startsWith("did:key:").max(200)).max(100).default([]),
-  /** Directory Seednodes to ask for a Seednode's address when joining with a connection code (multiaddrs ending in /p2p/<id>). The Hub's own Seednodes are asked too. Default: the shipped list (empty until the owner sets one). */
+  /** Directory Seednodes to ask for a Seednode's address when joining with a connection code (multiaddrs ending in /p2p/<id>). The Hub's own Seednodes are asked too. Default (field left out): `DEFAULT_DIRECTORY_PEERS`, the owner's Seednode at seed.daup.co.za. `[]` means none. */
   directoryPeers: z.array(z.string().startsWith("/").max(512)).max(8).default([...DEFAULT_DIRECTORY_PEERS]),
   /** DIDs of Seednodes joined with a v2 connection code. Their current address is looked up at every start. Written by `join`. */
   joinedSeednodes: z.array(z.string().startsWith("did:key:").max(200)).max(8).default([]),

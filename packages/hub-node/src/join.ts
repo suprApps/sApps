@@ -9,7 +9,7 @@
  */
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import {
-  addJoinCode, AddrRecordError, ConnectionCodeError, createEventBus, createNode, JoinCodeError, lookupAddrRecord, MAX_SEEDNODE_ENDPOINTS, parseConnectionCode,
+  addJoinCode, AddrRecordError, DEFAULT_DIRECTORY_PEERS, ConnectionCodeError, createEventBus, createNode, JoinCodeError, lookupAddrRecord, MAX_SEEDNODE_ENDPOINTS, parseConnectionCode,
   startNode, stopNode, type AddrRecord, type P2PCoreConfig,
 } from "@sapps/p2p-core";
 import { HubRunConfigSchema, InvalidRunConfig, type HubRunConfig } from "./run.js";
@@ -89,7 +89,9 @@ export async function joinHubConfigV2(configPath: string, code: string, opts: { 
   if (!joinedBefore.includes(parsed.did) && joinedBefore.length >= MAX_SEEDNODE_ENDPOINTS) throw new InvalidRunConfig(`This Hub already uses ${MAX_SEEDNODE_ENDPOINTS} Seednodes. Remove one first.`);
   let record: AddrRecord;
   try {
-    record = await lookupRecord(config.network, parsed.did, dirsOf(config as Parameters<typeof dirsOf>[0]), opts);
+    // The raw file is read here, so the schema default is applied by hand: no field = the shipped list, [] = none.
+    const directoryPeers = Array.isArray(config.directoryPeers) ? config.directoryPeers : [...DEFAULT_DIRECTORY_PEERS];
+    record = await lookupRecord(config.network, parsed.did, dirsOf({ directoryPeers, network: config.network }), opts);
   } catch (error) {
     throw new InvalidRunConfig(lookupMessage(error));
   }

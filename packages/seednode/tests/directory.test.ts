@@ -8,6 +8,7 @@ import {
 } from "@sapps/p2p-core";
 import { startSeednode, type Seednode } from "../src/seednode.js";
 import { SeednodeRunConfigSchema } from "../src/run.js";
+import { DEFAULT_DIRECTORY_PEERS } from "@sapps/p2p-core";
 
 const network = (): P2PCoreConfig => ({
   listenAddrs: ["/ip4/127.0.0.1/tcp/0/ws"], bootstrapPeers: [], iceServers: [], seednodeEndpoints: [], dhtMode: "server",
@@ -56,8 +57,14 @@ describe("Seednode directory", () => {
     expect(s.directory.get(s.did)?.seq).toBe(record.seq);
   });
 
-  it("the shipped config has directory limits on, and an empty default directory list", () => {
-    const parsed = SeednodeRunConfigSchema.parse({ seednodeId: "s", dataDir: "d", keystoreDir: "k", network: network() });
-    expect(parsed.directoryPeers).toEqual([]);
+  it("the config file defaults to the owner's Seednode as the one directory peer; [] or another list overrides it", () => {
+    const base = { seednodeId: "s", dataDir: "d", keystoreDir: "k", network: network() };
+    const parsed = SeednodeRunConfigSchema.parse(base);
+    expect(parsed.directoryPeers).toEqual(["/dns4/seed.daup.co.za/tcp/443/tls/ws/p2p/12D3KooWEwdwL4ZB6cuiFtDskE2eko5GEUQXCAENeZ5DF1DgHbR5"]);
+    expect(parsed.directoryPeers).toEqual([...DEFAULT_DIRECTORY_PEERS]);
+    expect(DEFAULT_DIRECTORY_PEERS[0]!.split("/p2p/")[1]).toMatch(/^12D3KooW[1-9A-HJ-NP-Za-km-z]{44}$/); // an Ed25519 peer id
+    expect(SeednodeRunConfigSchema.parse({ ...base, directoryPeers: [] }).directoryPeers).toEqual([]);
+    const mine = "/dns4/dir.example.com/tcp/443/tls/ws/p2p/12D3KooWD3eckifWpRn9wQpMG9R9hX3sD158z7EqHWmweQAtuh4Z";
+    expect(SeednodeRunConfigSchema.parse({ ...base, directoryPeers: [mine] }).directoryPeers).toEqual([mine]);
   });
 });

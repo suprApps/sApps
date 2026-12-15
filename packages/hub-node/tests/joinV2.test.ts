@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  createEventBus, createNode, encodeConnectionCode, generateKeyPair, keyPairSigner, publicKeyToDID, publishAddrRecord, registerAddrDirectory, signAddrRecord,
+  createEventBus, createNode, DEFAULT_DIRECTORY_PEERS, encodeConnectionCode, generateKeyPair, keyPairSigner, publicKeyToDID, publishAddrRecord, registerAddrDirectory, signAddrRecord,
   startNode, stopNode, type AddrRecord, type HubNode, type P2PCoreConfig, type Signer,
 } from "@sapps/p2p-core";
 import { joinHubConfigV2, refreshJoinedSeednodes } from "../src/join.js";
@@ -133,6 +133,19 @@ describe("join with a v2 connection code", () => {
     const bad = config([w.dirAddr]);
     writeFileSync(bad, JSON.stringify({ ...JSON.parse(readFileSync(bad, "utf8")), name: "" }));
     expect(await refusedMessage(joinHubConfigV2(bad, w.code, LOCAL))).toContain("would not be valid");
+  });
+
+  it("a Hub config with no directoryPeers field gets the owner's Seednode; [] means none", async () => {
+    const path = config([]);
+    const raw = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    delete raw.directoryPeers;
+    writeFileSync(path, JSON.stringify(raw));
+    expect(loadRunConfig(path).directoryPeers).toEqual([...DEFAULT_DIRECTORY_PEERS]);
+    expect(DEFAULT_DIRECTORY_PEERS).toEqual(["/dns4/seed.daup.co.za/tcp/443/tls/ws/p2p/12D3KooWEwdwL4ZB6cuiFtDskE2eko5GEUQXCAENeZ5DF1DgHbR5"]);
+    expect(loadRunConfig(config([])).directoryPeers).toEqual([]);
+    // With [] and no Seednodes, join asks nobody: a plain error at once, no dial to the default.
+    const w = await world();
+    expect(await refusedMessage(joinHubConfigV2(config([]), w.code, LOCAL))).toContain("No directory Seednode answered");
   });
 
   it("heals at start: the stored address is replaced by the one in the newest record", async () => {

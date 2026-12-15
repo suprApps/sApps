@@ -43,12 +43,13 @@ export const ADDR_MAX_ADDRS = 4;
 export const ADDR_MAX_FRAME_BYTES = 3 * 1024;
 
 /**
- * Directory peers a Seednode and a Hub use when their config names none: multiaddrs ending in `/p2p/<id>`.
- * Empty on purpose. A default that points at a domain the owner runs (for example seed.daup.co.za) needs that
- * Seednode's peer id and the owner's yes; until then a Hub finds a Seednode through the directory peers in its
- * own config or through the Seednodes it already uses.
+ * Directory peers a Seednode and a Hub use when their config has no `directoryPeers` field: multiaddrs ending in `/p2p/<id>`.
+ * The owner's Seednode at seed.daup.co.za (owner decision). A config with `"directoryPeers": []` means none.
+ * A Seednode never publishes to itself (addrPublisher drops an entry with its own peer id).
  */
-export const DEFAULT_DIRECTORY_PEERS: readonly string[] = [];
+export const DEFAULT_DIRECTORY_PEERS: readonly string[] = Object.freeze([
+  "/dns4/seed.daup.co.za/tcp/443/tls/ws/p2p/12D3KooWEwdwL4ZB6cuiFtDskE2eko5GEUQXCAENeZ5DF1DgHbR5",
+]);
 
 const did = z.string().startsWith("did:key:").max(200);
 export const AddrRecordSchema = z.strictObject({
