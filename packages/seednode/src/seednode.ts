@@ -16,8 +16,9 @@ import { createSecureContext } from "node:tls";
 import {
   createEventBus, createKey, createNode, keystoreExists, loadKey, publicKeyToDID, registerSeatAckHandler, registerStatusHandler, startNode, stopNode,
   parseNodeLimits, type HubNode, type NodeLimitsInput, type P2PCoreConfig, type RelayLimitsInput,
-  joinCodeFromAddrs,
+  encodeConnectionCode, registerAddrDirectory, DEFAULT_DIRECTORY_PEERS, type AddrDirectory,
 } from "@sapps/p2p-core";
+import { startAddrPublisher, type AddrPublisher } from "./addrPublisher.js";
 import { buildReport, startHealth, type HealthServer } from "./health.js";
 import { TunnelSupervisor, type TunnelOptions, type TunnelStatus } from "./tunnel.js";
 import { ExternalTunnelWatcher, type ExternalTunnelOptions } from "./externalTunnel.js";
@@ -70,6 +71,14 @@ export type SeednodeConfig = {
   tunnelService?: Omit<ExternalTunnelOptions, "onAddress" | "onChange">;
   /** Local health report: GET http://127.0.0.1:<port>/health and, when set, a status file rewritten on every change. Port 0 picks a free one. */
   health?: { port: number; statusFile?: string };
+  /**
+   * Directory peers (multiaddrs ending in /p2p/<id>): other Seednodes that store and serve this Seednode's signed address
+   * record, so a Hub can find it from the connection code alone. Default: `DEFAULT_DIRECTORY_PEERS` (p2p-core; empty until the owner sets one).
+   * `network.seednodeEndpoints` are used too. This Seednode is itself a directory peer (limits: `maxDirectoryRecords`, `rate.addr`).
+   */
+  directoryPeers?: readonly string[];
+  /** Tests and local development only: sign and accept ws and IP addresses in address records. Not in the config file. */
+  allowLocalAddrs?: boolean;
   /** Called with the new `addrs` whenever the tunnel brings a new public address (or loses it). */
   onAddrsChange?: (addrs: string[]) => void;
   now?: () => Date;
@@ -79,6 +88,10 @@ export type SeednodeConfig = {
 
 export type Seednode = {
   readonly did: string;
+  /** The connection code (v2): `SEED-XXXX-...`. It depends on the key only, so it stays the same when the public address changes. */
+  readonly connectionCode: string;
+  /** The address records this Seednode holds: its own, and those other Seednodes published to it. */
+  readonly directory: AddrDirectory;
   readonly node: HubNode;
   /** Dialable addresses, each ending in this Seednode's peer id. */
   readonly addrs: string[];
@@ -187,6 +200,7 @@ export async function startSeednode(config: SeednodeConfig): Promise<Seednode> {
       role: "seednode", version: PACKAGE_VERSION, info: () => ({ mode: "online" }), allow: () => config.statusAllow ?? [], now, limits,
       ...(config.onError ? { onError: config.onError } : {}),
     });
+    const addrDirectory = await registerAddrDirectory(node, { limits, now, ...(config.allowLocalAddrs ? { allowLocalAddrs: true } : {}), ...(config.onError ? { onError: config.onError } : {}) });
     await startNode(node, createEventBus());
     const started = node;
     const id = started.peerId.toString();
@@ -201,10 +215,13 @@ export async function startSeednode(config: SeednodeConfig): Promise<Seednode> {
           ? [...new Set(config.announceAddrs.map((a) => `${a}/p2p/${id}`))]
           : [...new Set(started.getMultiaddrs().map((a) => announced(a.toString(), config.announceHost)).filter((a): a is string => a !== null))];
     const did = publicKeyToDID(key.publicKey);
+    const connectionCode = encodeConnectionCode(did);
+    let publisher: AddrPublisher | null = null;
+    const onAddress = (a: string | null): void => { tunnelAddr = a; config.onAddrsChange?.(listAddrs()); void publisher?.publishNow(); };
     if (config.tunnelService) {
       supervisor = new ExternalTunnelWatcher({
         ...config.tunnelService, now,
-        onAddress: (a) => { tunnelAddr = a; config.onAddrsChange?.(listAddrs()); },
+        onAddress,
         onChange: () => health?.update(),
       });
     } else if (config.tunnel) {
@@ -212,22 +229,30 @@ export async function startSeednode(config: SeednodeConfig): Promise<Seednode> {
       if (!local) throw new SeednodeAnnounceError("tunnel needs network.listenAddrs to hold /ip4/127.0.0.1/tcp/<port>/ws");
       supervisor = new TunnelSupervisor({
         configFile: join(config.dataDir, "cloudflared-quick.yml"), ...config.tunnel, localPort: Number(local[1]), now,
-        onAddress: (a) => { tunnelAddr = a; config.onAddrsChange?.(listAddrs()); },
+        onAddress,
         onChange: () => health?.update(),
       });
     }
+    publisher = startAddrPublisher({
+      node: started, signer: key, directory: addrDirectory.directory, addrs: listAddrs, now,
+      peers: [...new Set([...(config.directoryPeers ?? DEFAULT_DIRECTORY_PEERS), ...config.network.seednodeEndpoints])],
+      ...(config.allowLocalAddrs ? { allowLocalAddrs: true } : {}), ...(config.onError ? { onError: config.onError } : {}),
+    });
     if (config.health) {
       health = await startHealth({
         port: config.health.port, statusFile: config.health.statusFile,
-        report: () => { const tunnel = supervisor?.getStatus() ?? null; return buildReport({ did, version: PACKAGE_VERSION, addr: listAddrs()[0] ?? null, joinCode: joinCodeFromAddrs(did, listAddrs()), tunnel }, now()); },
+        report: () => { const tunnel = supervisor?.getStatus() ?? null; return buildReport({ did, version: PACKAGE_VERSION, addr: listAddrs()[0] ?? null, joinCode: connectionCode, tunnel }, now()); },
       });
       // A busy health port must not stop the Seednode: the status file still works.
       if (health.listenError) config.onError?.(new Error(`health endpoint not started on 127.0.0.1:${config.health.port} (${health.listenError})`));
     }
     supervisor?.start();
+    void publisher.publishNow();
     let stopped = false;
     return {
       did,
+      connectionCode,
+      directory: addrDirectory.directory,
       node: started,
       get addrs() { return listAddrs(); },
       tunnelStatus: () => supervisor?.getStatus() ?? null,
@@ -236,10 +261,12 @@ export async function startSeednode(config: SeednodeConfig): Promise<Seednode> {
       async stop() {
         if (stopped) return;
         stopped = true;
+        publisher?.stop();
         await supervisor?.stop();
         await health?.stop();
         await stopHandler().catch(() => {});
         await stopStatus().catch(() => {});
+        await addrDirectory.stop().catch(() => {});
         await stopNode(started);
         db.close();
       },

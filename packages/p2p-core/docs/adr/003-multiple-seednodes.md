@@ -25,3 +25,12 @@ Option 2. Config lists N Seednodes. A Hub keeps a reservation on each reachable 
 - [circuit-v2 spec](https://github.com/libp2p/specs/blob/master/relay/circuit-v2.md)
 - [circuit-relay-v2 source](https://github.com/libp2p/js-libp2p/blob/main/packages/transport-circuit-relay-v2/src/index.ts)
 - `packages/p2p-core/src/network/nat.ts`, `node.ts`, `relay.ts`
+
+## Addendum: directory and connection code v2
+Status: proposed. Adds no replication. It answers "how does a Hub find a Seednode from a code that holds only the key".
+- **Code.** `SEED-XXXX-...` is Crockford base32 of the Seednode's Ed25519 key plus a 3-byte checksum (`network/connectionCode.ts`). No address, so it is stable for the life of the key.
+- **Record.** Each Seednode signs `{did, peerId, addrs, seq, issuedAt, expiresAt}` with its own key (`network/addrRecord.ts`). Lifetime 24 h, re-published every 8 h and whenever the tunnel address changes. `seq` is the clock in ms, so it rises across restarts.
+- **Directory.** `/sapps/addr/1.0.0` on every Seednode: `AddrPut` (store) and `AddrGet` (serve). Each Seednode publishes to the directory peers in its config plus its `seednodeEndpoints`; a Hub asks the directory peers in its config plus its Seednodes. A directory peer holds records in memory only and cannot forge one. Limits on by default: 3 KiB frames, one record per DID, 7-day maximum lifetime, per-peer rate (burst 10, 0.5/s), stream caps, 2000 records.
+- **Not DHT.** The kad DHT in the stack is for Hub peer records and needs a connected peer set; a Hub with only a code has none. A direct ask to known Seednodes works with one reachable directory peer and is easy to test.
+- **Hub checks.** Signature, expiry, key equals the code's key, `seq` not lower than one seen, public-DNS `tls/ws` addresses only. On a failed dial the Hub looks up again (`SeednodeLink`), and `hub-node` looks up at every start.
+- **Open.** The shipped default directory list (`DEFAULT_DIRECTORY_PEERS`) is empty. Pointing it at a domain the owner runs (for example seed.daup.co.za) needs that Seednode's peer id and the owner's yes. A running Hub heals at its next start, not mid-run (relay keeper change, not done).

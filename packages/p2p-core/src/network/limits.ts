@@ -28,6 +28,8 @@ export const NodeLimitsSchema = z.strictObject({
   maxConnectionsPerPeer: int(1, 1_000, 8),
   /** Inbound connections per second from one host (libp2p's own default is 5). */
   inboundConnectionThreshold: int(1, 10_000, 5),
+  /** Address records a directory peer keeps (addrRecord.ts). Past this, a record from a new Seednode is refused; an update to a stored one is still taken. */
+  maxDirectoryRecords: int(1, 1_000_000, 2_000),
   /** Open streams per connection, for each of our protocols. */
   streams: z.strictObject({
     b2b: streamCaps(8, 8),
@@ -36,6 +38,7 @@ export const NodeLimitsSchema = z.strictObject({
     status: streamCaps(2, 2),
     auth: streamCaps(2, 2),
     control: streamCaps(1, 1),
+    addr: streamCaps(4, 4),
   }).prefault({}),
   /** Requests per peer: a burst, then `perSec` more each second. `maxPeers` bounds the table of peers. */
   rate: z.strictObject({
@@ -45,6 +48,7 @@ export const NodeLimitsSchema = z.strictObject({
     status: bucket(5, 0.5),
     auth: bucket(5, 0.5),
     control: bucket(3, 0.2),
+    addr: bucket(10, 0.5),
     maxPeers: int(1, 1_000_000, 10_000),
   }).prefault({}),
 });

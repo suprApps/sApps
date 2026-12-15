@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { joinCodeFromAddrs, parseJoinCode, type P2PCoreConfig } from "@sapps/p2p-core";
+import { decodeConnectionCode, type P2PCoreConfig } from "@sapps/p2p-core";
 import { backoffDelay, classifyLine, cloudflaredArgs, defaultCheck, defaultDnsReady, isSeednodeReply, QUICK_TUNNEL_CONFIG, parseQuickTunnelHost, TunnelSupervisor, type ChildLike, type TunnelStatus } from "../src/tunnel.js";
 import { startSeednode, SeednodeAnnounceError, type Seednode } from "../src/seednode.js";
 import { InvalidSeednodeConfig, loadSeednodeConfig, runSeednode } from "../src/run.js";
@@ -325,8 +325,9 @@ describe("Seednode with a tunnel", () => {
     expect((await get("evil.example.com")).status).toBe(404);
     const codeFile = join(d, "status", "connection-code.txt");
     const first = readFileSync(codeFile, "utf8").trim();
-    expect(first).toBe(joinCodeFromAddrs(seed.did, seed.addrs));
-    expect(parseJoinCode(first).host).toBe("one-one.trycloudflare.com");
+    expect(first).toBe(seed.connectionCode);
+    expect(first).toMatch(/^SEED(-[0-9A-Z]{4}){14}$/);
+    expect(decodeConnectionCode(first)).toBe(seed.did);
     expect(JSON.parse(readFileSync(statusFile, "utf8")).joinCode).toBe(first);
     expect(first).not.toMatch(/correct horse/);
     expect(JSON.parse(readFileSync(statusFile, "utf8")).overall).toBe("ok");
@@ -341,7 +342,7 @@ describe("Seednode with a tunnel", () => {
     expect(seed.addrs[0]).toBe(`/dns4/two-two.trycloudflare.com/tcp/443/tls/ws/p2p/${id}`);
     expect(seen.at(-1)).toEqual(seed.addrs);
     expect(JSON.parse(readFileSync(statusFile, "utf8")).tunnel.host).toBe("two-two.trycloudflare.com");
-    expect(parseJoinCode(readFileSync(codeFile, "utf8")).host).toBe("two-two.trycloudflare.com"); // a new name gives a new code in the same file
+    expect(readFileSync(codeFile, "utf8").trim()).toBe(first); // v2: a new tunnel name does not change the code
   });
 
   it("keeps running when the health port is busy, and the status file says stopped after stop()", async () => {
