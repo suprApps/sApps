@@ -12,7 +12,7 @@ Builds one `.exe` a business owner can run on a clean Windows 10/11 PC. No Node,
 | `...\keys`, `...\data`, `...\logs` | key store (Administrators/SYSTEM only), database (and the tunnel's own `cloudflared-quick.yml` and pid file), service logs |
 | `...\status\health.json` | the health report, rewritten on every change (also served at `http://127.0.0.1:4199/health`, this PC only) |
 
-Service `sapps-seednode`: automatic (delayed) start, restarts after a crash (2 s for the first three failures, then 30 s). The tunnel service `sapps-seednode-tunnel` (cloudflared) uses the same delays, runs as LocalSystem. The service XML holds no secret. The Seednode reads the DPAPI file itself.
+Service `sapps-seednode`: automatic start (not delayed), after the Windows network (Dnscache, NlaSvc) services; restarts after a crash (2 s for the first three failures, then 30 s). The tunnel service `sapps-seednode-tunnel` (cloudflared) starts the same way and retries the first 12 failures after 3 s (network not ready after a boot), then every 30 s; runs as LocalSystem. The service XML holds no secret. The Seednode reads the DPAPI file itself.
 
 ## The three questions
 

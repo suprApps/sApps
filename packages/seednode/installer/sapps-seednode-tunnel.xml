@@ -9,11 +9,22 @@
   <arguments>tunnel --config "%BASE%\cloudflared-quick.yml" --no-autoupdate --metrics 127.0.0.1:4198 --url http://127.0.0.1:4100</arguments>
   <workingdirectory>%BASE%</workingdirectory>
   <startmode>Automatic</startmode>
-  <delayedAutoStart>true</delayedAutoStart>
-  <!-- First three failures: back in 2 s. After that 30 s, which also keeps us under Cloudflare's quick-tunnel rate limit. -->
-  <onfailure action="restart" delay="2 sec"/>
-  <onfailure action="restart" delay="2 sec"/>
-  <onfailure action="restart" delay="2 sec"/>
+  <!-- Start after Windows has its network and DNS up. Normal Automatic start, not delayed: delayed start made a reboot wait about 2 more minutes. -->
+  <depend>Dnscache</depend>
+  <depend>NlaSvc</depend>
+  <!-- Right after boot the network may not be ready: the first 12 failures are retried after 3 s (about 40 s), then every 30 s. 30 s also keeps us under Cloudflare's quick-tunnel rate limit (HTTP 429). -->
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
   <onfailure action="restart" delay="30 sec"/>
   <resetfailure>1 hour</resetfailure>
   <stoptimeout>15 sec</stoptimeout>

@@ -8,7 +8,9 @@
   <arguments>"%BASE%\app\seednode.mjs" --config "%ProgramData%\sApps\Seednode\config\seednode.json"</arguments>
   <workingdirectory>%BASE%</workingdirectory>
   <startmode>Automatic</startmode>
-  <delayedAutoStart>true</delayedAutoStart>
+  <!-- Start after Windows has its network and DNS up. Normal Automatic start, not delayed: delayed start made a reboot wait about 2 more minutes. -->
+  <depend>Dnscache</depend>
+  <depend>NlaSvc</depend>
   <!-- First three failures: back in 2 s. After that 30 s, so a crash loop does not spin. resetfailure starts the count again. -->
   <onfailure action="restart" delay="2 sec"/>
   <onfailure action="restart" delay="2 sec"/>
