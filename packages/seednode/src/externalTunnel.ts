@@ -45,6 +45,8 @@ export type ExternalTunnelOptions = {
   failuresToDown?: number;
   /** How long a tunnel that does not answer yet may be "starting" before it is "down". Default 60 s: after a reboot the network and the tunnel can take that long. */
   graceMs?: number;
+  /** How long a new name may wait for public DNS before the check runs anyway (public resolvers blocked). Default 60 s, counted from when the name appeared. */
+  dnsWaitMs?: number;
 };
 
 export const defaultMetrics: MetricsFn = async (port, timeoutMs) => {
@@ -91,6 +93,8 @@ export class ExternalTunnelWatcher {
   private busy = false;
   private startedAt = 0;
   private misses = 0;
+  /** When the current name first appeared (ms). */
+  private hostSeenAt = 0;
   /** The name seen at the last poll, and the one that passed the public check. */
   private seenHost: string | null = null;
   private verifiedHost: string | null = null;
@@ -197,15 +201,17 @@ export class ExternalTunnelWatcher {
 
   private async hostKnown(host: string): Promise<void> {
     const changed = host !== this.seenHost;
+    if (changed) this.hostSeenAt = Date.now();
     this.seenHost = host;
     if (this.verifiedHost !== host) {
       // A name we have not checked yet (first look, or the tunnel got a new one). Public DNS first: a new name takes seconds to appear.
       this.set({ host, state: "starting", address: null, reason: null });
       if (changed) this.set({ starts: this.status.starts + 1 });
-      const ready = (await (this.o.dnsReady ?? defaultDnsReady)(host)) || Date.now() - this.startedAt > 20_000;
+      // Counted from when THIS name appeared, not from the Seednode start: a restarted tunnel gets a new name long after the Seednode began.
+      const ready = (await (this.o.dnsReady ?? defaultDnsReady)(host)) || Date.now() - this.hostSeenAt > (this.o.dnsWaitMs ?? 60_000);
       if (this.stopped || !ready) return;
       if (!(await (this.o.check ?? defaultCheck)(host, this.o.checkTimeoutMs ?? 3_000))) {
-        if (!this.stopped && Date.now() - this.startedAt > this.grace()) this.down("not_answering", "The public address did not answer.");
+        if (!this.stopped && Date.now() - this.hostSeenAt > this.grace()) this.down("not_answering", "The public address did not answer.");
         return;
       }
       if (this.stopped) return;
