@@ -44,6 +44,24 @@ Both choices write the same JSON, for the "Is it working?" check (next milestone
 
 `tunnel` is `null` for "own address". While down, `reason` says why in one word and `nextAttemptAt` says when cloudflared starts again (it never stops retrying). `overall` turns `down` at once when cloudflared exits, and within about 11 s when the public name stops giving the Seednode's reply (checked every 4 s, two misses in a row). No key, passphrase or file path is in it. The endpoint answers only `GET /health` with a `127.0.0.1` or `localhost` Host header.
 
+## "Is my Seednode working?" (the check)
+
+How the customer opens it: Start menu > sApps Seednode > **Is my Seednode working?** (also a tick box on the last setup page). It runs `open-status.cmd` (a batch file, no PowerShell): the live page `http://127.0.0.1:4199/` when the Seednode answers there, else the saved page `C:\ProgramData\sApps\Seednode\status\status.html` (rewritten every 5 s; turns red by itself when it is older than 30 s). The page refreshes every 5 s, shows the Seednode name, "Safety limits: on" and the connection code with a Copy button. No external font, script or picture.
+
+| Page | Cause (found by code) | Fix shown |
+|---|---|---|
+| Green: Your Seednode is working | public address up (or own address) | none |
+| Amber: Your Seednode is starting | public address being made | wait a minute |
+| Amber: Your Seednode is waiting | Cloudflare answered 429 | "will try again by itself at HH:MM" |
+| Red: no internet | public address down and the PC reaches neither 1.1.1.1 nor 8.8.8.8, or cloudflared says no host | check Wi-Fi / cable, open a web page |
+| Red: no public address | tunnel service stopped or not answering (down within about 4 s of a kill) | restart this computer; then run setup again |
+| Red: number taken | Seednode port (4100) used by another program; it retries every 30 s | restart; close other programs |
+| Red: number 4199 taken | status page port used by another program (Seednode itself keeps running; the saved page shows this) | restart; close other programs |
+| Red: passphrase | the saved passphrase does not open the key (or its file is missing) | run setup again, type the passphrase again (setup asks only that) |
+| Red: settings not allowed | a limit or setting is out of range (limits can never be 0 or off) | remove (keep the key) and install again |
+
+The service stays up in this problem mode (`src/guard.ts`) and writes `health.json` and `status.html`, so the page shows red instead of the service crash-looping. `/health` JSON is unchanged for tools (new fields: `name`, `problem`, `internet`, `healthPortBusy`).
+
 ## Build
 
 From the repo root, in a normal PowerShell (no execution-policy change; it is a Node script, not a `.ps1`):
@@ -66,6 +84,7 @@ Output: `packages\seednode\installer\out\sApps-Seednode-Setup-<version>.exe`.
 
 ```powershell
 pnpm.cmd -F @sapps/seednode run check:installer    # static: 3 pages, restart on failure, no secret in XML, uninstall removes the service
+pnpm.cmd -F @sapps/seednode run check:uninstall    # static: what Remove deletes, and the by-hand list
 pnpm.cmd -F @sapps/seednode run smoke:installer    # runs staging\node.exe + the bundle with a temp config, key store and DPAPI file
 ```
 
@@ -77,7 +96,7 @@ The `.exe` is not code-signed. Windows SmartScreen shows "Windows protected your
 
 ## Remove
 
-Settings, Apps, "sApps Seednode", Uninstall. It stops and deletes the service and the program folder. It then asks whether to delete the Seednode's key, settings and logs. The default answer is **No**, because deleting the key cannot be undone. A silent uninstall keeps the data unless you pass `/PURGE=1`:
+Settings, Apps, "sApps Seednode", Uninstall. It stops and deletes the service and the program folder. It then asks, in plain words, whether to keep the Seednode's key and settings. The default is **Yes (keep)**, so a later install gives the same connection code. **No** deletes C:\ProgramData\sApps\Seednode and C:\ProgramData\sApps. The saved pages and logs are always deleted. The installer makes no registry keys, scheduled tasks or firewall rules. pnpm.cmd -F @sapps/seednode run check:uninstall checks this in the .iss and prints the by-hand list. A silent uninstall keeps the data unless you pass `/PURGE=1`:
 
 ```powershell
 "C:\Program Files\sApps Seednode\unins000.exe" /VERYSILENT /PURGE=1

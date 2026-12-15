@@ -9,6 +9,8 @@ import { NodeLimitsSchema, RelayLimitsSchema } from "@sapps/p2p-core";
 import { readPassphrase } from "../../scripts/seednodeLaunch.js";
 import { loadSeednodeConfig, runSeednode } from "../../src/run.js";
 import { SeatLimitsSchema } from "../../src/registry.js";
+import { runGuarded } from "../../src/guard.js";
+import { SeednodeBadPassphrase } from "../../src/seednode.js";
 
 const PROTECT_COMMAND =
   "Add-Type -AssemblyName System.Security; $p=[Convert]::FromBase64String([Console]::In.ReadToEnd().Trim()); [Console]::Out.Write([Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect($p,$null,[Security.Cryptography.DataProtectionScope]::LocalMachine)))";
@@ -57,24 +59,44 @@ async function main(): Promise<void> {
   }
   const configPath = argOf("--config");
   if (!configPath) throw new Error("usage: seednode.mjs --config <config.json> [--pass-file <file>]");
-  const passFile = argOf("--pass-file") ?? join(dirname(dirname(resolve(configPath))), "secrets", "seednode.pass.dpapi");
-  if (!existsSync(passFile)) throw new Error(`the stored passphrase is missing: ${passFile}`);
-  const config = loadSeednodeConfig(configPath);
-  const pass = readPassphrase(passFile);
-  // cloudflared.exe sits next to node.exe. Each new public address (it changes on every tunnel start) is written to the service log.
-  const seed = await runSeednode(config, { SAPPS_KS_PASS: pass }, {
-    cloudflaredPath: join(dirname(process.execPath), "cloudflared.exe"),
-    pidFile: join(config.dataDir, "cloudflared.pid"),
-    onAddrsChange: (addrs) => process.stdout.write(`public address: ${JSON.stringify(addrs)}\n`),
+  const root = dirname(dirname(resolve(configPath)));
+  const passFile = argOf("--pass-file") ?? join(root, "secrets", "seednode.pass.dpapi");
+  // Where the "Is my Seednode working?" files go when the settings cannot even be read.
+  let health = { port: 4199, statusFile: join(root, "status", "health.json") };
+  let name = "";
+  const guard = await runGuarded({
+    version: "", target: () => ({ name, port: health.port, statusFile: health.statusFile }),
+    log: (line) => process.stderr.write(`${line}\n`),
+    start: async () => {
+      const config = loadSeednodeConfig(configPath);
+      name = config.seednodeId;
+      if (config.health) health = { port: config.health.port, statusFile: config.health.statusFile ?? health.statusFile };
+      let pass: string;
+      try {
+        if (!existsSync(passFile)) throw new Error("missing");
+        pass = readPassphrase(passFile);
+      } catch {
+        throw new SeednodeBadPassphrase(); // a missing or unreadable passphrase file has the same fix: type the passphrase again in Setup
+      }
+      // cloudflared.exe sits next to node.exe. Each new public address (it changes on every tunnel start) is written to the service log.
+      const seed = await runSeednode(config, { SAPPS_KS_PASS: pass }, {
+        cloudflaredPath: join(dirname(process.execPath), "cloudflared.exe"),
+        pidFile: join(config.dataDir, "cloudflared.pid"),
+        onAddrsChange: (addrs) => process.stdout.write(`public address: ${JSON.stringify(addrs)}\n`),
+      });
+      process.stdout.write(
+        `sApps Seednode started: ${seed.did}\n` +
+          `${limitsSummary(config.limits, config.relay, config.seats)}\n` +
+          `addresses: ${JSON.stringify(seed.addrs)}\n`
+      );
+      return seed;
+    },
   });
-  process.stdout.write(
-    `sApps Seednode started: ${seed.did}\n` +
-      `${limitsSummary(config.limits, config.relay, config.seats)}\n` +
-      `addresses: ${JSON.stringify(seed.addrs)}\n`
-  );
-  const stop = () => { void seed.stop().then(() => process.exit(0), () => process.exit(1)); };
+  const stop = () => { void guard.stop().then(() => process.exit(0), () => process.exit(1)); };
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
+  // The service stays up in a problem mode (see guard.ts) so the status page can say what is wrong.
+  if (guard.problem) setInterval(() => {}, 60_000);
 }
 
 main().catch((error: unknown) => {

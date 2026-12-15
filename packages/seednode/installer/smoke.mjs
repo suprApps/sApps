@@ -93,8 +93,11 @@ try {
   writeFileSync(a.pass + ".good", readFileSync(a.pass));
   const stored2 = await run(["--store-passphrase", a.pass], { SAPPS_NEW_PASS: wrong });
   check("second passphrase stored", stored2.code === 0, stored2.out);
-  const bad = await run(["--config", a.config], {}, { timeoutMs: 30_000 });
-  check("wrong passphrase refuses to start", typeof bad.code === "number" && bad.code !== 0 && !/started: did:key/.test(bad.out), `${bad.code} ${bad.out}`);
+  // The service stays up in a problem mode and writes the plain status page: red, with the fix.
+  const bad = await run(["--config", a.config], {}, { until: /could not start \(bad_passphrase\)/, timeoutMs: 30_000 });
+  await new Promise((r) => setTimeout(r, 1500));
+  const page = join(a.dir, "status", "status.html");
+  check("wrong passphrase refuses to start, and the status page says what to do", /could not start \(bad_passphrase\)/.test(bad.out) && !/started: did:key/.test(bad.out) && existsSync(page) && /type your passphrase again/i.test(readFileSync(page, "utf8")), `${bad.code} ${bad.out}`);
   if (bad.child.exitCode === null) await stop(bad.child);
 
   // Canary scan: no file under the temp folder and no captured output holds either passphrase (UTF-8 or UTF-16).

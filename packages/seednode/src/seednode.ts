@@ -19,7 +19,7 @@ import {
   encodeConnectionCode, registerAddrDirectory, type AddrDirectory,
 } from "@sapps/p2p-core";
 import { startAddrPublisher, type AddrPublisher } from "./addrPublisher.js";
-import { buildReport, startHealth, type HealthServer } from "./health.js";
+import { buildReport, probeInternet, startHealth, type HealthServer } from "./health.js";
 import { TunnelSupervisor, type TunnelOptions, type TunnelStatus } from "./tunnel.js";
 import { ExternalTunnelWatcher, type ExternalTunnelOptions } from "./externalTunnel.js";
 import { globalGrantAdmit, initSeatRegistry, parseSeatLimits, recordSeatBlock, seatBlocksFor, type SeatLimitsInput } from "./registry.js";
@@ -71,6 +71,8 @@ export type SeednodeConfig = {
   tunnelService?: Omit<ExternalTunnelOptions, "onAddress" | "onChange">;
   /** Local health report: GET http://127.0.0.1:<port>/health and, when set, a status file rewritten on every change. Port 0 picks a free one. */
   health?: { port: number; statusFile?: string };
+  /** Test hook: replaces the internet check that tells "no internet" from "public address down". */
+  internetProbe?: () => Promise<boolean>;
   /**
    * Directory peers (multiaddrs ending in /p2p/<id>): other Seednodes that store and serve this Seednode's signed address
    * record, so a Hub can find it from the connection code alone. Default here: none (tests stay offline); the config file (run.ts) defaults to `DEFAULT_DIRECTORY_PEERS`.
@@ -107,6 +109,14 @@ export class SeednodeKeyMissing extends Error {
   constructor(public readonly seednodeId: string) {
     super(`SeednodeKeyMissing: no keystore entry for '${seednodeId}'. Create one first, or pass createKeyIfMissing.`);
     this.name = "SeednodeKeyMissing";
+  }
+}
+
+/** The key file is there but the passphrase does not open it. The message holds no secret. */
+export class SeednodeBadPassphrase extends Error {
+  constructor() {
+    super("SeednodeBadPassphrase: the passphrase does not open the Seednode key");
+    this.name = "SeednodeBadPassphrase";
   }
 }
 
@@ -181,7 +191,12 @@ export async function startSeednode(config: SeednodeConfig): Promise<Seednode> {
   const exists = keystoreExists(config.seednodeId, config.keystoreDir);
   if (!exists && !config.createKeyIfMissing) throw new SeednodeKeyMissing(config.seednodeId);
   const keyOptions = { keystoreDir: config.keystoreDir, passphrase: config.passphrase };
-  const key = exists ? loadKey(config.seednodeId, keyOptions) : createKey(config.seednodeId, keyOptions);
+  let key: ReturnType<typeof loadKey>;
+  try {
+    key = exists ? loadKey(config.seednodeId, keyOptions) : createKey(config.seednodeId, keyOptions);
+  } catch {
+    throw new SeednodeBadPassphrase(); // the keystore's own message is dropped: it can name files
+  }
 
   mkdirSync(config.dataDir, { recursive: true });
   const db = new Database(join(config.dataDir, "seednode.db"));
@@ -208,6 +223,8 @@ export async function startSeednode(config: SeednodeConfig): Promise<Seednode> {
     let supervisor: { start(): void; stop(): Promise<void>; getStatus(): TunnelStatus } | null = null;
     const hasTunnel = Boolean(config.tunnel || config.tunnelService);
     let health: HealthServer | null = null;
+    let internet: boolean | null = null;
+    let internetTimer: NodeJS.Timeout | null = null;
     const listAddrs = (): string[] =>
       hasTunnel
         ? tunnelAddr ? [`${tunnelAddr}/p2p/${id}`] : []
@@ -241,12 +258,26 @@ export async function startSeednode(config: SeednodeConfig): Promise<Seednode> {
     if (config.health) {
       health = await startHealth({
         port: config.health.port, statusFile: config.health.statusFile,
-        report: () => { const tunnel = supervisor?.getStatus() ?? null; return buildReport({ did, version: PACKAGE_VERSION, addr: listAddrs()[0] ?? null, joinCode: connectionCode, tunnel }, now()); },
+        report: () => {
+          const tunnel = supervisor?.getStatus() ?? null;
+          return buildReport({ did, version: PACKAGE_VERSION, addr: listAddrs()[0] ?? null, joinCode: connectionCode, tunnel, name: config.seednodeId, internet, healthPortBusy: Boolean(health?.listenError) }, now());
+        },
       });
       // A busy health port must not stop the Seednode: the status file still works.
       if (health.listenError) config.onError?.(new Error(`health endpoint not started on 127.0.0.1:${config.health.port} (${health.listenError})`));
     }
     supervisor?.start();
+    if (supervisor) {
+      // Asked only while the public address is not up: it tells "no internet" from "public address down".
+      const probe = config.internetProbe ?? probeInternet;
+      internetTimer = setInterval(() => {
+        void (async () => {
+          const next = supervisor!.getStatus().state === "up" ? null : await probe().catch(() => false);
+          if (next !== internet) { internet = next; health?.update(); }
+        })();
+      }, 3_000);
+      internetTimer.unref();
+    }
     void publisher.publishNow();
     let stopped = false;
     return {
@@ -262,6 +293,7 @@ export async function startSeednode(config: SeednodeConfig): Promise<Seednode> {
         if (stopped) return;
         stopped = true;
         publisher?.stop();
+        if (internetTimer) clearInterval(internetTimer);
         await supervisor?.stop();
         await health?.stop();
         await stopHandler().catch(() => {});
