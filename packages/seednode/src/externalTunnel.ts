@@ -43,7 +43,7 @@ export type ExternalTunnelOptions = {
   checkTimeoutMs?: number;
   /** Consecutive failed public checks that mean down. Default 2. */
   failuresToDown?: number;
-  /** How long a tunnel that does not answer yet may be "starting" before it is "down". Default 20 s. */
+  /** How long a tunnel that does not answer yet may be "starting" before it is "down". Default 60 s: after a reboot the network and the tunnel can take that long. */
   graceMs?: number;
 };
 
@@ -127,6 +127,14 @@ export class ExternalTunnelWatcher {
     }
   }
 
+  private grace(): number { return this.o.graceMs ?? 60_000; }
+
+  /** Down for a real reason, except "no internet" in the first minute after start: the network is probably not up yet, so it stays "starting". */
+  private problem(reason: TunnelReason, line: string): void {
+    if (reason === "no_internet" && Date.now() - this.startedAt < this.grace()) return this.set({ state: "starting", address: null, reason, lastError: null });
+    this.down(reason, line);
+  }
+
   private schedule(): void {
     if (this.stopped) return;
     this.timer = setTimeout(() => void this.poll(), this.o.pollIntervalMs ?? 2_000);
@@ -154,7 +162,7 @@ export class ExternalTunnelWatcher {
       if (m === "none") {
         this.seenHost = null;
         const why = this.logReason();
-        if (why) this.down(why.reason, why.line);
+        if (why) this.problem(why.reason, why.line);
         else this.set({ state: "starting", address: null, reason: null, lastError: null });
         return;
       }
@@ -177,9 +185,9 @@ export class ExternalTunnelWatcher {
     if (this.stopped) return;
     if (svc === "missing") return this.down("cannot_start", "The tunnel service is not installed.");
     const why = this.logReason();
-    if (why) return this.down(why.reason, why.line);
+    if (why) return this.problem(why.reason, why.line);
     // The service may just be starting (a reboot, or a restart after a crash): give it a moment before saying down.
-    if (Date.now() - this.startedAt < (this.o.graceMs ?? 20_000)) return this.set({ state: "starting", address: null, reason: null });
+    if (Date.now() - this.startedAt < this.grace()) return this.set({ state: "starting", address: null, reason: null });
     this.down("exited", svc === "stopped" ? "The tunnel service is stopped." : "The tunnel does not answer.");
   }
 
@@ -193,7 +201,7 @@ export class ExternalTunnelWatcher {
       const ready = (await (this.o.dnsReady ?? defaultDnsReady)(host)) || Date.now() - this.startedAt > 20_000;
       if (this.stopped || !ready) return;
       if (!(await (this.o.check ?? defaultCheck)(host, this.o.checkTimeoutMs ?? 3_000))) {
-        if (!this.stopped && Date.now() - this.startedAt > (this.o.graceMs ?? 20_000)) this.down("not_answering", "The public address did not answer.");
+        if (!this.stopped && Date.now() - this.startedAt > this.grace()) this.down("not_answering", "The public address did not answer.");
         return;
       }
       if (this.stopped) return;

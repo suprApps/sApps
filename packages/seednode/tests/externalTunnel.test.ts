@@ -48,6 +48,29 @@ describe("ExternalTunnelWatcher", () => {
   beforeAll(async () => { port = await m.listen(); });
   afterAll(async () => { await m.close(); });
 
+  it("boot grace: a tunnel with no answer and 'no internet' in its log stays starting inside the grace, then goes down", async () => {
+    m.set(null);
+    const w = watcher({ metricsPort: 1, logFile: "x", readLog: () => "ERR failed to dial: no such host", graceMs: 300 });
+    w.start();
+    await sleep(120);
+    expect(w.getStatus()).toMatchObject({ state: "starting", reason: "no_internet", lastError: null });
+    await until(() => w.getStatus().state === "down");
+    expect(w.getStatus().reason).toBe("no_internet");
+  });
+
+  it("boot grace: the default is 60 s, so a silent tunnel is starting, never down, right after start", async () => {
+    const w = watcher({ metricsPort: 1 });
+    w.start();
+    await sleep(150);
+    expect(w.getStatus().state).toBe("starting");
+  });
+
+  it("boot grace does not hide a rate limit", async () => {
+    const w = watcher({ metricsPort: 1, logFile: "x", readLog: () => "ERR 429 Too Many Requests" });
+    w.start();
+    await until(() => w.getStatus().state === "down");
+    expect(w.getStatus().reason).toBe("rate_limited");
+  });
   it("reads the hostname from /quicktunnel and goes up after one public check", async () => {
     const seen: Array<string | null> = [];
     const w = watcher({ onAddress: (a) => seen.push(a) });
@@ -90,9 +113,9 @@ describe("ExternalTunnelWatcher", () => {
 
   it("metrics down: no_internet from the log, else exited after the grace time", async () => {
     const dead = fakeMetrics(); const p = await dead.listen(); await dead.close();
-    const a = watcher({ metricsPort: p, logFile: "x", readLog: () => "ERR dial tcp: lookup api.trycloudflare.com: no such host" });
+    const a = watcher({ metricsPort: p, graceMs: 50, logFile: "x", readLog: () => "ERR dial tcp: lookup api.trycloudflare.com: no such host" });
     a.start();
-    const b = watcher({ metricsPort: p, graceMs: 100, serviceState: async () => "stopped", serviceName: "s" });
+    const b = watcher({ metricsPort: p, graceMs: 300, serviceState: async () => "stopped", serviceName: "s" });
     b.start();
     await until(() => a.getStatus().state === "down");
     expect(a.getStatus().reason).toBe("no_internet");

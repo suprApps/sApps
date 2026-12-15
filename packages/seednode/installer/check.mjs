@@ -26,7 +26,8 @@ check(".iss upgrade moves a 0.1.0 child tunnel to the service", /MoveTunnelToSer
 const delays = (x) => [...x.matchAll(/<onfailure action="restart" delay="([^"]+)"/g)].map((m) => m[1]);
 for (const [name, x] of [["node", xml], ["tunnel", txml]]) {
   const d = delays(x);
-  check(`${name} service XML: first 3 restarts after 2 sec, later ones longer`, d.length >= 4 && d.slice(0, 3).every((v) => v === "2 sec") && parseInt(d[3]) > 2);
+  check(`${name} service XML: first restarts are quick, later ones longer`, name === "tunnel" ? d.length >= 13 && d.slice(0, 12).every((v) => parseInt(v) <= 3) && parseInt(d[12]) >= 30 : d.length >= 4 && d.slice(0, 3).every((v) => v === "2 sec") && parseInt(d[3]) > 2);
+  check(`${name} service XML: no delayed start, starts after DNS and network services`, !/delayedAutoStart/.test(x) && /<depend>Dnscache<\/depend>/.test(x) && /<depend>NlaSvc<\/depend>/.test(x));
   check(`${name} service XML starts automatically, has no secret, no <env>`, /<startmode>Automatic<\/startmode>/.test(x) && !/pass|SAPPS_|<env\b/i.test(x.replace(/--config[^<]*/, "")));
 }
 check("tunnel XML: own id, fixed metrics port on 127.0.0.1, forwards to the Seednode port 4100", /<id>sapps-seednode-tunnel<\/id>/.test(txml) && /--metrics 127\.0\.0\.1:4198/.test(txml) && /--url http:\/\/127\.0\.0\.1:4100/.test(txml));
