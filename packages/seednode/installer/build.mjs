@@ -15,7 +15,7 @@ const pkgDir = resolve(here, "..");
 const cache = join(here, ".cache");
 export const staging = join(here, "staging");
 
-/** Pinned downloads. sha256 comes from the publisher: nodejs.org SHASUMS256.txt, and the GitHub release asset digest for WinSW. */
+/** Pinned downloads. sha256 comes from the publisher: nodejs.org SHASUMS256.txt, the GitHub release asset digest for WinSW, and the checksum list in the cloudflared release notes (same value as the asset digest). */
 export const PINS = {
   node: {
     url: "https://nodejs.org/dist/v26.14.0/win-x64/node.exe",
@@ -26,6 +26,12 @@ export const PINS = {
     url: "https://github.com/winsw/winsw/releases/download/v2.15.0/WinSW-x64.exe",
     sha256: "224bc2a25e9a7897cd465fa77e1e042d8fe317e48ab45c6f8ae1f15452f8f99a",
     file: "WinSW-v2.15.0-x64.exe",
+  },
+  // Quick tunnel client. Release 2026.12.0 (built 2026-12-03). Checksum: the release notes of github.com/cloudflare/cloudflared/releases/tag/2026.12.0.
+  cloudflared: {
+    url: "https://github.com/cloudflare/cloudflared/releases/download/2026.12.0/cloudflared-windows-amd64.exe",
+    sha256: "d0e5ea55d46d0d28e5b55029f5a960b08751594634eb75e43652aeeb0082bcba",
+    file: "cloudflared-2026.12.0-windows-amd64.exe",
   },
 };
 
@@ -128,8 +134,9 @@ function findDataChannelAddon() {
 export async function stage() {
   rmSync(staging, { recursive: true, force: true });
   mkdirSync(join(staging, "app", "native"), { recursive: true });
-  const [node, winsw] = [await fetchPinned(PINS.node), await fetchPinned(PINS.winsw)];
+  const [node, winsw, cloudflared] = [await fetchPinned(PINS.node), await fetchPinned(PINS.winsw), await fetchPinned(PINS.cloudflared)];
   copyFileSync(node, join(staging, "node.exe"));
+  copyFileSync(cloudflared, join(staging, "cloudflared.exe")); // run by the Seednode for the automatic address
   copyFileSync(winsw, join(staging, "sapps-seednode.exe")); // WinSW reads sapps-seednode.xml next to it
   copyFileSync(join(here, "sapps-seednode.xml"), join(staging, "sapps-seednode.xml"));
   copyFileSync(join(here, "seednode.config.template.json"), join(staging, "app", "seednode.config.template.json"));

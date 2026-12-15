@@ -35,6 +35,10 @@ export const SeednodeRunConfigSchema = z.strictObject({
   announceHost: z.string().min(1).max(253).optional(),
   /** Public addresses to announce when a proxy or tunnel sits in front, e.g. ["/dns4/seed.example.com/tcp/443/tls/ws"]. Replaces the listen addresses in what the Seednode prints. */
   announceAddrs: z.array(z.string().startsWith("/").max(300)).max(8).optional(),
+  /** Automatic public address through a Cloudflare quick tunnel. No account, domain or router port. The address changes on every restart. cloudflaredPath: where cloudflared.exe is (the installer sets it for the service). */
+  tunnel: z.strictObject({ mode: z.literal("quick"), cloudflaredPath: z.string().min(1).optional() }).optional(),
+  /** Local health report for the "Is it working?" check. statusFile is relative to this file. */
+  health: z.strictObject({ port: z.number().int().min(0).max(65_535), statusFile: z.string().min(1).optional() }).optional(),
 });
 export type SeednodeRunConfig = z.infer<typeof SeednodeRunConfigSchema>;
 
@@ -69,16 +73,26 @@ export function loadSeednodeConfig(configPath: string): SeednodeRunConfig {
   const base = dirname(resolve(configPath));
   const at = (p: string) => (isAbsolute(p) ? p : resolve(base, p));
   return { ...parsed.data, dataDir: at(parsed.data.dataDir), keystoreDir: at(parsed.data.keystoreDir),
-    ...(parsed.data.tls ? { tls: { certPath: at(parsed.data.tls.certPath), keyPath: at(parsed.data.tls.keyPath) } } : {}) };
+    ...(parsed.data.tls ? { tls: { certPath: at(parsed.data.tls.certPath), keyPath: at(parsed.data.tls.keyPath) } } : {}),
+    ...(parsed.data.health ? { health: { port: parsed.data.health.port, ...(parsed.data.health.statusFile ? { statusFile: at(parsed.data.health.statusFile) } : {}) } } : {}) };
 }
 
-export async function runSeednode(config: SeednodeRunConfig, env: { SAPPS_KS_PASS?: string | undefined }): Promise<Seednode> {
+/** `defaults.cloudflaredPath` is used when the config does not name one (the installed service passes the copy next to node.exe). `defaults.pidFile` lets a restart remove a cloudflared left behind by a crash. */
+export async function runSeednode(
+  config: SeednodeRunConfig,
+  env: { SAPPS_KS_PASS?: string | undefined },
+  defaults: { cloudflaredPath?: string; pidFile?: string; onAddrsChange?: (addrs: string[]) => void } = {},
+): Promise<Seednode> {
   if (!env.SAPPS_KS_PASS) throw new InvalidSeednodeConfig("set SAPPS_KS_PASS to the keystore passphrase");
+  const cloudflaredPath = config.tunnel?.cloudflaredPath ?? defaults.cloudflaredPath;
+  if (config.tunnel && !cloudflaredPath) throw new InvalidSeednodeConfig("tunnel: cloudflaredPath is needed (the path of cloudflared.exe)");
   return startSeednode({
     seednodeId: config.seednodeId, dataDir: config.dataDir, keystoreDir: config.keystoreDir, passphrase: env.SAPPS_KS_PASS,
     createKeyIfMissing: config.createKeyIfMissing, network: config.network, ...(config.relay ? { relay: config.relay } : {}),
     ...(config.limits ? { limits: config.limits } : {}), ...(config.seats ? { seats: config.seats } : {}),
     statusAllow: config.statusAllow, ...(config.tls ? { tls: config.tls } : {}), ...(config.announceHost ? { announceHost: config.announceHost } : {}),
     ...(config.announceAddrs ? { announceAddrs: config.announceAddrs } : {}),
+    ...(config.tunnel && cloudflaredPath ? { tunnel: { cloudflaredPath, ...(defaults.pidFile ? { pidFile: defaults.pidFile } : {}) } } : {}),
+    ...(config.health ? { health: config.health } : {}), ...(defaults.onAddrsChange ? { onAddrsChange: defaults.onAddrsChange } : {}),
   });
 }

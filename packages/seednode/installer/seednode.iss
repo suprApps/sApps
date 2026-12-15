@@ -1,4 +1,4 @@
-﻿; sApps Seednode installer (Inno Setup 6). Built by build.mjs, which stages the files in .\staging first.
+; sApps Seednode installer (Inno Setup 6). Built by build.mjs, which stages the files in .\staging first.
 ; Three questions only: name, passphrase (twice), public address choice. Everything else has a safe default.
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -93,7 +93,7 @@ begin
   RadioAuto.Left := 0;
   RadioAuto.Top := ScaleY(8);
   RadioAuto.Width := AddrPage.SurfaceWidth;
-  RadioAuto.Caption := 'Automatic (recommended). No router settings needed.';
+  RadioAuto.Caption := 'Automatic (recommended). No router settings and no account needed.';
   RadioAuto.Checked := True;
   RadioOwn := TNewRadioButton.Create(AddrPage);
   RadioOwn.Parent := AddrPage.Surface;
@@ -187,13 +187,13 @@ begin
   begin
     // Own address: listen on the network and announce the address given.
     Listen := '/ip4/0.0.0.0/tcp/4100';
-    Extra := ', "announceAddrs": ["' + OwnEdit.Text + '"]';
+    Extra := ', "announceAddrs": ["' + OwnEdit.Text + '"], "health": {"port": 4199, "statusFile": "../status/health.json"}';
   end
   else
   begin
-    // Automatic: only this PC can reach it until the tunnel step is added. Nothing is exposed.
-    Listen := '/ip4/127.0.0.1/tcp/4100';
-    Extra := '';
+    // Automatic: a Cloudflare quick tunnel (cloudflared.exe, run by the Seednode) reaches the local listener. No router port is opened.
+    Listen := '/ip4/127.0.0.1/tcp/4100/ws';
+    Extra := ', "tunnel": {"mode": "quick"}, "health": {"port": 4199, "statusFile": "../status/health.json"}';
   end;
   StringChangeEx(Tpl, '{{NAME}}', NamePage.Values[0], True);
   StringChangeEx(Tpl, '{{EXTRA}}', Extra, True);

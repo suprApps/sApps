@@ -4,7 +4,9 @@ import { loadSeednodeConfig, parseSeednodeArgs, runSeednode } from "./run.js";
 
 async function main(): Promise<void> {
   const { configPath } = parseSeednodeArgs(process.argv.slice(2));
-  const seed = await runSeednode(loadSeednodeConfig(configPath), process.env);
+  const seed = await runSeednode(loadSeednodeConfig(configPath), process.env, {
+    onAddrsChange: (addrs) => process.stdout.write(`public address now: ${JSON.stringify(addrs)}\n`),
+  });
   process.stdout.write(
     `sApps Seednode started: ${seed.did}\n` +
       `Give a Hub this in its hub.config.json:\n` +
