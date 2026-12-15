@@ -19,6 +19,7 @@ import {
 } from "@sapps/p2p-core";
 import { buildReport, startHealth, type HealthServer } from "./health.js";
 import { TunnelSupervisor, type TunnelOptions, type TunnelStatus } from "./tunnel.js";
+import { ExternalTunnelWatcher, type ExternalTunnelOptions } from "./externalTunnel.js";
 import { globalGrantAdmit, initSeatRegistry, parseSeatLimits, recordSeatBlock, seatBlocksFor, type SeatLimitsInput } from "./registry.js";
 
 const PACKAGE_VERSION: string = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
@@ -61,6 +62,11 @@ export type SeednodeConfig = {
    * The listener must be `/ip4/127.0.0.1/tcp/<port>/ws`. Not combined with `announceAddrs`. Options other than `cloudflaredPath` are for tests.
    */
   tunnel?: Omit<TunnelOptions, "localPort" | "onAddress" | "onChange">;
+  /**
+   * Same public address, but cloudflared runs as its own Windows service (sapps-seednode-tunnel) with `--metrics 127.0.0.1:<metricsPort>`.
+   * The Seednode only reads its name from there, so a Seednode crash keeps the tunnel and its name. Not combined with `tunnel` or `announceAddrs`.
+   */
+  tunnelService?: Omit<ExternalTunnelOptions, "onAddress" | "onChange">;
   /** Local health report: GET http://127.0.0.1:<port>/health and, when set, a status file rewritten on every change. Port 0 picks a free one. */
   health?: { port: number; statusFile?: string };
   /** Called with the new `addrs` whenever the tunnel brings a new public address (or loses it). */
@@ -156,7 +162,8 @@ function announced(addr: string, host: string | undefined): string | null {
 export async function startSeednode(config: SeednodeConfig): Promise<Seednode> {
   const tls = loadTls(config);
   if (config.announceAddrs) checkAnnounce(config.announceAddrs);
-  if (config.tunnel && config.announceAddrs?.length) throw new SeednodeAnnounceError("tunnel and announceAddrs cannot both be set");
+  if (config.tunnel && config.tunnelService) throw new SeednodeAnnounceError("tunnel and tunnelService cannot both be set");
+  if ((config.tunnel || config.tunnelService) && config.announceAddrs?.length) throw new SeednodeAnnounceError("tunnel and announceAddrs cannot both be set");
   const exists = keystoreExists(config.seednodeId, config.keystoreDir);
   if (!exists && !config.createKeyIfMissing) throw new SeednodeKeyMissing(config.seednodeId);
   const keyOptions = { keystoreDir: config.keystoreDir, passphrase: config.passphrase };
@@ -183,16 +190,23 @@ export async function startSeednode(config: SeednodeConfig): Promise<Seednode> {
     const started = node;
     const id = started.peerId.toString();
     let tunnelAddr: string | null = null;
-    let supervisor: TunnelSupervisor | null = null;
+    let supervisor: { start(): void; stop(): Promise<void>; getStatus(): TunnelStatus } | null = null;
+    const hasTunnel = Boolean(config.tunnel || config.tunnelService);
     let health: HealthServer | null = null;
     const listAddrs = (): string[] =>
-      config.tunnel
+      hasTunnel
         ? tunnelAddr ? [`${tunnelAddr}/p2p/${id}`] : []
         : config.announceAddrs && config.announceAddrs.length > 0
           ? [...new Set(config.announceAddrs.map((a) => `${a}/p2p/${id}`))]
           : [...new Set(started.getMultiaddrs().map((a) => announced(a.toString(), config.announceHost)).filter((a): a is string => a !== null))];
     const did = publicKeyToDID(key.publicKey);
-    if (config.tunnel) {
+    if (config.tunnelService) {
+      supervisor = new ExternalTunnelWatcher({
+        ...config.tunnelService, now,
+        onAddress: (a) => { tunnelAddr = a; config.onAddrsChange?.(listAddrs()); },
+        onChange: () => health?.update(),
+      });
+    } else if (config.tunnel) {
       const local = started.getMultiaddrs().map((a) => /^\/ip4\/127\.0\.0\.1\/tcp\/(\d+)\/ws(?:\/|$)/.exec(a.toString())).find((m) => m);
       if (!local) throw new SeednodeAnnounceError("tunnel needs network.listenAddrs to hold /ip4/127.0.0.1/tcp/<port>/ws");
       supervisor = new TunnelSupervisor({

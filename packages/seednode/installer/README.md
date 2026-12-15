@@ -6,13 +6,13 @@ Builds one `.exe` a business owner can run on a clean Windows 10/11 PC. No Node,
 
 | Where | What |
 |---|---|
-| `C:\Program Files\sApps Seednode\` | `node.exe` (official Node 26.14.0), `cloudflared.exe` (Cloudflare 2026.12.0, for the automatic address), `app\seednode.mjs` (one esbuild bundle), `app\native\*.node` (SQLite and WebRTC addons), `sapps-seednode.exe` (WinSW 2.15.0) and its `.xml` |
+| `C:\Program Files\sApps Seednode\` | `node.exe` (official Node 26.14.0), `cloudflared.exe` (Cloudflare 2026.12.0, for the automatic address), `app\seednode.mjs` (one esbuild bundle), `app\native\*.node` (SQLite and WebRTC addons), `sapps-seednode.exe` (WinSW 2.15.0) and its `.xml`, plus `sapps-seednode-tunnel.exe` (a second WinSW copy), its `.xml` and `cloudflared-quick.yml` |
 | `C:\ProgramData\sApps\Seednode\config\seednode.json` | the settings the three questions made |
 | `...\secrets\seednode.pass.dpapi` | the passphrase, Windows DPAPI (machine scope). Folder: SYSTEM and Administrators only |
 | `...\keys`, `...\data`, `...\logs` | key store (Administrators/SYSTEM only), database (and the tunnel's own `cloudflared-quick.yml` and pid file), service logs |
 | `...\status\health.json` | the health report, rewritten on every change (also served at `http://127.0.0.1:4199/health`, this PC only) |
 
-Service `sapps-seednode`: automatic (delayed) start, restarts after a crash (5 s, 10 s, 30 s, then 30 s again), runs as LocalSystem. The service XML holds no secret. The Seednode reads the DPAPI file itself.
+Service `sapps-seednode`: automatic (delayed) start, restarts after a crash (2 s for the first three failures, then 30 s). The tunnel service `sapps-seednode-tunnel` (cloudflared) uses the same delays, runs as LocalSystem. The service XML holds no secret. The Seednode reads the DPAPI file itself.
 
 ## The three questions
 
@@ -22,11 +22,11 @@ Service `sapps-seednode`: automatic (delayed) start, restarts after a crash (5 s
 
 Everything else is a default. Abuse limits are on: the config sets no `limits`, `relay` or `seats` fields, so the Seednode's built-in caps apply. An upgrade (config and passphrase file already there) skips the questions and keeps the key and settings.
 
-**Automatic** = a Cloudflare *quick tunnel*. No Cloudflare account, no domain, no router port. The Seednode listens on `127.0.0.1:4100/ws` only and runs `cloudflared.exe` as its own child process. cloudflared gets a random `https://<words>.trycloudflare.com` name. The Seednode checks that name answers with its own reply, then announces `/dns4/<name>/tcp/443/tls/ws/p2p/<id>` and writes it to the service log (`public address: [...]`). If cloudflared stops, the Seednode restarts it (1 s, 2 s, 4 s ... up to 30 s; 2 minutes after a Cloudflare "too many requests" answer).
+**Automatic** = a Cloudflare *quick tunnel*. No Cloudflare account, no domain, no router port. The Seednode listens on `127.0.0.1:4100/ws` only and `cloudflared.exe` runs as its own Windows service, `sapps-seednode-tunnel` (metrics on `127.0.0.1:4198`, forwarding to port 4100). The Seednode reads the current name from cloudflared's `/quicktunnel` metrics and does not start cloudflared itself. Config `"tunnel": {"mode": "service", "metricsPort": 4198, ...}`; `{"mode": "quick"}` (cloudflared as a child of the Seednode) is kept for dev and tests. cloudflared gets a random `https://<words>.trycloudflare.com` name. The Seednode checks that name answers with its own reply, then announces `/dns4/<name>/tcp/443/tls/ws/p2p/<id>` and writes it to the service log (`public address: [...]`). If the Seednode crashes, the tunnel keeps its name, so the restarted Seednode is "ok" after one public check (a few seconds). If cloudflared stops, WinSW restarts it (a new name then).
 
-- Quick tunnels are for getting started. **The address changes every time the Seednode or cloudflared restarts.** The connection-code milestone hides that from customers; until then a Hub needs the new address after each restart.
+- Quick tunnels are for getting started. **The address changes every time cloudflared (the tunnel service) restarts; a Seednode restart keeps it.** The connection-code milestone hides that from customers; until then a Hub needs the new address after each restart.
 - Cloudflare gives quick tunnels no uptime promise and limits how many can be made (HTTP 429 after many in a short time). The owner's own named tunnel or a sApps-run stable name is the upgrade.
-- The Seednode passes cloudflared its own settings file (`data\cloudflared-quick.yml`, no routes). Without it, cloudflared reads `%USERPROFILE%\.cloudflared\config.yml`, and a named tunnel's routes there make every request answer 404.
+- cloudflared gets its own settings file (`cloudflared-quick.yml` in the program folder, no routes). Without it, cloudflared reads `%USERPROFILE%\.cloudflared\config.yml`, and a named tunnel's routes there make every request answer 404.
 
 **I have my own address** (advanced) listens on `0.0.0.0:4100` and announces the address typed. No tunnel runs. Use it with your own named tunnel, reverse proxy or opened port.
 

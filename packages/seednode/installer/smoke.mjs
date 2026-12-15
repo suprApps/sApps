@@ -16,6 +16,10 @@ const node = join(staging, "node.exe");
 const entry = join(staging, "app", "seednode.mjs");
 if (!existsSync(node) || !existsSync(entry)) throw new Error("staging is empty: run build:installer -- --stage-only first");
 
+for (const f of ["sapps-seednode.exe", "sapps-seednode.xml", "sapps-seednode-tunnel.exe", "sapps-seednode-tunnel.xml", "cloudflared.exe", "cloudflared-quick.yml"]) {
+  if (!existsSync(join(staging, f))) throw new Error(`staging misses ${f}: run build:installer -- --stage-only first`);
+}
+
 const root = mkdtempSync(join(tmpdir(), "sapps-smoke-"));
 const canary = `CANARY-${randomBytes(9).toString("hex")}-pass`;
 const wrong = `WRONGCANARY-${randomBytes(9).toString("hex")}-x`;

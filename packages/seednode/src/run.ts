@@ -36,7 +36,11 @@ export const SeednodeRunConfigSchema = z.strictObject({
   /** Public addresses to announce when a proxy or tunnel sits in front, e.g. ["/dns4/seed.example.com/tcp/443/tls/ws"]. Replaces the listen addresses in what the Seednode prints. */
   announceAddrs: z.array(z.string().startsWith("/").max(300)).max(8).optional(),
   /** Automatic public address through a Cloudflare quick tunnel. No account, domain or router port. The address changes on every restart. cloudflaredPath: where cloudflared.exe is (the installer sets it for the service). */
-  tunnel: z.strictObject({ mode: z.literal("quick"), cloudflaredPath: z.string().min(1).optional() }).optional(),
+  tunnel: z.discriminatedUnion("mode", [
+    z.strictObject({ mode: z.literal("quick"), cloudflaredPath: z.string().min(1).optional() }),
+    /** "service": cloudflared runs as its own Windows service (`--metrics 127.0.0.1:<metricsPort>`) and keeps its name when the Seednode restarts. logFile: that service's log, read to say why it is down; relative to this file. */
+    z.strictObject({ mode: z.literal("service"), metricsPort: z.number().int().min(1).max(65_535), serviceName: z.string().regex(/^[A-Za-z0-9._-]{1,80}$/).optional(), logFile: z.string().min(1).optional() }),
+  ]).optional(),
   /** Local health report for the "Is it working?" check. statusFile is relative to this file. */
   health: z.strictObject({ port: z.number().int().min(0).max(65_535), statusFile: z.string().min(1).optional() }).optional(),
 });
@@ -74,6 +78,7 @@ export function loadSeednodeConfig(configPath: string): SeednodeRunConfig {
   const at = (p: string) => (isAbsolute(p) ? p : resolve(base, p));
   return { ...parsed.data, dataDir: at(parsed.data.dataDir), keystoreDir: at(parsed.data.keystoreDir),
     ...(parsed.data.tls ? { tls: { certPath: at(parsed.data.tls.certPath), keyPath: at(parsed.data.tls.keyPath) } } : {}),
+    ...(parsed.data.tunnel?.mode === "service" && parsed.data.tunnel.logFile ? { tunnel: { ...parsed.data.tunnel, logFile: at(parsed.data.tunnel.logFile) } } : {}),
     ...(parsed.data.health ? { health: { port: parsed.data.health.port, ...(parsed.data.health.statusFile ? { statusFile: at(parsed.data.health.statusFile) } : {}) } } : {}) };
 }
 
@@ -84,15 +89,18 @@ export async function runSeednode(
   defaults: { cloudflaredPath?: string; pidFile?: string; onAddrsChange?: (addrs: string[]) => void } = {},
 ): Promise<Seednode> {
   if (!env.SAPPS_KS_PASS) throw new InvalidSeednodeConfig("set SAPPS_KS_PASS to the keystore passphrase");
-  const cloudflaredPath = config.tunnel?.cloudflaredPath ?? defaults.cloudflaredPath;
-  if (config.tunnel && !cloudflaredPath) throw new InvalidSeednodeConfig("tunnel: cloudflaredPath is needed (the path of cloudflared.exe)");
+  const quick = config.tunnel?.mode === "quick" ? config.tunnel : undefined;
+  const service = config.tunnel?.mode === "service" ? config.tunnel : undefined;
+  const cloudflaredPath = quick?.cloudflaredPath ?? defaults.cloudflaredPath;
+  if (quick && !cloudflaredPath) throw new InvalidSeednodeConfig("tunnel: cloudflaredPath is needed (the path of cloudflared.exe)");
   return startSeednode({
     seednodeId: config.seednodeId, dataDir: config.dataDir, keystoreDir: config.keystoreDir, passphrase: env.SAPPS_KS_PASS,
     createKeyIfMissing: config.createKeyIfMissing, network: config.network, ...(config.relay ? { relay: config.relay } : {}),
     ...(config.limits ? { limits: config.limits } : {}), ...(config.seats ? { seats: config.seats } : {}),
     statusAllow: config.statusAllow, ...(config.tls ? { tls: config.tls } : {}), ...(config.announceHost ? { announceHost: config.announceHost } : {}),
     ...(config.announceAddrs ? { announceAddrs: config.announceAddrs } : {}),
-    ...(config.tunnel && cloudflaredPath ? { tunnel: { cloudflaredPath, ...(defaults.pidFile ? { pidFile: defaults.pidFile } : {}) } } : {}),
+    ...(service ? { tunnelService: { metricsPort: service.metricsPort, ...(service.serviceName ? { serviceName: service.serviceName } : {}), ...(service.logFile ? { logFile: service.logFile } : {}) } } : {}),
+    ...(quick && cloudflaredPath ? { tunnel: { cloudflaredPath, ...(defaults.pidFile ? { pidFile: defaults.pidFile } : {}) } } : {}),
     ...(config.health ? { health: config.health } : {}), ...(defaults.onAddrsChange ? { onAddrsChange: defaults.onAddrsChange } : {}),
   });
 }

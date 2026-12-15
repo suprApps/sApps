@@ -1,0 +1,2 @@
+# Settings of the sApps Seednode tunnel service. No routes and no credentials, so the quick tunnel's --url is the only route.
+no-autoupdate: true

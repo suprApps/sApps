@@ -9,8 +9,10 @@
   <workingdirectory>%BASE%</workingdirectory>
   <startmode>Automatic</startmode>
   <delayedAutoStart>true</delayedAutoStart>
-  <onfailure action="restart" delay="5 sec"/>
-  <onfailure action="restart" delay="10 sec"/>
+  <!-- First three failures: back in 2 s. After that 30 s, so a crash loop does not spin. resetfailure starts the count again. -->
+  <onfailure action="restart" delay="2 sec"/>
+  <onfailure action="restart" delay="2 sec"/>
+  <onfailure action="restart" delay="2 sec"/>
   <onfailure action="restart" delay="30 sec"/>
   <resetfailure>1 hour</resetfailure>
   <stoptimeout>15 sec</stoptimeout>

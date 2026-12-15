@@ -1,7 +1,7 @@
 // The Seednode: its seat list, its start-up, its config, and a real Hub buying a block from it.
 import { afterEach, describe, expect, it } from "vitest";
 import Database from "better-sqlite3";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -14,6 +14,8 @@ import {
 import { initSeatRegistry, recordSeatBlock, seatBlocksFor } from "../src/registry.js";
 import { startSeednode, SeednodeKeyMissing, SeednodeTlsError, type Seednode } from "../src/seednode.js";
 import { InvalidSeednodeConfig, loadSeednodeConfig, parseSeednodeArgs, runSeednode } from "../src/run.js";
+
+const PKG_VERSION = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
 const PASS = "correct horse battery staple";
 const network = (): P2PCoreConfig => ({
@@ -108,7 +110,7 @@ describe("status report", () => {
       return n;
     };
     const report = await fetchStatus(await open(asker), { did: seed.did, addrs: seed.addrs });
-    expect(report).toMatchObject({ did: seed.did, role: "seednode", mode: "online", queue: null, version: "0.1.0" });
+    expect(report).toMatchObject({ did: seed.did, role: "seednode", mode: "online", queue: null, version: PKG_VERSION });
     const refused = await fetchStatus(await open(stranger), { did: seed.did, addrs: seed.addrs }).catch((e) => e);
     expect(refused).toBeInstanceOf(StatusError);
     expect((refused as StatusError).code).toBe("refused");
