@@ -74,6 +74,14 @@ describe("connection code v2", () => {
     expect(() => parseConnectionCode("sapps-seed:1:seed.example.com:443:zzz:00000000")).toThrow();
   });
 
+  it("refuses a bad DID to encode, and input that is not text", () => {
+    expect(() => encodeConnectionCode("did:key:zNotAKey")).toThrow(ConnectionCodeError);
+    expect(() => encodeConnectionCode(42 as unknown as string)).toThrow(ConnectionCodeError);
+    expect(refusedWith(42 as unknown as string)).toBe("format");
+    expect(() => parseConnectionCode(undefined as unknown as string)).toThrow(ConnectionCodeError);
+    expect(crockfordEncode(Uint8Array.from([255]))).toBe("ZW"); // a trailing part-character is padded with zero bits
+  });
+
   it("does not depend on any address: nothing in the code is a host", () => {
     expect(code).not.toMatch(/[a-z]/);
     expect(code.length).toBe(5 + 14 * 5 - 1);

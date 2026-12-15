@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createEventBus, createNode, encodeConnectionCode, generateKeyPair, keyPairSigner, publicKeyToDID, publishAddrRecord, registerAddrDirectory, signAddrRecord,
-  startNode, stopNode, type HubNode, type P2PCoreConfig, type Signer,
+  startNode, stopNode, type AddrRecord, type HubNode, type P2PCoreConfig, type Signer,
 } from "@sapps/p2p-core";
 import { joinHubConfigV2, refreshJoinedSeednodes } from "../src/join.js";
 import { InvalidRunConfig, loadRunConfig } from "../src/run.js";
@@ -98,6 +98,41 @@ describe("join with a v2 connection code", () => {
     const otherCode = encodeConnectionCode(publicKeyToDID(other.publicKey));
     await w.publish(w.seed, 1);
     expect(await refusedMessage(joinHubConfigV2(path, otherCode, LOCAL))).toContain("no address");
+  });
+
+  it("names each refusal of a bad directory answer in plain words, and writes nothing", async () => {
+    const w = await world();
+    let answer: AddrRecord | null = null;
+    const liar = await start();
+    await registerAddrDirectory(liar, { ...LOCAL, directory: { put: () => "stored", get: () => answer, size: 0 } });
+    const path = config([wsAddr(liar)]);
+    const before = readFileSync(path, "utf8");
+    const good = signAddrRecord(w.signer, { addrs: [wsAddr(w.seed)], seq: 5, issuedAt: new Date() });
+    const other = keyPairSigner(generateKeyPair());
+    const cases: Array<[AddrRecord, string]> = [
+      [{ ...good, seq: 6 }, "forged or damaged"],
+      [signAddrRecord(w.signer, { addrs: [wsAddr(w.seed)], seq: 5, issuedAt: new Date(Date.now() - 7_200_000), ttlMs: 60_000 }), "expired"],
+      [signAddrRecord(w.signer, { addrs: [wsAddr(w.seed)], seq: 5, issuedAt: new Date(Date.now() + 3_600_000) }), "clock"],
+      [signAddrRecord(other, { addrs: ["/ip4/127.0.0.1/tcp/9/ws/p2p/x"], seq: 5, issuedAt: new Date() }), "different Seednode"],
+      [{ ...good, peerId: "12D3KooWD3eckifWpRn9wQpMG9R9hX3sD158z7EqHWmweQAtuh4Z" }, "forged or damaged"],
+    ];
+    for (const [record, words] of cases) {
+      answer = record;
+      expect(await refusedMessage(joinHubConfigV2(path, w.code, LOCAL)), words).toContain(words);
+    }
+    expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
+  it("refuses a ninth Seednode, and a join that would leave the config invalid", async () => {
+    const w = await world();
+    await w.publish(w.seed, 1);
+    const full = config([w.dirAddr]);
+    const dids = Array.from({ length: 8 }, () => publicKeyToDID(keyPairSigner(generateKeyPair()).publicKey));
+    writeFileSync(full, JSON.stringify({ ...JSON.parse(readFileSync(full, "utf8")), joinedSeednodes: dids }));
+    expect(await refusedMessage(joinHubConfigV2(full, w.code, LOCAL))).toContain("already uses 8");
+    const bad = config([w.dirAddr]);
+    writeFileSync(bad, JSON.stringify({ ...JSON.parse(readFileSync(bad, "utf8")), name: "" }));
+    expect(await refusedMessage(joinHubConfigV2(bad, w.code, LOCAL))).toContain("would not be valid");
   });
 
   it("heals at start: the stored address is replaced by the one in the newest record", async () => {
