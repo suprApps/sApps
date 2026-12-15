@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { P2PCoreConfig } from "@sapps/p2p-core";
 import { defaultMetrics, defaultServiceState, ExternalTunnelWatcher, tailFile, type ExternalTunnelOptions } from "../src/externalTunnel.js";
 import { startSeednode, SeednodeAnnounceError, type Seednode } from "../src/seednode.js";
-import { loadSeednodeConfig } from "../src/run.js";
+import { loadSeednodeConfig, runSeednode } from "../src/run.js";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => boolean, ms = 5_000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error("timeout"); await sleep(5); } };
@@ -184,6 +184,22 @@ describe("Seednode with the tunnel as its own service", () => {
       expect(Date.now() - t0).toBeLessThan(5_000);
       expect(second.addrs[0]).toBe(addr);
     } finally { await m.close(); }
+  });
+
+  it("runSeednode starts the service mode from a config file, with and without the optional fields", async () => {
+    const d = dir();
+    const net = network();
+    for (const [i, tunnel] of [
+      { mode: "service", metricsPort: 1 },
+      { mode: "service", metricsPort: 1, serviceName: "sapps-seednode-tunnel", logFile: "logs/t.err.log" },
+    ].entries()) {
+      const file = join(d, `c${i}.json`);
+      writeFileSync(file, JSON.stringify({ seednodeId: "s", dataDir: `data${i}`, keystoreDir: `keys${i}`, createKeyIfMissing: true, network: net, tunnel }));
+      const seed = await runSeednode(loadSeednodeConfig(file), { SAPPS_KS_PASS: "correct horse battery staple" });
+      seeds.push(seed);
+      expect(seed.tunnelStatus()?.state).toBe("starting");
+      expect(seed.addrs).toEqual([]);
+    }
   });
 
   it("is refused together with tunnel or announceAddrs; the config file reads the service mode", async () => {
