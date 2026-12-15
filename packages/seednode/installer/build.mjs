@@ -139,6 +139,10 @@ export async function stage() {
   copyFileSync(cloudflared, join(staging, "cloudflared.exe")); // run by the Seednode for the automatic address
   copyFileSync(winsw, join(staging, "sapps-seednode.exe")); // WinSW reads sapps-seednode.xml next to it
   copyFileSync(join(here, "sapps-seednode.xml"), join(staging, "sapps-seednode.xml"));
+  // The tunnel is its own service, so a Seednode crash keeps it (and its public name): a second WinSW copy, its XML and cloudflared's settings.
+  copyFileSync(winsw, join(staging, "sapps-seednode-tunnel.exe"));
+  copyFileSync(join(here, "sapps-seednode-tunnel.xml"), join(staging, "sapps-seednode-tunnel.xml"));
+  copyFileSync(join(here, "cloudflared-quick.yml"), join(staging, "cloudflared-quick.yml"));
   copyFileSync(join(here, "seednode.config.template.json"), join(staging, "app", "seednode.config.template.json"));
   copyFileSync(findSqliteAddon(), join(staging, "app", "native", "win32-x64.node"));
   copyFileSync(findDataChannelAddon(), join(staging, "app", "native", "node_datachannel.node"));

@@ -28,7 +28,9 @@ Source: "staging\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [UninstallRun]
 Filename: "{app}\sapps-seednode.exe"; Parameters: "stop"; RunOnceId: "StopSeednodeService"; Flags: runhidden waituntilterminated
+Filename: "{app}\sapps-seednode-tunnel.exe"; Parameters: "stop"; RunOnceId: "StopTunnelService"; Flags: runhidden waituntilterminated
 Filename: "{app}\sapps-seednode.exe"; Parameters: "uninstall"; RunOnceId: "RemoveSeednodeService"; Flags: runhidden waituntilterminated
+Filename: "{app}\sapps-seednode-tunnel.exe"; Parameters: "uninstall"; RunOnceId: "RemoveTunnelService"; Flags: runhidden waituntilterminated
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
@@ -175,6 +177,39 @@ begin
   StringChangeEx(Result, '\', '/', True);
 end;
 
+const
+  TunnelJson = '{"mode": "service", "metricsPort": 4198, "serviceName": "sapps-seednode-tunnel", "logFile": "../logs/sapps-seednode-tunnel.err.log"}';
+  OldTunnelJson = '"tunnel": {"mode": "quick"}';
+
+// An upgrade from 0.1.0 keeps the owner's answers but moves the tunnel out of the Seednode into its own service.
+procedure MoveTunnelToService;
+var
+  Raw: AnsiString;
+  Text: String;
+begin
+  if not LoadStringFromFile(DataRoot + '\config\seednode.json', Raw) then Exit;
+  Text := String(Raw);
+  if StringChangeEx(Text, OldTunnelJson, '"tunnel": ' + TunnelJson, True) > 0 then
+    SaveStringToFile(DataRoot + '\config\seednode.json', AnsiString(Text), False);
+end;
+
+function UsesTunnelService: Boolean;
+var
+  Raw: AnsiString;
+begin
+  Result := LoadStringFromFile(DataRoot + '\config\seednode.json', Raw) and (Pos('"mode": "service"', String(Raw)) > 0);
+end;
+
+// Stop both services before files are replaced (an upgrade over a running Seednode). Errors are ignored: there may be none yet.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  Result := '';
+  Exec(ExpandConstant('{app}\sapps-seednode.exe'), 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{app}\sapps-seednode-tunnel.exe'), 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
 procedure WriteConfig;
 var
   Tpl, Extra, Listen: String;
@@ -191,9 +226,9 @@ begin
   end
   else
   begin
-    // Automatic: a Cloudflare quick tunnel (cloudflared.exe, run by the Seednode) reaches the local listener. No router port is opened.
+    // Automatic: a Cloudflare quick tunnel (cloudflared.exe, its own service sapps-seednode-tunnel) reaches the local listener. No router port is opened.
     Listen := '/ip4/127.0.0.1/tcp/4100/ws';
-    Extra := ', "tunnel": {"mode": "quick"}, "health": {"port": 4199, "statusFile": "../status/health.json"}';
+    Extra := ', "tunnel": ' + TunnelJson + ', "health": {"port": 4199, "statusFile": "../status/health.json"}';
   end;
   StringChangeEx(Tpl, '{{NAME}}', NamePage.Values[0], True);
   StringChangeEx(Tpl, '{{EXTRA}}', Extra, True);
@@ -206,7 +241,7 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Node, Svc: String;
+  Node, Svc, Tun: String;
   Code: Integer;
 begin
   if CurStep <> ssPostInstall then Exit;
@@ -231,9 +266,18 @@ begin
       SetEnvironmentVariableW('SAPPS_NEW_PASS', '');
     end;
   end;
-  // Replace the service if an older one is there (errors ignored), then install and start.
+  if IsUpgrade then MoveTunnelToService;
+  // Replace the services if older ones are there (errors ignored), then install and start. The tunnel goes first so the name is ready when the Seednode looks.
+  Tun := ExpandConstant('{app}\sapps-seednode-tunnel.exe');
   Exec(Svc, 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Exec(Svc, 'uninstall', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(Tun, 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(Tun, 'uninstall', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  if UsesTunnelService then
+  begin
+    RunOrFail(Tun, 'install', 'Could not add the Seednode tunnel to Windows services.');
+    Exec(Tun, 'start', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  end;
   RunOrFail(Svc, 'install', 'Could not add the Seednode to Windows services.');
   if not Exec(Svc, 'start', '', SW_HIDE, ewWaitUntilTerminated, Code) then
     MsgBox('The Seednode was installed but did not start yet. Restart the PC, or run Setup again.', mbInformation, MB_OK);
