@@ -82,6 +82,24 @@ describe("join with a v2 connection code", () => {
     expect(readFileSync(path, "utf8")).toBe(before);
   });
 
+  it("refuses a v1 code, a Hub with no network, an unreadable file, and a code nobody has published", async () => {
+    const w = await world();
+    const path = config([w.dirAddr]);
+    expect(await refusedMessage(joinHubConfigV2(path, "sapps-seed:1:x"))).toBeTruthy();
+    const noNet = config([]);
+    writeFileSync(noNet, JSON.stringify({ ...JSON.parse(readFileSync(noNet, "utf8")), network: undefined }));
+    expect(await refusedMessage(joinHubConfigV2(noNet, w.code, LOCAL))).toContain("no network section");
+    expect(await refusedMessage(joinHubConfigV2(join(tmpdir(), "nope-joinv2.json"), w.code, LOCAL))).toContain("cannot read JSON");
+    const notObject = config([]);
+    writeFileSync(notObject, "[]");
+    expect(await refusedMessage(joinHubConfigV2(notObject, w.code, LOCAL))).toContain("is not a Hub config");
+    // A directory that serves another Seednode's record for this code: refused as a different Seednode.
+    const other = keyPairSigner(generateKeyPair());
+    const otherCode = encodeConnectionCode(publicKeyToDID(other.publicKey));
+    await w.publish(w.seed, 1);
+    expect(await refusedMessage(joinHubConfigV2(path, otherCode, LOCAL))).toContain("no address");
+  });
+
   it("heals at start: the stored address is replaced by the one in the newest record", async () => {
     const w = await world();
     await w.publish(w.seed, 1);
