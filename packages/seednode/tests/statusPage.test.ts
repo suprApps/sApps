@@ -135,3 +135,32 @@ describe("status page server and file", () => {
     expect(readFileSync(join(d, "status.html"), "utf8")).toContain("Your Seednode is stopped.");
   });
 });
+
+describe("status page edge cases", () => {
+  it("busy without a retry time, or with an unreadable one, says 'in a few minutes' and shows no clock time", () => {
+    for (const nextAttemptAt of [null, "not-a-date"]) {
+      const v = diagnose(report({ tunnel: tunnel({ state: "down", address: null, reason: "rate_limited", nextAttemptAt }) }));
+      expect(v.case).toBe("busy");
+      expect(v.reason).toContain("in a few minutes");
+      expect(v.reason).not.toContain(" at ");
+    }
+  });
+  it("an unreadable update time leaves the 'Checked at' time empty and a given refresh time is used", () => {
+    const html = renderStatusPage({ ...report(), updatedAt: "garbage" }, { refreshSeconds: 9 });
+    expect(html).toContain("Checked at . This page");
+    expect(html).toContain('content="9"');
+    expect(html).toContain("every 9 seconds");
+  });
+  it("with no connection code it says so and shows no copy button; the default refresh is 5 seconds", () => {
+    const html = renderStatusPage({ ...report(), joinCode: null });
+    expect(html).toContain("Your connection code shows here when your Seednode is ready.");
+    expect(html).not.toContain('id="copy"');
+    expect(html).toContain('content="5"');
+  });
+  it("a problem outranks a stopped Seednode, and the stopped case names the Start button in Services", () => {
+    expect(diagnose({ ...report({ problem: "other", tunnel: null }), overall: "stopped" }).case).toBe("cannot_start");
+    const v = diagnose(report({ stopped: true }));
+    expect(v.case).toBe("stopped");
+    expect(v.steps.join(" ")).toContain("Services");
+  });
+});
