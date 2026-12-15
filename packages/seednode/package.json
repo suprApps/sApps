@@ -1,6 +1,6 @@
 {
   "name": "@sapps/seednode",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "type": "module",
   "description": "Seednode: acknowledges Hub seat-block purchases over libp2p and keeps the seat count per Hub.",
@@ -19,6 +19,7 @@
     "start": "tsx --tsconfig tsconfig.json src/cli.ts",
     "build:installer": "node installer/build.mjs",
     "check:installer": "node installer/check.mjs",
+    "check:uninstall": "node installer/check-uninstall.mjs",
     "smoke:installer": "node installer/smoke.mjs",
     "clean": "rimraf dist *.tsbuildinfo"
   },

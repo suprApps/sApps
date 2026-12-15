@@ -26,7 +26,13 @@ UninstallDisplayName=sApps Seednode
 [Files]
 Source: "staging\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
+[Icons]
+; The "Is it working?" check: opens the live page when it answers, else the saved page (open-status.cmd, a plain batch file that needs no script permission).
+Name: "{commonprograms}\sApps Seednode\Is my Seednode working?"; Filename: "{app}\open-status.cmd"; IconFilename: "{sys}\shell32.dll"; IconIndex: 220; Flags: runminimized
+Name: "{commonprograms}\sApps Seednode\Remove sApps Seednode"; Filename: "{uninstallexe}"
+
 [Run]
+Filename: "{app}\open-status.cmd"; Description: "Check that my Seednode is working"; Flags: postinstall nowait skipifsilent runminimized
 Filename: "{win}\notepad.exe"; Parameters: """{commonappdata}\sApps\Seednode\status\connection-code.txt"""; Description: "Show my connection code"; Flags: postinstall nowait skipifsilent unchecked; Check: CodeFileReady
 
 [UninstallRun]
@@ -37,6 +43,11 @@ Filename: "{app}\sapps-seednode-tunnel.exe"; Parameters: "uninstall"; RunOnceId:
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
+; Always removed, even when the key is kept: pages and logs that would show an old, wrong answer after a new install.
+Type: filesandordirs; Name: "{commonappdata}\sApps\Seednode\status"
+Type: filesandordirs; Name: "{commonappdata}\sApps\Seednode\logs"
+Type: files; Name: "{commonappdata}\sApps\Seednode\data\cloudflared-quick.yml"
+Type: files; Name: "{commonappdata}\sApps\Seednode\data\cloudflared.pid"
 
 [Code]
 function SetEnvironmentVariableW(Name, Value: String): Boolean;
@@ -48,6 +59,7 @@ var
   RadioAuto, RadioOwn: TNewRadioButton;
   OwnEdit: TNewEdit;
   PurgeData: Boolean;
+  NeedPass: Boolean;
 
 function CodeFilePath: String;
 begin
@@ -87,8 +99,17 @@ begin
     end;
 end;
 
+// The service writes this when the saved passphrase does not open the key. Setup then asks for the passphrase again (and nothing else).
+function SavedPassphraseIsWrong: Boolean;
+var
+  Raw: AnsiString;
+begin
+  Result := LoadStringFromFile(DataRoot + '\status\health.json', Raw) and (Pos('"problem":"bad_passphrase"', String(Raw)) > 0);
+end;
+
 procedure InitializeWizard;
 begin
+  NeedPass := IsUpgrade and SavedPassphraseIsWrong;
   NamePage := CreateInputQueryPage(wpWelcome, 'Name your Seednode',
     'What should we call it?',
     'Use letters, numbers, dots, dashes or underscores, for example: shop-seednode');
@@ -98,6 +119,8 @@ begin
   PassPage := CreateInputQueryPage(NamePage.ID, 'Choose a passphrase',
     'It locks your Seednode''s secret key.',
     'Use at least 10 characters. Write it down and keep it safe: nobody can recover it for you.');
+  if NeedPass then
+    PassPage.SubCaptionLabel.Caption := 'Your Seednode could not open its key. Type the passphrase you chose when you first set it up.';
   PassPage.Add('Passphrase:', True);
   PassPage.Add('Type it again:', True);
 
@@ -127,7 +150,7 @@ end;
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   // An upgrade keeps the answers from the first install.
-  Result := IsUpgrade and ((PageID = NamePage.ID) or (PageID = PassPage.ID) or (PageID = AddrPage.ID));
+  Result := IsUpgrade and ((PageID = NamePage.ID) or ((PageID = PassPage.ID) and not NeedPass) or (PageID = AddrPage.ID));
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -270,6 +293,9 @@ begin
     Restrict(DataRoot + '\secrets');
     Restrict(DataRoot + '\keys');
     WriteConfig;
+  end;
+  if (not IsUpgrade) or NeedPass then
+  begin
     // The passphrase goes to the child in its environment only, then is cleared. It is never on a command line or in a file in clear.
     SetEnvironmentVariableW('SAPPS_NEW_PASS', PassPage.Values[0]);
     try
@@ -279,6 +305,8 @@ begin
       SetEnvironmentVariableW('SAPPS_NEW_PASS', '');
     end;
   end;
+  ForceDirectories(DataRoot + '\logs'); // the logs folder is removed with the program, even when the key is kept
+  ForceDirectories(DataRoot + '\status');
   if IsUpgrade then MoveTunnelToService;
   // Replace the services if older ones are there (errors ignored), then install and start. The tunnel goes first so the name is ready when the Seednode looks.
   Tun := ExpandConstant('{app}\sapps-seednode-tunnel.exe');
@@ -310,13 +338,15 @@ end;
 function InitializeUninstall: Boolean;
 begin
   Result := True;
+  // Default (Yes, and silent uninstall) keeps the key, so a later install gives the same connection code.
   if UninstallSilent then
     PurgeData := ExpandConstant('{param:PURGE|0}') = '1'
   else
-    PurgeData := MsgBox('Also delete your Seednode''s secret key, settings and logs?'#13#10#13#10 +
-      'If you choose Yes, this Seednode''s identity is gone for good. Hubs that use it will have to be set up again, and this cannot be undone.'#13#10#13#10 +
-      'Choose No to keep them, for example if you plan to install again.',
-      mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+    PurgeData := MsgBox('sApps Seednode will be removed from this computer.'#13#10#13#10 +
+      'Do you want to keep your Seednode''s key and settings?'#13#10#13#10 +
+      'Choose Yes if you may install it again later. Your connection code then stays the same.'#13#10 +
+      'Choose No if you are finished with this Seednode. Everything is removed.',
+      mbConfirmation, MB_YESNO or MB_DEFBUTTON1) = IDNO;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

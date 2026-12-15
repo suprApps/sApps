@@ -143,6 +143,7 @@ export async function stage() {
   copyFileSync(winsw, join(staging, "sapps-seednode-tunnel.exe"));
   copyFileSync(join(here, "sapps-seednode-tunnel.xml"), join(staging, "sapps-seednode-tunnel.xml"));
   copyFileSync(join(here, "cloudflared-quick.yml"), join(staging, "cloudflared-quick.yml"));
+  copyFileSync(join(here, "open-status.cmd"), join(staging, "open-status.cmd")); // the "Is my Seednode working?" shortcut runs it
   copyFileSync(join(here, "seednode.config.template.json"), join(staging, "app", "seednode.config.template.json"));
   copyFileSync(findSqliteAddon(), join(staging, "app", "native", "win32-x64.node"));
   copyFileSync(findDataChannelAddon(), join(staging, "app", "native", "node_datachannel.node"));

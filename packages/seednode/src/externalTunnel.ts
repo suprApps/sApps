@@ -178,6 +178,7 @@ export class ExternalTunnelWatcher {
   }
 
   private async metricsDown(): Promise<void> {
+    const wasUp = this.verifiedHost !== null;
     this.seenHost = null;
     this.verifiedHost = null;
     this.misses = 0;
@@ -185,7 +186,10 @@ export class ExternalTunnelWatcher {
     if (this.stopped) return;
     if (svc === "missing") return this.down("cannot_start", "The tunnel service is not installed.");
     const why = this.logReason();
-    if (why) return this.problem(why.reason, why.line);
+    // A tunnel that was up and is gone now, or whose service is stopped, is down at once (the first poll after it died: within about 2-4 s).
+    if (why && !wasUp) return this.problem(why.reason, why.line);
+    // Boot grace stays for a tunnel that was never up (the service may still be starting).
+    if (wasUp) return this.down(why?.reason ?? "exited", (svc as string) === "stopped" ? "The tunnel service is stopped." : "The tunnel does not answer.");
     // The service may just be starting (a reboot, or a restart after a crash): give it a moment before saying down.
     if (Date.now() - this.startedAt < this.grace()) return this.set({ state: "starting", address: null, reason: null });
     this.down("exited", svc === "stopped" ? "The tunnel service is stopped." : "The tunnel does not answer.");
