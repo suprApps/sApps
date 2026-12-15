@@ -1,6 +1,6 @@
 {
   "name": "@sapps/seednode",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "type": "module",
   "description": "Seednode: acknowledges Hub seat-block purchases over libp2p and keeps the seat count per Hub.",

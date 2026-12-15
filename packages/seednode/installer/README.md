@@ -46,7 +46,7 @@ Both choices write the same JSON, for the "Is it working?" check (next milestone
 
 ## "Is my Seednode working?" (the check)
 
-How the customer opens it: Start menu > sApps Seednode > **Is my Seednode working?** (also a tick box on the last setup page). It runs `open-status.cmd` (a batch file, no PowerShell): the live page `http://127.0.0.1:4199/` when the Seednode answers there, else the saved page `C:\ProgramData\sApps\Seednode\status\status.html` (rewritten every 5 s; turns red by itself when it is older than 30 s). The page refreshes every 5 s, shows the Seednode name, "Safety limits: on" and the connection code with a Copy button. No external font, script or picture.
+How the customer opens it: Start menu > sApps Seednode > **Is my Seednode working** (no "?": Windows forbids it in a shortcut name) (also a tick box on the last setup page). It runs `open-status.cmd` (a batch file, no PowerShell): the live page `http://127.0.0.1:4199/` when the Seednode answers there, else the saved page `C:\ProgramData\sApps\Seednode\status\status.html` (rewritten every 5 s; turns red by itself when it is older than 30 s). The page refreshes every 5 s, shows the Seednode name, "Safety limits: on" and the connection code with a Copy button. No external font, script or picture.
 
 | Page | Cause (found by code) | Fix shown |
 |---|---|---|

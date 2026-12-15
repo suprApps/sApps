@@ -41,8 +41,9 @@ check(".iss Automatic = quick tunnel (own service) on a local ws listener; own a
 check("build.mjs pins cloudflared with a SHA-256", /cloudflared: \{[^}]*sha256: "[0-9a-f]{64}"/.test(readFileSync(join(here, "build.mjs"), "utf8")));
 check("config template sets no limit fields (safe defaults stay on)", !/"(limits|relay|seats|statusAllow)"/.test(tpl));
 check("config template holds no passphrase", !/pass/i.test(tpl));
-check(".iss has the Start menu shortcut 'Is my Seednode working?' and offers it on the finish page", /Name: "\{commonprograms\}\\sApps Seednode\\Is my Seednode working\?"/.test(iss) && /Filename: "\{app\}\\open-status\.cmd"; Description: "Check that my Seednode is working"; Flags: postinstall/.test(iss));
+check(".iss has the Start menu shortcut 'Is my Seednode working' and offers it on the finish page", /Name: "\{commonprograms\}\\sApps Seednode\\Is my Seednode working"/.test(iss) && /Filename: "\{app\}\\open-status\.cmd"; Description: "Check that my Seednode is working"; Flags: postinstall/.test(iss));
 check("open-status.cmd tries the live page first, then the saved file; no PowerShell", /127\.0\.0\.1:4199\/health/.test(readFileSync(join(here, "open-status.cmd"), "utf8")) && /status\\status\.html/.test(readFileSync(join(here, "open-status.cmd"), "utf8")) && !/powershell/i.test(readFileSync(join(here, "open-status.cmd"), "utf8").replace(/^rem .*$/gim, "")));
 check("build.mjs stages open-status.cmd", /open-status\.cmd/.test(build));
 check(".iss asks for the passphrase again (only) when the service says the saved one is wrong", /SavedPassphraseIsWrong/.test(code) && /\(PageID = PassPage\.ID\) and not NeedPass/.test(code) && /\(not IsUpgrade\) or NeedPass/.test(code));
+check(".iss shortcut and file names use no character Windows forbids (\\ / : * ? \" < > |) in the last part", [...iss.matchAll(/^Name: "([^"]+)"/gm)].every((m) => !/[\/:*?<>|]/.test(m[1].split("\\").pop())));
 process.exit(results.every(Boolean) ? 0 : 1);
