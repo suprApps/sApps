@@ -14,6 +14,7 @@
  */
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { Resolver } from "node:dns/promises";
+import { request as httpsRequest } from "node:https";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
@@ -129,11 +130,15 @@ export const tunnelAddress = (host: string): string => `/dns4/${host}/tcp/443/tl
  * Windows and home routers keep for minutes, so the self-check (and any dial from this PC) would fail long after the name works.
  * So first ask public resolvers directly; only then use the normal path.
  */
-export const defaultDnsReady: DnsReadyFn = async (host) => {
+/** The IPv4 addresses public resolvers (1.1.1.1, 8.8.8.8) give for `host`, or [] when they do not know it yet. Never uses the PC's own resolver or its cache. */
+export type PublicResolveFn = (host: string) => Promise<string[]>;
+export const resolvePublic: PublicResolveFn = async (host) => {
   const r = new Resolver({ timeout: 2_000, tries: 1 });
   r.setServers(["1.1.1.1", "8.8.8.8"]);
-  try { return (await r.resolve4(host)).length > 0; } catch { return false; }
+  try { return await r.resolve4(host); } catch { return []; }
 };
+
+export const defaultDnsReady: DnsReadyFn = async (host) => (await resolvePublic(host)).length > 0;
 
 /**
  * The Seednode's WebSocket listener (@libp2p/websockets 10) answers a plain GET with 400 "Only WebSocket connections are supported": that is the
@@ -143,7 +148,38 @@ export const defaultDnsReady: DnsReadyFn = async (host) => {
 export const SEEDNODE_GET_REPLY = "Only WebSocket connections are supported";
 export const isSeednodeReply = (status: number, body: string): boolean => status === 400 && body.trim() === SEEDNODE_GET_REPLY;
 
-export const defaultCheck: CheckFn = async (host, timeoutMs) => {
+type HttpLike = { request: typeof httpsRequest };
+
+/**
+ * GET https://<host>/ but connect to `ip` (from public DNS) instead of asking the PC's resolver. TLS name and Host header stay `host`.
+ * Why: the PC's resolver may have cached "no such name" from before the name was published, for up to 15 minutes.
+ * `mod` and `port` are for tests (plain http on a local port).
+ */
+export function checkVia(host: string, ip: string, timeoutMs: number, mod: HttpLike = { request: httpsRequest }, port = 443): Promise<boolean> {
+  return new Promise((ok) => {
+    const req = mod.request(
+      {
+        host, port, path: "/", method: "GET", headers: { connection: "close" }, timeout: timeoutMs,
+        lookup: ((_h: string, o: { all?: boolean }, cb: (...a: unknown[]) => void) => (o?.all ? cb(null, [{ address: ip, family: 4 }]) : cb(null, ip, 4))) as never,
+      },
+      (res) => {
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (c: string) => { if (body.length < 4_096) body += c; });
+        res.on("end", () => ok(isSeednodeReply(res.statusCode ?? 0, body.slice(0, 4_096))));
+        res.on("error", () => ok(false));
+      },
+    );
+    req.on("timeout", () => req.destroy());
+    req.on("error", () => ok(false));
+    req.end();
+  });
+}
+
+/** The public check: through the publicly resolved IP when public DNS knows the name, else the normal path (the OS resolver). */
+export const makeCheck = (resolve: PublicResolveFn, via: typeof checkVia = checkVia): CheckFn => async (host, timeoutMs) => {
+  const ip = (await resolve(host))[0];
+  if (ip) return via(host, ip, timeoutMs);
   try {
     const res = await fetch(`https://${host}/`, { signal: AbortSignal.timeout(timeoutMs), redirect: "manual", headers: { connection: "close" } });
     return isSeednodeReply(res.status, (await res.text()).slice(0, 4_096));
@@ -151,6 +187,8 @@ export const defaultCheck: CheckFn = async (host, timeoutMs) => {
     return false;
   }
 };
+
+export const defaultCheck: CheckFn = makeCheck(resolvePublic);
 
 const defaultSpawn: SpawnFn = (file, args) =>
   spawn(file, args, {
