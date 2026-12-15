@@ -60,6 +60,7 @@ var
   OwnEdit: TNewEdit;
   PurgeData: Boolean;
   NeedPass: Boolean;
+  OwnHelp: TNewStaticText;
 
 function CodeFilePath: String;
 begin
@@ -145,12 +146,116 @@ begin
   OwnEdit.Top := ScaleY(66);
   OwnEdit.Width := AddrPage.SurfaceWidth - ScaleX(20);
   OwnEdit.Text := '';
+  OwnHelp := TNewStaticText.Create(AddrPage);
+  OwnHelp.Parent := AddrPage.Surface;
+  OwnHelp.Left := ScaleX(20);
+  OwnHelp.Top := ScaleY(92);
+  OwnHelp.Width := AddrPage.SurfaceWidth - ScaleX(20);
+  OwnHelp.Height := ScaleY(100);
+  OwnHelp.AutoSize := False;
+  OwnHelp.WordWrap := True;
+  OwnHelp.Caption := 'Use this when a tunnel or proxy on this PC already gives you a public address. Type that address, for example: /dns4/seed.example.com/tcp/443/tls/ws'#13#10#13#10 +
+    'After setup, point your tunnel or proxy at http://127.0.0.1:4100'#13#10 +
+    'No router port and no firewall change is needed.';
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   // An upgrade keeps the answers from the first install.
   Result := IsUpgrade and ((PageID = NamePage.ID) or ((PageID = PassPage.ID) and not NeedPass) or (PageID = AddrPage.ID));
+end;
+
+// The own address must be one the Seednode accepts: /dns4/<public name>/tcp/<port>/tls/ws. Returns '' when fine, else the plain message.
+// Same rules as isPublicSeednodeAddr (packages/p2p-core) and the Seednode's announce check; check.mjs runs a copy of these rules against a table.
+function IsPublicName(const H: String): Boolean;
+var
+  I, Len, Dots, LabelLen: Integer;
+  C: String;
+begin
+  Result := False;
+  Len := Length(H);
+  if (Len < 4) or (Len > 253) then Exit;
+  Dots := 0;
+  LabelLen := 0;
+  for I := 1 to Len do
+  begin
+    C := Copy(H, I, 1);
+    if C = '.' then
+    begin
+      if (LabelLen = 0) or (Copy(H, I - 1, 1) = '-') then Exit;
+      Dots := Dots + 1;
+      LabelLen := 0;
+    end
+    else
+    begin
+      if Pos(C, 'abcdefghijklmnopqrstuvwxyz0123456789-') = 0 then Exit;
+      if (C = '-') and (LabelLen = 0) then Exit;
+      LabelLen := LabelLen + 1;
+      if LabelLen > 63 then Exit;
+    end;
+  end;
+  if (Dots = 0) or (LabelLen < 2) or (Copy(H, Len, 1) = '-') then Exit;
+  if not OnlyChars(Copy(H, Len - LabelLen + 1, LabelLen), 'abcdefghijklmnopqrstuvwxyz') then Exit;
+  if Pos('|' + Copy(H, Len - LabelLen + 1, LabelLen) + '|', '|local|localhost|localdomain|internal|intranet|lan|home|corp|private|invalid|example|test|arpa|') > 0 then Exit;
+  Result := True;
+end;
+
+function OwnAddressText: String;
+begin
+  Result := Lowercase(Trim(OwnEdit.Text));
+end;
+
+function CheckOwnAddress(const S: String): String;
+var
+  Rest, Host, PortText: String;
+  I, Port: Integer;
+begin
+  Result := '';
+  if (S = '') or (Length(S) > 300) or not OnlyChars(S, 'abcdefghijklmnopqrstuvwxyz0123456789/._:-') then
+  begin
+    Result := 'Type your address the way it was given to you, for example /dns4/seed.example.com/tcp/443/tls/ws';
+    Exit;
+  end;
+  if (Copy(S, 1, 6) <> '/dns4/') and (Copy(S, 1, 6) <> '/dns6/') then
+  begin
+    Result := 'The address must start with /dns4/ followed by a name such as seed.example.com. A number address (IP) does not work.';
+    Exit;
+  end;
+  if Pos('/p2p/', S) > 0 then
+  begin
+    Result := 'Remove the /p2p/ part and everything after it. Your Seednode adds its own ID.';
+    Exit;
+  end;
+  Rest := Copy(S, 7, Length(S));
+  I := Pos('/', Rest);
+  if I = 0 then Host := Rest else Host := Copy(Rest, 1, I - 1);
+  if not IsPublicName(Host) then
+  begin
+    Result := 'The name in your address must be a public name, such as seed.example.com. Names like localhost, .local and number addresses do not work.';
+    Exit;
+  end;
+  if I = 0 then Rest := '' else Rest := Copy(Rest, I, Length(Rest));
+  if Copy(Rest, 1, 5) <> '/tcp/' then
+  begin
+    Result := 'After the name, the address needs /tcp/ and a port number, for example /dns4/seed.example.com/tcp/443/tls/ws';
+    Exit;
+  end;
+  Rest := Copy(Rest, 6, Length(Rest));
+  I := Pos('/', Rest);
+  if I = 0 then PortText := Rest else PortText := Copy(Rest, 1, I - 1);
+  if I = 0 then Rest := '' else Rest := Copy(Rest, I, Length(Rest));
+  Port := StrToIntDef(PortText, 0);
+  if (Length(PortText) > 5) or not OnlyChars(PortText, '0123456789') or (Port < 1) or (Port > 65535) then
+  begin
+    Result := 'The port number must be between 1 and 65535. Most addresses use 443.';
+    Exit;
+  end;
+  if Rest = '/ws' then
+    Result := 'The address must end in /tls/ws (the secure kind). A plain /ws address does not work.'
+  else if Rest = '' then
+    Result := 'A plain TCP address does not work yet. Use an address that ends in /tls/ws, given by your tunnel or proxy.'
+  else if Rest <> '/tls/ws' then
+    Result := 'The address must end in /tls/ws, for example /dns4/seed.example.com/tcp/443/tls/ws';
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -180,10 +285,9 @@ begin
   end
   else if CurPageID = AddrPage.ID then
   begin
-    if RadioOwn.Checked and ((Length(OwnEdit.Text) > 300) or (Copy(OwnEdit.Text, 1, 1) <> '/') or not OnlyChars(OwnEdit.Text,
-      'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._:-')) then
+    if RadioOwn.Checked and (CheckOwnAddress(OwnAddressText) <> '') then
     begin
-      MsgBox('Type your address the way it was given to you. It starts with a slash, for example /dns4/seed.example.com/tcp/443/tls/ws', mbError, MB_OK);
+      MsgBox(CheckOwnAddress(OwnAddressText), mbError, MB_OK);
       Result := False;
     end;
   end;
@@ -229,6 +333,18 @@ begin
     SaveStringToFile(DataRoot + '\config\seednode.json', AnsiString(Text), False);
 end;
 
+// 0.1.6 and older wrote a plain-TCP listener on 0.0.0.0 for an own address. The address is a tls/ws one, so the listener becomes the local ws one the tunnel or proxy reaches.
+procedure MoveOwnAddressToWs;
+var
+  Raw: AnsiString;
+  Text: String;
+begin
+  if not LoadStringFromFile(DataRoot + '\config\seednode.json', Raw) then Exit;
+  Text := String(Raw);
+  if (Pos('"announceAddrs"', Text) > 0) and (StringChangeEx(Text, '"/ip4/0.0.0.0/tcp/4100"', '"/ip4/127.0.0.1/tcp/4100/ws"', True) > 0) then
+    SaveStringToFile(DataRoot + '\config\seednode.json', AnsiString(Text), False);
+end;
+
 function UsesTunnelService: Boolean;
 var
   Raw: AnsiString;
@@ -256,9 +372,9 @@ begin
   Tpl := String(Raw);
   if RadioOwn.Checked then
   begin
-    // Own address: listen on the network and announce the address given.
-    Listen := '/ip4/0.0.0.0/tcp/4100';
-    Extra := ', "announceAddrs": ["' + OwnEdit.Text + '"], "health": {"port": 4199, "statusFile": "../status/health.json"}';
+    // Own address: a tunnel or proxy on this PC gives the public (tls/ws) address and forwards to this local listener. No router port, no firewall rule.
+    Listen := '/ip4/127.0.0.1/tcp/4100/ws';
+    Extra := ', "announceAddrs": ["' + OwnAddressText + '"], "health": {"port": 4199, "statusFile": "../status/health.json"}';
   end
   else
   begin
@@ -307,7 +423,11 @@ begin
   end;
   ForceDirectories(DataRoot + '\logs'); // the logs folder is removed with the program, even when the key is kept
   ForceDirectories(DataRoot + '\status');
-  if IsUpgrade then MoveTunnelToService;
+  if IsUpgrade then
+  begin
+    MoveTunnelToService;
+    MoveOwnAddressToWs;
+  end;
   // Replace the services if older ones are there (errors ignored), then install and start. The tunnel goes first so the name is ready when the Seednode looks.
   Tun := ExpandConstant('{app}\sapps-seednode-tunnel.exe');
   Exec(Svc, 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code);

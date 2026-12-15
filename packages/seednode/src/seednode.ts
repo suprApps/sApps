@@ -260,7 +260,7 @@ export async function startSeednode(config: SeednodeConfig): Promise<Seednode> {
         port: config.health.port, statusFile: config.health.statusFile,
         report: () => {
           const tunnel = supervisor?.getStatus() ?? null;
-          return buildReport({ did, version: PACKAGE_VERSION, addr: listAddrs()[0] ?? null, joinCode: connectionCode, tunnel, name: config.seednodeId, internet, healthPortBusy: Boolean(health?.listenError) }, now());
+          return buildReport({ did, version: PACKAGE_VERSION, addr: listAddrs()[0] ?? null, joinCode: connectionCode, tunnel, name: config.seednodeId, internet, healthPortBusy: Boolean(health?.listenError), ownAddress: !hasTunnel && Boolean(config.announceAddrs?.length) }, now());
         },
       });
       // A busy health port must not stop the Seednode: the status file still works.

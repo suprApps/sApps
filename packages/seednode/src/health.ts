@@ -34,16 +34,18 @@ export type HealthReport = {
   internet: boolean | null;
   /** The status page port is taken by another program. */
   healthPortBusy: boolean;
+  /** The owner gave their own public address (no tunnel of ours runs). Not checked from outside: the page says so. */
+  ownAddress?: boolean;
 };
 
 /** `port` is null when the endpoint could not listen (port busy): the status file still works, and the Seednode keeps running. */
 export type HealthServer = { readonly port: number | null; readonly listenError: string | null; update(): void; stop(): Promise<void> };
 
-export function buildReport(base: { did: string; version: string; addr: string | null; tunnel: TunnelStatus | null; joinCode?: string | null; name?: string; problem?: StartupProblem | null; internet?: boolean | null; healthPortBusy?: boolean }, now: Date): HealthReport {
+export function buildReport(base: { did: string; version: string; addr: string | null; tunnel: TunnelStatus | null; joinCode?: string | null; name?: string; problem?: StartupProblem | null; internet?: boolean | null; healthPortBusy?: boolean; ownAddress?: boolean }, now: Date): HealthReport {
   const overall = base.problem ? "problem" : !base.tunnel ? "ok" : base.tunnel.state === "up" ? "ok" : base.tunnel.state === "down" ? "down" : "starting";
   return {
     overall, seednodeDid: base.did, version: base.version, address: base.addr, joinCode: base.joinCode ?? null, tunnel: base.tunnel, updatedAt: now.toISOString(),
-    name: base.name ?? "", problem: base.problem ?? null, internet: base.internet ?? null, healthPortBusy: base.healthPortBusy ?? false,
+    name: base.name ?? "", problem: base.problem ?? null, internet: base.internet ?? null, healthPortBusy: base.healthPortBusy ?? false, ownAddress: base.ownAddress ?? false,
   };
 }
 

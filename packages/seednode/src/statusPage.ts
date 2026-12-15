@@ -61,6 +61,9 @@ export function diagnose(r: HealthReport): Verdict {
       steps: [RESTART, "If it is still red, close programs you do not need, then restart again."] };
   }
   const t = r.tunnel;
+  if (!t && r.ownAddress) {
+    return { color: "green", case: "working", title: "Your Seednode is working", reason: "Your Seednode is running. Others reach it at the address you gave. Keep the program that gives you that address running.", steps: [] };
+  }
   if (!t || t.state === "up") {
     return { color: "green", case: "working", title: "Your Seednode is working", reason: "Your Hubs and devices can reach it right now. You do not need to do anything.", steps: [] };
   }

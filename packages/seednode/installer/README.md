@@ -29,7 +29,7 @@ Everything else is a default. Abuse limits are on: the config sets no `limits`, 
 - Cloudflare gives quick tunnels no uptime promise and limits how many can be made (HTTP 429 after many in a short time). The owner's own named tunnel or a sApps-run stable name is the upgrade.
 - cloudflared gets its own settings file (`cloudflared-quick.yml` in the program folder, no routes). Without it, cloudflared reads `%USERPROFILE%\.cloudflared\config.yml`, and a named tunnel's routes there make every request answer 404.
 
-**I have my own address** (advanced) listens on `0.0.0.0:4100` and announces the address typed. No tunnel runs. Use it with your own named tunnel, reverse proxy or opened port.
+**I have my own address** (advanced) listens on `127.0.0.1:4100/ws` and announces the address typed. No tunnel of ours runs. Use it with your own named tunnel or reverse proxy on the same PC and point it at `http://127.0.0.1:4100`. No router port and no firewall rule. The address must be `/dns4/<public name>/tcp/<port>/tls/ws` (the Seednode and the address records accept nothing else). Setup refuses a plain `/ws`, a plain TCP address, an IP, `localhost`, `.local` names, a `/p2p/` part or a bad port, with a plain message. An upgrade from 0.1.6 or older rewrites the old `0.0.0.0:4100` listener of an own-address config to the ws one. The page says "working" while it listens; it does not check from outside that the address answers (follow-up).
 
 ## Health report
 

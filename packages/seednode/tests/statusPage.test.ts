@@ -16,9 +16,9 @@ const NOW = new Date("2026-12-15T12:00:00Z");
 const tunnel = (p: Partial<TunnelStatus> = {}): TunnelStatus => ({
   state: "up", host: "x.trycloudflare.com", address: "/dns4/x.trycloudflare.com/tcp/443/tls/ws", changedAt: NOW.toISOString(), lastError: "C:\\secret\\path", starts: 1, reason: null, nextAttemptAt: null, ...p,
 });
-const report = (p: { tunnel?: TunnelStatus | null; problem?: StartupProblem; internet?: boolean | null; healthPortBusy?: boolean; stopped?: boolean } = {}): HealthReport => {
+const report = (p: { tunnel?: TunnelStatus | null; problem?: StartupProblem; internet?: boolean | null; healthPortBusy?: boolean; stopped?: boolean; ownAddress?: boolean } = {}): HealthReport => {
   const r = buildReport({ did: DID, version: "0.1.5", addr: "/dns4/x.trycloudflare.com/tcp/443/tls/ws/p2p/12D3KooWabc", joinCode: CODE, tunnel: "tunnel" in p ? p.tunnel! : tunnel(), name: "shop-seednode",
-    ...(p.problem ? { problem: p.problem } : {}), ...(p.internet !== undefined ? { internet: p.internet } : {}), ...(p.healthPortBusy ? { healthPortBusy: true } : {}) }, NOW);
+    ...(p.problem ? { problem: p.problem } : {}), ...(p.internet !== undefined ? { internet: p.internet } : {}), ...(p.healthPortBusy ? { healthPortBusy: true } : {}), ...(p.ownAddress ? { ownAddress: true } : {}) }, NOW);
   return p.stopped ? { ...r, overall: "stopped" } : r;
 };
 
@@ -28,6 +28,10 @@ const visibleText = (html: string): string => html.replace(/<script[\s\S]*?<\/sc
 const cases: Array<[string, HealthReport, string, string, string]> = [
   ["healthy", report(), "green", "working", "Your Seednode is working"],
   ["own address, no tunnel", report({ tunnel: null }), "green", "working", "Your Seednode is working"],
+  ["own address given, listening", report({ tunnel: null, ownAddress: true }), "green", "working", "Others reach it at the address you gave"],
+  ["own address, bad passphrase stays red", report({ tunnel: null, ownAddress: true, problem: "bad_passphrase" }), "red", "bad_passphrase", "type your passphrase again"],
+  ["own address, stopped stays red", report({ tunnel: null, ownAddress: true, stopped: true }), "red", "stopped", "Your Seednode is stopped."],
+  ["own address, status port busy stays red", report({ tunnel: null, ownAddress: true, healthPortBusy: true }), "red", "status_port_busy", "Another program is using the number 4199"],
   ["public address down", report({ tunnel: tunnel({ state: "down", address: null, reason: "exited" }), internet: true }), "red", "address_down", "Restart this computer."],
   ["service stopped", report({ tunnel: tunnel({ state: "down", address: null, reason: "exited" }) }), "red", "address_down", "Restart this computer."],
   ["no internet (probe)", report({ tunnel: tunnel({ state: "down", address: null, reason: "exited" }), internet: false }), "red", "no_internet", "Check that Wi-Fi is on"],
@@ -54,7 +58,7 @@ describe("status page wording", () => {
   });
 
   it("a 429 says when it will try again, as HH:MM", () => {
-    expect(renderStatusPage(cases[6]![1])).toMatch(/again by itself at \d{1,2}:\d{2}/);
+    expect(renderStatusPage(cases.find((c) => c[0] === "busy (429)")![1])).toMatch(/again by itself at \d{1,2}:\d{2}/);
   });
 
   it("no case holds jargon or a secret", () => {

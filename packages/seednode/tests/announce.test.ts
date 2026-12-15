@@ -35,6 +35,15 @@ describe("announceAddrs", () => {
     expect(seed.node.getMultiaddrs().some((a) => a.toString().includes("/ip4/127.0.0.1/tcp/") && a.toString().endsWith(`/ws/p2p/${seed.node.peerId.toString()}`))).toBe(true);
   });
 
+  it("the health page marks an own address (no tunnel of ours), so it shows green and says so", async () => {
+    const d = tmp();
+    const seed = await startSeednode({ ...base(d), announceAddrs: ["/dns4/seed.daup.co.za/tcp/443/tls/ws"], health: { port: 0, statusFile: join(d, "status", "health.json") } });
+    seeds.push(seed);
+    const r = await fetch(`http://127.0.0.1:${seed.healthPort}/health`);
+    const body = (await r.json()) as { ownAddress: boolean; tunnel: unknown; overall: string };
+    expect(body).toMatchObject({ ownAddress: true, tunnel: null, overall: "ok" });
+  });
+
   it("without announceAddrs the listen addresses are reported as before", async () => {
     const seed = await startSeednode(base(tmp()));
     seeds.push(seed);
