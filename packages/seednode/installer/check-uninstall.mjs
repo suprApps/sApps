@@ -30,7 +30,7 @@ check("'No, remove everything' deletes C:\\ProgramData\\sApps\\Seednode and the 
 check("silent uninstall keeps the key unless /PURGE=1 is given", /UninstallSilent[\s\S]*\{param:PURGE\|0\}'\) = '1'/.test(code));
 check("the question is plain: keep key and settings? Yes is the default and keeps them", /Do you want to keep your Seednode''s key and settings\?/.test(code) && /MB_DEFBUTTON1\) = IDNO/.test(code));
 check("the question has no scary words", !/(gone for good|cannot be undone|destroy|danger|warning)/i.test(code.slice(code.indexOf("function InitializeUninstall"))));
-check("Start menu shortcuts are made with [Icons] (Windows removes them with the program)", /\{commonprograms\}\\sApps Seednode\\Is my Seednode working\?/.test(icons) && /\{uninstallexe\}/.test(icons));
+check("Start menu shortcuts are made with [Icons] (Windows removes them with the program)", /\{commonprograms\}\\sApps Seednode\\Is my Seednode working"/.test(icons) && /\{uninstallexe\}/.test(icons));
 check("the shortcut runs a .cmd, not a PowerShell script", /open-status\.cmd/.test(icons) && !/powershell|\.ps1/i.test(icons));
 check("the installer makes no registry keys of its own", !/^\[Registry\]/m.test(iss));
 check("the installer makes no scheduled tasks", !/schtasks|\[Tasks\]|Register-ScheduledTask/i.test(everything.replace(/^\[Tasks\]\s*$/m, "")));
@@ -43,7 +43,7 @@ By hand, on the test laptop, after Remove (answer "No" to keep-the-key to test t
   1. Win+R, services.msc: no "sApps Seednode" and no "sApps Seednode tunnel" (sapps-seednode, sapps-seednode-tunnel).     sc.exe query sapps-seednode  ->  error 1060
   2. File Explorer: C:\\Program Files\\sApps Seednode does not exist.
   3. File Explorer: C:\\ProgramData\\sApps does not exist (with "Yes, keep my key": only config, data, keys, secrets remain under C:\\ProgramData\\sApps\\Seednode; status and logs are gone).
-  4. Start menu: no "sApps Seednode" folder, no "Is my Seednode working?".
+  4. Start menu: no "sApps Seednode" folder, no "Is my Seednode working".
   5. Task Manager > Details: no node.exe or cloudflared.exe from the sApps folder.
   6. Settings > Apps: sApps Seednode is not listed.
   7. netstat -ano | findstr "4100 4198 4199": nothing is listening.

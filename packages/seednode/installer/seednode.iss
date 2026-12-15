@@ -28,7 +28,7 @@ Source: "staging\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
 ; The "Is it working?" check: opens the live page when it answers, else the saved page (open-status.cmd, a plain batch file that needs no script permission).
-Name: "{commonprograms}\sApps Seednode\Is my Seednode working?"; Filename: "{app}\open-status.cmd"; IconFilename: "{sys}\shell32.dll"; IconIndex: 220; Flags: runminimized
+Name: "{commonprograms}\sApps Seednode\Is my Seednode working"; Filename: "{app}\open-status.cmd"; IconFilename: "{sys}\shell32.dll"; IconIndex: 220; Flags: runminimized
 Name: "{commonprograms}\sApps Seednode\Remove sApps Seednode"; Filename: "{uninstallexe}"
 
 [Run]
