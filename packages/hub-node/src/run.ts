@@ -18,9 +18,10 @@ import { dirname, isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { VerticalSchema } from "@sapps/shared-schemas";
-import { P2PCoreConfigSchema } from "@sapps/p2p-core";
+import { DEFAULT_DIRECTORY_PEERS, P2PCoreConfigSchema } from "@sapps/p2p-core";
 import { bootstrapOwner, createHub, getActiveHubUser, getHubPublicProfile, OwnerAlreadySet } from "@sapps/hub-tenancy";
 import { startHub, type Hub } from "./startHub.js";
+import { refreshJoinedSeednodes } from "./join.js";
 import { startUiServer, type UiServer } from "./uiServer.js";
 import { startPublicServer, type PublicServer } from "./publicServer.js";
 
@@ -67,6 +68,10 @@ etwork to have any entry. */
   clientAllow: z.array(z.string().startsWith("did:key:").max(200)).max(100).default([]),
   /** DIDs that may send signed start/stop/restart (/sapps/control/1.0.0). Default: none. A non-empty list also needs a lifecycle executor, which this config cannot name yet, so the Hub refuses to start with one. */
   controlAllow: z.array(z.string().startsWith("did:key:").max(200)).max(100).default([]),
+  /** Directory Seednodes to ask for a Seednode's address when joining with a connection code (multiaddrs ending in /p2p/<id>). The Hub's own Seednodes are asked too. Default (field left out): `DEFAULT_DIRECTORY_PEERS`, the owner's Seednode at seed.daup.co.za. `[]` means none. */
+  directoryPeers: z.array(z.string().startsWith("/").max(512)).max(8).default([...DEFAULT_DIRECTORY_PEERS]),
+  /** DIDs of Seednodes joined with a v2 connection code. Their current address is looked up at every start. Written by `join`. */
+  joinedSeednodes: z.array(z.string().startsWith("did:key:").max(200)).max(8).default([]),
   /** The Seednode that confirms seat purchases (needs `network`); printed by `pnpm -F @sapps/seednode start`. */
   seednode: z.strictObject({
     did: z.string().startsWith("did:key:").max(200),
@@ -141,9 +146,10 @@ export function loadRunConfig(configPath: string): HubRunConfig {
   };
 }
 
-export async function runHub(config: HubRunConfig, env: { SAPPS_KS_PASS?: string | undefined }): Promise<RunningHub> {
+export async function runHub(configIn: HubRunConfig, env: { SAPPS_KS_PASS?: string | undefined }): Promise<RunningHub> {
   const passphrase = env.SAPPS_KS_PASS;
   if (!passphrase) throw new InvalidRunConfig("set SAPPS_KS_PASS to the keystore passphrase");
+  const config = await refreshJoinedSeednodes(configIn);
 
   const hub = await startHub({
     hubId: config.hubId,

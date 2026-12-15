@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { z } from "zod";
-import { NodeLimitsSchema, P2PCoreConfigSchema, RelayLimitsSchema } from "@sapps/p2p-core";
+import { DEFAULT_DIRECTORY_PEERS, NodeLimitsSchema, P2PCoreConfigSchema, RelayLimitsSchema } from "@sapps/p2p-core";
 import { SeatLimitsSchema } from "./registry.js";
 import { startSeednode, type Seednode } from "./seednode.js";
 
@@ -41,6 +41,8 @@ export const SeednodeRunConfigSchema = z.strictObject({
     /** "service": cloudflared runs as its own Windows service (`--metrics 127.0.0.1:<metricsPort>`) and keeps its name when the Seednode restarts. logFile: that service's log, read to say why it is down; relative to this file. */
     z.strictObject({ mode: z.literal("service"), metricsPort: z.number().int().min(1).max(65_535), serviceName: z.string().regex(/^[A-Za-z0-9._-]{1,80}$/).optional(), logFile: z.string().min(1).optional() }),
   ]).optional(),
+  /** Directory peers that store this Seednode's signed address record (multiaddrs ending in /p2p/<id>). Default (field left out): `DEFAULT_DIRECTORY_PEERS`, the owner's Seednode at seed.daup.co.za. `[]` means none. An entry with this Seednode's own peer id is skipped. `network.seednodeEndpoints` are used too. */
+  directoryPeers: z.array(z.string().startsWith("/").max(512)).max(8).default([...DEFAULT_DIRECTORY_PEERS]),
   /** Local health report for the "Is it working?" check. statusFile is relative to this file. */
   health: z.strictObject({ port: z.number().int().min(0).max(65_535), statusFile: z.string().min(1).optional() }).optional(),
 });
@@ -98,7 +100,7 @@ export async function runSeednode(
     createKeyIfMissing: config.createKeyIfMissing, network: config.network, ...(config.relay ? { relay: config.relay } : {}),
     ...(config.limits ? { limits: config.limits } : {}), ...(config.seats ? { seats: config.seats } : {}),
     statusAllow: config.statusAllow, ...(config.tls ? { tls: config.tls } : {}), ...(config.announceHost ? { announceHost: config.announceHost } : {}),
-    ...(config.announceAddrs ? { announceAddrs: config.announceAddrs } : {}),
+    ...(config.announceAddrs ? { announceAddrs: config.announceAddrs } : {}), directoryPeers: config.directoryPeers,
     ...(service ? { tunnelService: { metricsPort: service.metricsPort, ...(service.serviceName ? { serviceName: service.serviceName } : {}), ...(service.logFile ? { logFile: service.logFile } : {}) } } : {}),
     ...(quick && cloudflaredPath ? { tunnel: { cloudflaredPath, ...(defaults.pidFile ? { pidFile: defaults.pidFile } : {}) } } : {}),
     ...(config.health ? { health: config.health } : {}), ...(defaults.onAddrsChange ? { onAddrsChange: defaults.onAddrsChange } : {}),

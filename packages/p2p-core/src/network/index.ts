@@ -17,3 +17,5 @@ export * from "./monitor.js";
 export * from "./control.js";
 export * from "./turn.js";
 export * from "./joinCode.js";
+export * from "./connectionCode.js";
+export * from "./addrRecord.js";
