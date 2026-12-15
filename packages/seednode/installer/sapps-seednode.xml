@@ -1,0 +1,26 @@
+<!-- WinSW service definition. Installed next to sapps-seednode.exe (WinSW) in the program folder.
+     No secret here: the Seednode reads its own protected file (see src/serviceMain.ts). -->
+<service>
+  <id>sapps-seednode</id>
+  <name>sApps Seednode</name>
+  <description>Lets your sApps Hub and its devices find each other. Starts by itself and restarts if it stops.</description>
+  <executable>%BASE%\node.exe</executable>
+  <arguments>"%BASE%\app\seednode.mjs" --config "%ProgramData%\sApps\Seednode\config\seednode.json"</arguments>
+  <workingdirectory>%BASE%</workingdirectory>
+  <startmode>Automatic</startmode>
+  <!-- Start after Windows has its network and DNS up. Normal Automatic start, not delayed: delayed start made a reboot wait about 2 more minutes. -->
+  <depend>Dnscache</depend>
+  <depend>NlaSvc</depend>
+  <!-- First three failures: back in 2 s. After that 30 s, so a crash loop does not spin. resetfailure starts the count again. -->
+  <onfailure action="restart" delay="2 sec"/>
+  <onfailure action="restart" delay="2 sec"/>
+  <onfailure action="restart" delay="2 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>15 sec</stoptimeout>
+  <logpath>%ProgramData%\sApps\Seednode\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+</service>

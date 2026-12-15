@@ -5,7 +5,15 @@ import { loadSeednodeConfig, parseSeednodeArgs, runSeednode } from "./run.js";
 
 async function main(): Promise<void> {
   const { configPath } = parseSeednodeArgs(process.argv.slice(2));
-  const seed = await runSeednode(loadSeednodeConfig(configPath), process.env);
+  let seedDid = "";
+  const seed = await runSeednode(loadSeednodeConfig(configPath), process.env, {
+    onAddrsChange: (addrs) => {
+      process.stdout.write(`public address now: ${JSON.stringify(addrs)}\n`);
+      const c = seedDid ? joinCodeFromAddrs(seedDid, addrs) : null;
+      if (c) process.stdout.write(`Join code now:\n  ${c}\n`);
+    },
+  });
+  seedDid = seed.did;
   const joinCode = joinCodeFromAddrs(seed.did, seed.addrs);
   process.stdout.write(
     `sApps Seednode started: ${seed.did}\n` +

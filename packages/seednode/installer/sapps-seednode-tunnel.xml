@@ -1,0 +1,36 @@
+<!-- WinSW definition of the tunnel service: cloudflared runs on its own, so a Seednode crash does not end the tunnel or change its public name.
+     Installed as sapps-seednode-tunnel.exe (a copy of WinSW) next to this file. The Seednode reads the name from cloudflared's local metrics port 4198.
+     Not used when the owner brings their own address. No secret here: a quick tunnel has none. -->
+<service>
+  <id>sapps-seednode-tunnel</id>
+  <name>sApps Seednode tunnel</name>
+  <description>Gives your sApps Seednode a public address without opening router ports. Starts by itself and restarts if it stops.</description>
+  <executable>%BASE%\cloudflared.exe</executable>
+  <arguments>tunnel --config "%BASE%\cloudflared-quick.yml" --no-autoupdate --metrics 127.0.0.1:4198 --url http://127.0.0.1:4100</arguments>
+  <workingdirectory>%BASE%</workingdirectory>
+  <startmode>Automatic</startmode>
+  <!-- Start after Windows has its network and DNS up. Normal Automatic start, not delayed: delayed start made a reboot wait about 2 more minutes. -->
+  <depend>Dnscache</depend>
+  <depend>NlaSvc</depend>
+  <!-- Right after boot the network may not be ready: the first 12 failures are retried after 3 s (about 40 s), then every 30 s. 30 s also keeps us under Cloudflare's quick-tunnel rate limit (HTTP 429). -->
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="3 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>15 sec</stoptimeout>
+  <logpath>%ProgramData%\sApps\Seednode\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+</service>
